@@ -49,8 +49,8 @@ afiyeat-app/
 │   │   ├── restaurants/          add/edit/detail/card/row for restaurants
 │   │   ├── lists/                custom lists (presets live in CreateListDialog.tsx)
 │   │   ├── recipes/              recipe dialogs/cards, ScanConsentDialog (AI permission)
-│   │   ├── explore/              Explore map, place detail sheet, events (ExploreEvents)
-│   │   ├── discovery/            shared by Home + Explore: DiscoverySection/Rail, CategoryTiles/Chips, Place/List/Event tiles
+│   │   ├── explore/              Explore map, place detail sheet
+│   │   ├── discovery/            shared by Home + Explore: DiscoverySection/Rail, CategoryTiles/Chips, Place/List tiles
 │   │   ├── home/                 Home sections (header, popular, circle, happening soon, lists)
 │   │   ├── search/               search screen results: places, people, lists
 │   │   ├── activity/             follow requests card
@@ -67,7 +67,7 @@ afiyeat-app/
 │   │   ├── navigation.ts         the 5 tabs (PRIMARY_TABS), HOME_PATH, RECIPES_PATH
 │   │   ├── discovery.ts          explore fetchers, categories (DISCOVERY_CATEGORIES), placesForSelection, popular ranking
 │   │   ├── placeClassification.ts  Food / Coffee / Drinks classifier (see docs/DISCOVERY_CATEGORIES.md)
-│   │   ├── circle.ts / activity.ts / followRequests.ts / events.ts   Home circle feed, Activity feed, requests, Ticketmaster
+│   │   ├── circle.ts / activity.ts / followRequests.ts   Home circle feed, Activity feed, requests
 │   │   ├── appleMaps.ts          place search, place details (resolve + short-lived cache),
 │   │   │                         what to store when saving, MapKit JS loader
 │   │   ├── native.ts             all Capacitor calls (push, splash, status bar, location, camera)
@@ -86,7 +86,7 @@ afiyeat-app/
 │   ├── migrations/               SQL migrations; Lovable-generated ones have UUID names
 │   ├── functions/                apple-maps, report-alert, parse-recipe-image, send-push,
 │   │                             send-otp, verify-otp, create-account, reset-password,
-│   │                             delete-account, search-events, generate-news (off)
+│   │                             delete-account, generate-news (off)
 │   └── config.toml
 ├── drizzle/                      Lovable's own record of applied migrations (don't edit)
 ├── ios/App/
@@ -115,12 +115,12 @@ Bottom tabs (phones) and navbar links (desktop) both come from `PRIMARY_TABS` in
 | `/` | Index | Landing page on web; redirects to `/home` on native or when signed in |
 | `/auth` | Auth | Sign-in/up; afterwards goes to `postAuthDestination()` (default `/home`) |
 | `/home` | Home | Tab: Home. Starting screen for signed-in users |
-| `/explore` | Explore | Tab: Explore. `?c=all\|food\|coffee\|drinks\|events\|lists` (opens on All), `&tab=recipes` for Recipes, `c=lists&q=…` for a list search |
+| `/explore` | Explore | Tab: Explore. `?c=all\|food\|coffee\|drinks\|lists` (opens on All), `&tab=recipes` for Recipes, `c=lists&q=…` for a list search |
 | `/my-lists` | MyLists | Tab: Lists. `?tab=shared\|discover`. `/my-list` (My Restaurants), `/my-lists/:listId` (custom list) and `/my-lists/shared/:listId` (shared list, SharedListDetail) sit under it |
 | `/activity` | Activity | Tab: Activity. Follow requests, new followers, shared-list activity |
 | `/profile` | Profile | Tab: You |
 | `/friends` | Friends | Not a tab: find people, see a friend's places. Old "Shared Lists" state is forwarded to `/my-lists/shared/:id` |
-| `/search` | Search | One search: Places (Apple Maps), People, Lists; hands events off to Explore. `?q=…&type=people\|lists` |
+| `/search` | Search | One search: Places (Apple Maps), People, Lists. `?q=…&type=people\|lists` |
 | `/foodie`, `/recipes`, `/news` | redirect | → `/explore?c=food&tab=recipes` (Foodie was Recipes) |
 | `/dashboard` | redirect | → `/my-list` |
 | `/u/:userId`, `/u/:userId/lists/:listId` | PublicProfile, PublicListDetail | Signed-out visitors see a preview, not a login wall |

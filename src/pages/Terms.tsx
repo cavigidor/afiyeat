@@ -7,7 +7,7 @@ const Terms = () => (
     seoTitle="Terms of Service | Afiyeat"
     seoDescription="The rules for using Afiyeat, including our community guidelines."
     path="/terms"
-    updated="October 7, 2026"
+    updated="December 8, 2026"
     intro={
       <p>
         These terms are an agreement between you and Afiyeat for using the Afiyeat app and website. By
@@ -71,7 +71,7 @@ const Terms = () => (
         title: 'Places, maps and other information',
         body: (
           <p>
-            Maps and place details are provided by Apple Maps, and events by Ticketmaster. Restaurant
+            Maps and place details are provided by Apple Maps. Restaurant
             information, ratings and reviews come from other users. All of this may be incomplete, out of
             date or wrong; check before you rely on it, for example for opening hours, allergens or
             directions.

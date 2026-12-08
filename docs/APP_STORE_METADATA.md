@@ -17,7 +17,7 @@ Rules this text follows:
 | Subtitle (30) | `Save restaurants with friends` (29) |
 | Primary category | Food & Drink |
 | Secondary category | Lifestyle |
-| Content rights | "Does your app contain, show, or access third-party content?" **Yes**, then confirm you have the necessary rights. The app shows Apple Maps data (under the Apple Developer Program agreement), Ticketmaster events (under their API terms) and user posts (under the Terms of Service). |
+| Content rights | "Does your app contain, show, or access third-party content?" **Yes**, then confirm you have the necessary rights. The app shows Apple Maps data (under the Apple Developer Program agreement) and user posts (under the Terms of Service). |
 | Age rating | See "Age rating answers" below. |
 | Privacy Policy URL | `https://afiyeat.com/privacy` |
 | User Privacy Choices URL (optional) | `https://afiyeat.com/support` |

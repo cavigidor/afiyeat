@@ -6,7 +6,6 @@ import { HomeHeader } from '@/components/home/HomeHeader';
 import { CategoryTiles } from '@/components/discovery/CategoryRail';
 import { PopularPlacesSection } from '@/components/home/PopularPlacesSection';
 import { CircleSection } from '@/components/home/CircleSection';
-import { HappeningSoonSection } from '@/components/home/HappeningSoonSection';
 import { CommunityListsSection } from '@/components/home/CommunityListsSection';
 import { PlaceDetailSheet } from '@/components/explore/PlaceDetailSheet';
 import { AddExplorePlaceDialog } from '@/components/explore/AddExplorePlaceDialog';
@@ -22,7 +21,6 @@ import { Spinner } from '@/components/ui/spinner';
  * a wall of empty boxes:
  *   - Popular (near you / on Afiyeat)  - get_discovery_places, places people have been to, ranked
  *   - From your circle                 - follows + their recent saves/lists
- *   - Happening this week              - Ticketmaster, if location allowed
  *   - Lists worth exploring            - get_explore_lists
  */
 export default function Home() {
@@ -30,7 +28,7 @@ export default function Home() {
   const navigate = useNavigate();
   const [openPlace, setOpenPlace] = useState<ExplorePlace | null>(null);
   const [savePlace, setSavePlace] = useState<ExplorePlace | null>(null);
-  const { data: origin = null, isFetched: locationKnown } = useGrantedLocation(!!user);
+  const { data: origin = null } = useGrantedLocation(!!user);
 
   useEffect(() => {
     if (!authLoading && !user) navigate('/auth');
@@ -53,7 +51,6 @@ export default function Home() {
         <CategoryTiles />
         <PopularPlacesSection origin={origin} onOpen={setOpenPlace} onSave={setSavePlace} />
         <CircleSection />
-        <HappeningSoonSection origin={origin} locationKnown={locationKnown} />
         <CommunityListsSection />
       </main>
 

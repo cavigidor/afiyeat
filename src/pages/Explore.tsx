@@ -25,7 +25,6 @@ import { Map as MapIcon, List as ListIcon, Compass, LocateFixed, Search, Chevron
 import { ExploreMapComponent } from '@/components/explore/ExploreMapComponent';
 import { ExplorePlaceCard, type ExplorePlace } from '@/components/explore/ExplorePlaceCard';
 import { PlaceDetailSheet } from '@/components/explore/PlaceDetailSheet';
-import { ExploreEvents } from '@/components/explore/ExploreEvents';
 import { LocationDeniedDialog } from '@/components/shared/LocationDeniedDialog';
 import { AddExplorePlaceDialog } from '@/components/explore/AddExplorePlaceDialog';
 import { CategoryChips } from '@/components/discovery/CategoryRail';
@@ -59,17 +58,16 @@ const EMPTY_COPY: Record<PlaceCategoryId | 'all', { all: string; friends: string
 
 /**
  * Explore: "I want to find something." Chips across the top - All, then
- * the categories (Food, Coffee, Drinks, Events - see DISCOVERY_CATEGORIES):
+ * the categories (Food, Coffee, Drinks - see DISCOVERY_CATEGORIES):
  *   - All / Food / Coffee / Drinks: the most-visited places (in that
  *     category, or of every kind for All),
  *     then every place on a map or list (Everyone / Friends). Food also
  *     has Recipes - the screen that used to be the Foodie tab.
- *   - Events: Ticketmaster events near you.
  *   - Lists: lists people share with the community, named or anonymous
  *     (the same browser as Lists -> Discover).
  *
  * Deep-linkable: /explore?c=all, /explore?c=coffee, /explore?c=food&tab=recipes,
- * /explore?c=events&q=jazz, /explore?c=lists&q=wine. Opening /explore with no parameters (the tab
+ * /explore?c=lists&q=wine. Opening /explore with no parameters (the tab
  * bar) keeps whatever was open last, since this tab stays mounted.
  */
 export default function Explore() {
@@ -79,7 +77,6 @@ export default function Explore() {
   // Opens on All - every place - so Explore's first view isn't food-only.
   const [category, setCategory] = useState<ExploreSelection>('all');
   const [foodView, setFoodView] = useState<FoodView>('places');
-  const [eventsKeyword, setEventsKeyword] = useState<string | undefined>(undefined);
   const [listsQuery, setListsQuery] = useState('');
   const [mode, setMode] = useState<ExploreMode>('all');
   const [view, setView] = useState<ExploreView>('map');
@@ -109,15 +106,13 @@ export default function Explore() {
     if (!c) return;
     setCategory(c);
     if (c === 'food') setFoodView(params.get('tab') === 'recipes' ? 'recipes' : 'places');
-    if (c === 'events') setEventsKeyword(params.get('q') ?? undefined);
   }, [location.pathname, location.search]);
 
   const goTo = (c: ExploreSelection, tab?: FoodView) => {
     navigate(`/explore?c=${c}${tab === 'recipes' ? '&tab=recipes' : ''}`, { replace: true });
   };
 
-  // Which places to show: one place category, every place ('all'), or
-  // none (Events).
+  // Which places to show: one place category, or every place ('all').
   const placeCategory: PlaceCategoryId | 'all' | null =
     category === 'food' || category === 'coffee' || category === 'drinks' || category === 'all' ? category : null;
   const showingPlaces = !!placeCategory && !(category === 'food' && foodView === 'recipes');
@@ -188,9 +183,7 @@ export default function Explore() {
           </Tabs>
         )}
 
-        {category === 'events' ? (
-          <ExploreEvents keyword={eventsKeyword} onLocationDenied={() => setLocationDeniedOpen(true)} />
-        ) : category === 'food' && foodView === 'recipes' ? (
+        {category === 'food' && foodView === 'recipes' ? (
           <Recipes embedded />
         ) : placeCategory ? (
           <>

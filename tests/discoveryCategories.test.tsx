@@ -1,8 +1,8 @@
 /**
  * CP4 client behaviour: one category rule shared by Home and Explore
  * (list, map and "Most visited" rail), saved-to-visit vs visited, one card
- * per place, the fallback before the migration is applied, and Events
- * left as it was. What the server returns is covered by
+ * per place, the fallback before the migration is applied, and (CP1,
+ * December 2026) no Ticketmaster Events category. What the server returns is covered by
  * discoveryPlaces.db.test.ts; the classifier by placeClassification.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,9 +25,6 @@ vi.mock('@/components/explore/ExploreMapComponent', () => ({
     h.mapPlaces = places;
     return <div data-testid="map">{places.length} pins</div>;
   },
-}));
-vi.mock('@/components/explore/ExploreEvents', () => ({
-  ExploreEvents: ({ keyword }: { keyword?: string }) => <div data-testid="events">events:{keyword ?? ''}</div>,
 }));
 vi.mock('@/components/explore/AddExplorePlaceDialog', () => ({ AddExplorePlaceDialog: () => null }));
 vi.mock('@/components/explore/PlaceDetailSheet', () => ({ PlaceDetailSheet: () => null }));
@@ -141,10 +138,9 @@ describe('placesForSelection: one rule for every surface', () => {
     expect([...PLACES].sort(compareInCategory('all'))).toEqual([...shuffled].sort(compareInCategory('all')));
   });
 
-  it('16. Events is not a place category and is unchanged', () => {
-    expect(placesForSelection(PLACES, 'events')).toEqual([]);
-    expect(DISCOVERY_CATEGORIES.find((c) => c.id === 'events')).toMatchObject({ label: 'Events', source: 'events', enabled: true });
-    expect(selectionFromSearch('?c=events&q=jazz')).toBe('events');
+  it('16. the Ticketmaster Events category is gone (CP1)', () => {
+    expect(DISCOVERY_CATEGORIES.some((c) => (c.id as string) === 'events')).toBe(false);
+    expect(selectionFromSearch('?c=events&q=jazz')).toBeNull();
   });
 
   it('emoji never assumes food for an unknown place', () => {
@@ -158,7 +154,7 @@ describe('placesForSelection: one rule for every surface', () => {
 
 describe('labels', () => {
   it('uses the full category names', () => {
-    expect(ENABLED_CATEGORIES.map((c) => c.label)).toEqual(['Food & Restaurants', 'Coffee & Cafés', 'Bars & Drinks', 'Events']);
+    expect(ENABLED_CATEGORIES.map((c) => c.label)).toEqual(['Food & Restaurants', 'Coffee & Cafés', 'Bars & Drinks']);
   });
 });
 
@@ -267,11 +263,11 @@ describe('15. Home shortcuts and Explore filters agree', () => {
     expect(screen.queryByTestId('map')).toBeNull();
   });
 
-  it('16. Events still opens the events view with its keyword', async () => {
+  it('16. an old Events link (?c=events) lands on All places, not a dead screen', async () => {
     renderApp('/explore?c=events&q=jazz');
-    expect((await screen.findByTestId('events')).textContent).toBe('events:jazz');
-    expect(screen.queryByTestId('map')).toBeNull();
-    expect(screen.queryByText('Nothing here yet')).toBeNull();
+    expect(await screen.findByTestId('map')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /All/, selected: true })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Events/ })).toBeNull();
   });
 });
 

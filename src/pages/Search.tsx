@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
-import { Search as SearchIcon, X, ChevronRight, ArrowLeft } from 'lucide-react';
+import { Search as SearchIcon, X, ArrowLeft } from 'lucide-react';
 import { Spinner } from '@/components/ui/spinner';
 import { PlaceResults } from '@/components/search/PlaceResults';
 import { PeopleResults } from '@/components/search/PeopleResults';
@@ -24,9 +24,7 @@ const isType = (v: string | null): v is SearchType => !!v && TYPES.some((t) => t
 
 /**
  * One search for everything Afiyeat can search today: places (Apple
- * Maps), people (profiles) and lists (community lists). Events have their
- * own keyword search in Explore, which this hands off to rather than
- * duplicating. Reached from Home's search bar; /search used to be "Find
+ * Maps), people (profiles) and lists (community lists). Reached from Home's search bar; /search used to be "Find
  * People", which is the People tab here.
  */
 export default function Search() {
@@ -128,18 +126,6 @@ export default function Search() {
           <ListResults query={query} />
         )}
 
-        {trimmed.length >= 2 && (
-          <Link
-            to={`/explore?c=events&q=${encodeURIComponent(trimmed)}`}
-            className="active-press flex items-center gap-3 rounded-xl border border-dashed p-3 text-sm transition-[background-color,transform] duration-150 ease-out active:bg-muted/60"
-          >
-            <span aria-hidden className="text-lg">🎟️</span>
-            <span className="min-w-0 flex-1 truncate">
-              Search events for <span className="font-medium">"{trimmed}"</span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-          </Link>
-        )}
       </main>
 
       <AddExplorePlaceDialog

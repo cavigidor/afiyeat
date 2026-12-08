@@ -11,7 +11,7 @@ const Privacy = () => (
     seoTitle="Privacy Policy | Afiyeat"
     seoDescription="What Afiyeat collects, why, who it's shared with, and how to delete it."
     path="/privacy"
-    updated="October 7, 2026"
+    updated="December 8, 2026"
     intro={
       <>
         <p>
@@ -108,7 +108,6 @@ const Privacy = () => (
                 <><strong>Apple Maps</strong>: map display and place search. Your search text, and your approximate location when you've allowed it, are sent to Apple through our server to find nearby places.</>,
                 <><strong>Google (Gemini)</strong>, through Lovable's AI service: reads recipe photos you choose to scan.</>,
                 <><strong>Resend</strong>: sends sign-in and password-reset emails.</>,
-                <><strong>Ticketmaster</strong>: finds events near the area you're looking at in Explore.</>,
                 <><strong>Apple Push Notification service</strong>: delivers notifications you've allowed.</>,
               ]}
             />

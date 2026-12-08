@@ -1,12 +1,9 @@
 import { Link } from 'react-router-dom';
-import { Plus, Star, Users, ListChecks, CalendarDays, EyeOff } from 'lucide-react';
+import { Plus, Star, Users, ListChecks, EyeOff } from 'lucide-react';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { toNumber, type ExplorePlace } from '@/components/explore/ExplorePlaceCard';
 import type { ExploreList } from '@/components/explore/ExploreListCard';
-import type { TicketmasterEvent } from '@/components/explore/EventCard';
 import { areaFromAddress, emojiForCategory, primaryCategoryOf, type DiscoveryPlace } from '@/lib/discovery';
-import { formatEventDate, formatEventTime } from '@/lib/events';
-import { openExternalUrl } from '@/lib/externalLink';
 import { communityListPath } from '@/lib/communityLists';
 import { cn } from '@/lib/utils';
 
@@ -118,37 +115,6 @@ export function ListTile({ list }: { list: ExploreList }) {
         )
       )}
     </Link>
-  );
-}
-
-export function EventTile({ event }: { event: TicketmasterEvent }) {
-  const date = formatEventDate(event.localDate);
-  const time = formatEventTime(event.localTime);
-  return (
-    <button
-      type="button"
-      onClick={() => openExternalUrl(event.url)}
-      className="active-press block w-56 text-left transition-transform duration-150 ease-out"
-    >
-      <div className="relative aspect-video overflow-hidden rounded-2xl bg-muted">
-        {event.imageUrl ? (
-          <img src={event.imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
-        ) : (
-          <div className="flex h-full items-center justify-center">
-            <CalendarDays className="h-8 w-8 text-muted-foreground/60" />
-          </div>
-        )}
-        {date && (
-          <span className="absolute left-2 top-2 rounded-full bg-card/95 px-2 py-0.5 text-[11px] font-semibold shadow-sm">
-            {date}
-          </span>
-        )}
-      </div>
-      <p className="mt-2 line-clamp-2 text-sm font-semibold leading-snug">{event.name}</p>
-      <p className="truncate text-xs text-muted-foreground">
-        {[time, event.venueName].filter(Boolean).join(' · ')}
-      </p>
-    </button>
   );
 }
 

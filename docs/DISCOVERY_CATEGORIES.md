@@ -4,7 +4,7 @@ How Home and Explore decide what is Food & Restaurants, Coffee & Cafés or Bars 
 
 ## One rule everywhere
 
-`placesForSelection()` in `src/lib/discovery.ts` is the only category filter. Home's tiles link to `/explore?c=<id>`, and Explore's chips, list, map and "Most visited" rail all read the same array. Events is unchanged (Ticketmaster, not places).
+`placesForSelection()` in `src/lib/discovery.ts` is the only category filter. Home's tiles link to `/explore?c=<id>`, and Explore's chips, list, map and "Most visited" rail all read the same array. The Ticketmaster "Events" category was removed in CP1 (December 2026); concerts and events are tracked manually in lists.
 
 ## Classifier (`src/lib/placeClassification.ts`)
 

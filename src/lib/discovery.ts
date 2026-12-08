@@ -131,7 +131,7 @@ export const exploreKeys = {
 // Categories
 // ---------------------------------------------------------------------------
 
-export type DiscoveryCategoryId = PlaceCategoryId | 'events' | 'activities';
+export type DiscoveryCategoryId = PlaceCategoryId | 'activities';
 
 export interface DiscoveryCategory {
   id: DiscoveryCategoryId;
@@ -139,8 +139,8 @@ export interface DiscoveryCategory {
   /** Plural noun for sentences ("Cafés the most people have been to"). */
   noun: string;
   emoji: string;
-  /** What powers it: saved places, or Ticketmaster events. */
-  source: 'places' | 'events' | 'none';
+  /** What powers it: saved places, or nothing yet. */
+  source: 'places' | 'none';
   /**
    * Hidden until there's real data behind it. Activities has no source yet
    * (no saved activities, no provider), and an empty category would be a
@@ -154,7 +154,6 @@ export const DISCOVERY_CATEGORIES: DiscoveryCategory[] = [
   { id: 'food', label: 'Food & Restaurants', noun: 'Restaurants', emoji: '🍽️', source: 'places', enabled: true },
   { id: 'coffee', label: 'Coffee & Cafés', noun: 'Cafés', emoji: '☕', source: 'places', enabled: true },
   { id: 'drinks', label: 'Bars & Drinks', noun: 'Bars', emoji: '🍸', source: 'places', enabled: true },
-  { id: 'events', label: 'Events', noun: 'Events', emoji: '🎟️', source: 'events', enabled: true },
   { id: 'activities', label: 'Activities', noun: 'Activities', emoji: '🧭', source: 'none', enabled: false },
 ];
 
