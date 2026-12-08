@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, ChevronLeft, Lock, Users, FileText } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronLeft, Lock, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -25,8 +25,6 @@ interface NewListSheetProps {
   onOpenChange: (open: boolean) => void;
   /** Names already used, so the suggested name doesn't repeat one. */
   existingNames: string[];
-  /** "Blank list": the full settings dialog, for anyone who wants to set every field up front. */
-  onBlankList: () => void;
   /** Shared lists are created elsewhere; this keeps them one tap away. */
   onSharedList: () => void;
 }
@@ -55,11 +53,12 @@ function uniqueName(base: string, taken: string[]): string {
 }
 
 /**
- * New list in three taps: open, pick a starting point, Create. The name is filled in, so nothing else is
- * required. The keyboard opens only when the person taps the name field; nothing focuses it for them.
+ * New list in three taps: open, pick a preset, Create. Every new list starts from a preset (CP2: there is no
+ * blank list); the preset's chips, the name and, afterwards, the list's own settings personalise it. The
+ * name is filled in, so nothing else is required. The keyboard opens only when the person taps the name field; nothing focuses it for them.
  * Everything stays editable from the list afterwards.
  */
-export function NewListSheet({ open, onOpenChange, existingNames, onBlankList, onSharedList }: NewListSheetProps) {
+export function NewListSheet({ open, onOpenChange, existingNames, onSharedList }: NewListSheetProps) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -194,11 +193,6 @@ export function NewListSheet({ open, onOpenChange, existingNames, onBlankList, o
               <button type="button" className="flex w-full items-center gap-3 px-4 py-3.5 text-left active-press" onClick={() => { onOpenChange(false); onSharedList(); }}>
                 <Users className="h-4 w-4 text-muted-foreground" />
                 <span className="flex-1 font-medium">Shared list with a friend</span>
-                <ChevronRight className="h-4 w-4 text-muted-foreground" />
-              </button>
-              <button type="button" className="flex w-full items-center gap-3 px-4 py-3.5 text-left active-press" onClick={() => { onOpenChange(false); onBlankList(); }}>
-                <FileText className="h-4 w-4 text-muted-foreground" />
-                <span className="flex-1 font-medium">Blank list</span>
                 <ChevronRight className="h-4 w-4 text-muted-foreground" />
               </button>
             </div>

@@ -21,7 +21,7 @@ function renderSheet() {
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
-        <NewListSheet open onOpenChange={vi.fn()} existingNames={['Movies']} onBlankList={vi.fn()} onSharedList={vi.fn()} />
+        <NewListSheet open onOpenChange={vi.fn()} existingNames={['Movies']} onSharedList={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>,
   );

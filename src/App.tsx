@@ -97,6 +97,8 @@ function AnimatedRoutes() {
         <Route path="/foodie" element={<Navigate to={RECIPES_PATH} replace />} />
         <Route path="/my-list" element={<MyList />} />
         <Route path="/my-lists" element={null} />
+        {/* No blank lists (CP2): an old "new list" link opens the preset picker. */}
+        <Route path="/my-lists/new" element={<Navigate to="/my-lists?create=1" replace />} />
         {/* Shared (two-person) lists live under Lists. They used to open
             inside Friends -> Shared Lists; Friends forwards old links. */}
         <Route path="/my-lists/shared/:listId" element={<SharedListDetailPage />} />

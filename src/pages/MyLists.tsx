@@ -136,14 +136,23 @@ export default function MyLists() {
   const location = useLocation();
   const [tab, setTab] = useState<ListsTab>('mine');
   const [addItemOpen, setAddItemOpen] = useState(false);
+  const [newListOpen, setNewListOpen] = useState(false);
 
   // This tab stays mounted under other routes, so only follow ?tab= while
   // the URL is actually /my-lists.
   useEffect(() => {
     if (location.pathname !== '/my-lists') return;
-    const t = new URLSearchParams(location.search).get('tab');
+    const params = new URLSearchParams(location.search);
+    const t = params.get('tab');
     if (isListsTab(t)) setTab(t);
-  }, [location.pathname, location.search]);
+    // ?create=1 (and the old /my-lists/new link, which redirects here) opens
+    // the preset picker. There is no blank list any more (CP2).
+    if (params.has('create')) {
+      setTab('mine');
+      setNewListOpen(true);
+      navigate('/my-lists', { replace: true });
+    }
+  }, [location.pathname, location.search, navigate]);
 
   const changeTab = (t: ListsTab) => {
     setTab(t);
@@ -151,7 +160,6 @@ export default function MyLists() {
   };
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
-  const [newListOpen, setNewListOpen] = useState(false);
   const identity = useMyShareIdentity();
   const [createSharedOpen, setCreateSharedOpen] = useState(false);
   const [editList, setEditList] = useState<CustomList | null>(null);
@@ -402,7 +410,6 @@ export default function MyLists() {
         open={newListOpen}
         onOpenChange={setNewListOpen}
         existingNames={lists.map((l) => l.name)}
-        onBlankList={() => { setEditList(null); setCreateOpen(true); }}
         onSharedList={() => setCreateSharedOpen(true)}
       />
 

@@ -25,7 +25,7 @@ import { blockedByContentFilter } from '@/lib/contentFilter';
 import { DEFAULT_LIST_VISIBILITY, type ListVisibility } from '@/lib/listVisibility';
 import { useMyShareIdentity } from '@/hooks/useMyShareIdentity';
 import { ListVisibilityControl } from './ListVisibilityControl';
-import type { TablesInsert, TablesUpdate } from '@/integrations/supabase/types';
+import type { TablesUpdate } from '@/integrations/supabase/types';
 import { Spinner } from '@/components/ui/spinner';
 
 export type PriceMode = 'manual' | 'dollar';
@@ -58,88 +58,16 @@ interface CreateListDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  // When set, the dialog edits this list's config instead of creating a new
-  // one - same fields, so list settings can be changed any time after
-  // creation rather than being locked in at creation.
-  editList?: CustomList | null;
+  // The list whose settings are edited. Lists are only created from a preset
+  // (NewListSheet, CP2), so with no list this dialog shows nothing.
+  editList: CustomList | null;
 }
 
-interface ListPreset {
-  label: string;
-  icon: string;
-  /** Short phrase for the confirmation line, e.g. "books". */
-  noun: string;
-  showLocation: boolean;
-  showPrice: boolean;
-  priceMode: PriceMode;
-  showRating: boolean;
-  ratingMode: RatingMode;
-  showNotes: boolean;
-  showPhotos: boolean;
-  /** Seeded instead of the generic To Do / Done. */
-  statuses: string[];
-}
-
-// One-tap starting points. Each fills in the name AND the whole setup below
-// it - which fields apply, how price and rating are recorded, and statuses
-// in that thing's own words ("Want to Read / Reading / Read" rather than
-// "To Do / Done"). The point is that choosing "Books" should produce a
-// usable books list in one tap; everything stays editable before saving
-// and afterwards from the list's settings.
-//
-// Media is rated in stars, the way people rate films and books; food and
-// drink use 1-10 to match how restaurants are rated elsewhere in the app.
-const LIST_PRESETS: ListPreset[] = [
-  {
-    label: 'Movies', icon: '🎬', noun: 'movies',
-    showLocation: false, showPrice: false, priceMode: 'dollar',
-    showRating: true, ratingMode: 'stars_5', showNotes: true, showPhotos: false,
-    statuses: ['Want to Watch', 'Watched'],
-  },
-  {
-    label: 'Shows', icon: '📺', noun: 'shows',
-    showLocation: false, showPrice: false, priceMode: 'dollar',
-    showRating: true, ratingMode: 'stars_5', showNotes: true, showPhotos: false,
-    statuses: ['Want to Watch', 'Watching', 'Finished'],
-  },
-  {
-    label: 'Books', icon: '📚', noun: 'books',
-    showLocation: false, showPrice: false, priceMode: 'dollar',
-    showRating: true, ratingMode: 'stars_5', showNotes: true, showPhotos: true,
-    statuses: ['Want to Read', 'Reading', 'Read'],
-  },
-  {
-    // Venue matters and so does the ticket price, which is a specific
-    // amount rather than a $-$$$$ band.
-    label: 'Concerts', icon: '🎵', noun: 'concerts',
-    showLocation: true, showPrice: true, priceMode: 'manual',
-    showRating: true, ratingMode: 'stars_5', showNotes: true, showPhotos: true,
-    statuses: ['Want to Go', 'Been'],
-  },
-  {
-    // Bottles are bought, not visited: no address, an actual price.
-    label: 'Wines', icon: '🍷', noun: 'wines',
-    showLocation: false, showPrice: true, priceMode: 'manual',
-    showRating: true, ratingMode: 'scale_10', showNotes: true, showPhotos: true,
-    statuses: ['Want to Try', 'Tried'],
-  },
-  {
-    label: 'Beers', icon: '🍺', noun: 'beers',
-    showLocation: false, showPrice: false, priceMode: 'dollar',
-    showRating: true, ratingMode: 'scale_10', showNotes: true, showPhotos: true,
-    statuses: ['Want to Try', 'Tried'],
-  },
-  {
-    // A place you go to, so it's set up like restaurants.
-    label: 'Coffee Shops', icon: '☕', noun: 'coffee shops',
-    showLocation: true, showPrice: true, priceMode: 'dollar',
-    showRating: true, ratingMode: 'scale_10', showNotes: true, showPhotos: true,
-    statuses: ['Want to Go', 'Been There'],
-  },
-];
-
-const DEFAULT_STATUSES = ['To Do', 'Done'];
-
+/**
+ * List Settings for an existing list (name, who can see it, which fields it
+ * tracks). Works for every list, including older lists made before presets.
+ * Creating a list is preset-only and happens in NewListSheet.
+ */
 export function CreateListDialog({ open, onOpenChange, onSuccess, editList }: CreateListDialogProps) {
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
@@ -151,11 +79,7 @@ export function CreateListDialog({ open, onOpenChange, onSuccess, editList }: Cr
   const [ratingMode, setRatingMode] = useState<RatingMode>('scale_10');
   const [showNotes, setShowNotes] = useState(true);
   const [showPhotos, setShowPhotos] = useState(true);
-  // The preset last tapped, if any. Kept even if the name is then edited:
-  // renaming "Books" to "Books 2026" shouldn't lose the books statuses.
-  const [preset, setPreset] = useState<ListPreset | null>(null);
-  // Who can see the list. New lists keep today's default ("profile") - the
-  // choice is visible here, so it's always a deliberate one.
+  // Who can see the list.
   const [visibility, setVisibility] = useState<ListVisibility>(DEFAULT_LIST_VISIBILITY);
   const [anonymousConsent, setAnonymousConsent] = useState(false);
   const { isPrivate: isPrivateAccount } = useMyShareIdentity();
@@ -167,44 +91,17 @@ export function CreateListDialog({ open, onOpenChange, onSuccess, editList }: Cr
     void queryClient.invalidateQueries({ queryKey: ['list-discovery-preview'] });
   };
 
-  const isEditing = !!editList;
-
-  const applyPreset = (p: ListPreset) => {
-    setPreset(p);
-    setName(p.label);
-    setShowLocation(p.showLocation);
-    setShowPrice(p.showPrice);
-    setPriceMode(p.priceMode);
-    setShowRating(p.showRating);
-    setRatingMode(p.ratingMode);
-    setShowNotes(p.showNotes);
-    setShowPhotos(p.showPhotos);
-  };
-
   useEffect(() => {
-    if (!open) return;
-    setPreset(null);
-    if (editList) {
-      setName(editList.name);
-      setShowLocation(editList.show_location);
-      setShowPrice(editList.show_price);
-      setPriceMode(editList.price_mode);
-      setShowRating(editList.show_rating);
-      setRatingMode(editList.rating_mode);
-      setShowNotes(editList.show_notes);
-      setShowPhotos(editList.show_photos);
-      setVisibility(editList.visibility ?? DEFAULT_LIST_VISIBILITY);
-    } else {
-      setName('');
-      setShowLocation(true);
-      setShowPrice(true);
-      setPriceMode('dollar');
-      setShowRating(false);
-      setRatingMode('scale_10');
-      setShowNotes(true);
-      setShowPhotos(true);
-      setVisibility(DEFAULT_LIST_VISIBILITY);
-    }
+    if (!open || !editList) return;
+    setName(editList.name);
+    setShowLocation(editList.show_location);
+    setShowPrice(editList.show_price);
+    setPriceMode(editList.price_mode);
+    setShowRating(editList.show_rating);
+    setRatingMode(editList.rating_mode);
+    setShowNotes(editList.show_notes);
+    setShowPhotos(editList.show_photos);
+    setVisibility(editList.visibility ?? DEFAULT_LIST_VISIBILITY);
     setAnonymousConsent(false);
   }, [open, editList]);
 
@@ -213,7 +110,7 @@ export function CreateListDialog({ open, onOpenChange, onSuccess, editList }: Cr
   const needsAnonymousConsent = visibility === 'anonymous' && editList?.visibility !== 'anonymous';
 
   const handleSubmit = async () => {
-    if (!user) return;
+    if (!user || !editList) return;
     if (!name.trim()) {
       toast.error('Give your list a name');
       return;
@@ -234,88 +131,38 @@ export function CreateListDialog({ open, onOpenChange, onSuccess, editList }: Cr
       rating_mode: ratingMode,
       show_notes: showNotes,
       show_photos: showPhotos,
-      // Only written when it differs from what the list already has (the
-      // default, for a new list). Saving other settings never rewrites who
-      // can see a list, and lists keep saving if the column isn't there yet.
-      ...(visibility !== (editList ? editList.visibility ?? DEFAULT_LIST_VISIBILITY : DEFAULT_LIST_VISIBILITY)
+      // Only written when it differs from what the list already has. Saving
+      // other settings never rewrites who can see a list, and lists keep
+      // saving if the column isn't there yet.
+      ...(visibility !== (editList.visibility ?? DEFAULT_LIST_VISIBILITY)
         ? { visibility }
         : {}),
     };
 
-    if (isEditing) {
-      // visibility is newer than the generated table types.
-      const { error } = await supabase
-        .from('custom_lists')
-        .update(payload as TablesUpdate<'custom_lists'>)
-        .eq('id', editList!.id);
-      setLoading(false);
-      if (error) {
-        toast.error('Failed to update list');
-        console.error(error);
-        return;
-      }
-      toast.success('List updated!');
-      refreshDiscovery();
-      onOpenChange(false);
-      onSuccess();
-      return;
-    }
-
-    const { data: newList, error } = await supabase
+    // visibility is newer than the generated table types.
+    const { error } = await supabase
       .from('custom_lists')
-      // A preset list gets its own icon on the My Lists card and list
-      // header; otherwise the column default applies.
-      .insert({ ...payload, user_id: user.id, ...(preset ? { icon: preset.icon } : {}) } as TablesInsert<'custom_lists'>)
-      .select()
-      .single();
-
-    if (error || !newList) {
-      setLoading(false);
-      toast.error('Failed to create list');
+      .update(payload as TablesUpdate<'custom_lists'>)
+      .eq('id', editList.id);
+    setLoading(false);
+    if (error) {
+      toast.error('Failed to update list');
       console.error(error);
       return;
     }
-
-    // Every list needs at least one status. A preset seeds statuses in its
-    // own words; otherwise the generic pair. Either way they're renameable,
-    // removable and expandable afterward from the list's own page (Modify >
-    // Statuses), so nothing has to be decided up front.
-    const statusNames = preset?.statuses ?? DEFAULT_STATUSES;
-    const statusRows = statusNames.map((statusName, i) => ({
-      list_id: newList.id,
-      user_id: user.id,
-      name: statusName,
-      sort_order: i,
-    }));
-    let { error: statusError } = await supabase.from('custom_list_statuses').insert(statusRows);
-    if (statusError) {
-      // One retry covers a dropped connection; anything still failing after
-      // that is a real problem.
-      ({ error: statusError } = await supabase.from('custom_list_statuses').insert(statusRows));
-    }
-    if (statusError) {
-      // A list with no statuses can't hold items properly, so don't leave a
-      // half-made one behind and call it a success. Removing the list also
-      // removes anything partially inserted with it.
-      console.error('Failed to seed default statuses:', statusError);
-      await supabase.from('custom_lists').delete().eq('id', newList.id);
-      setLoading(false);
-      toast.error("Couldn't finish creating the list. Please try again.");
-      return;
-    }
-
-    setLoading(false);
-    toast.success('List created!');
+    toast.success('List updated!');
     refreshDiscovery();
     onOpenChange(false);
     onSuccess();
   };
 
+  if (!editList) return null;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
-          <DialogTitle>{isEditing ? 'List Settings' : 'Create New List'}</DialogTitle>
+          <DialogTitle>List Settings</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-5">
@@ -327,36 +174,13 @@ export function CreateListDialog({ open, onOpenChange, onSuccess, editList }: Cr
               onChange={(e) => setName(e.target.value)}
               autoFocus
             />
-            {!isEditing && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-xs text-muted-foreground mr-0.5">Quick start:</span>
-                {LIST_PRESETS.map((p) => {
-                  const selected = preset?.label === p.label;
-                  return (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => applyPreset(p)}
-                      aria-pressed={selected}
-                      className={`active-press text-xs px-2.5 py-1.5 rounded-full border transition-colors duration-150 ${
-                        selected
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-muted/60 border-transparent active:bg-muted'
-                      }`}
-                    >
-                      {p.icon} {p.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           <ListVisibilityControl
             value={visibility}
             onChange={setVisibility}
             isPrivateAccount={isPrivateAccount}
-            listId={editList?.id ?? null}
+            listId={editList.id}
             listName={name}
             needsConsent={needsAnonymousConsent}
             consent={anonymousConsent}
@@ -365,20 +189,10 @@ export function CreateListDialog({ open, onOpenChange, onSuccess, editList }: Cr
 
           <div className="space-y-3 rounded-lg border p-3">
             <p className="text-sm font-medium">What to include when adding items</p>
-            {preset && !isEditing ? (
-              // Says what just happened. The toggles sit below the chips and
-              // are often off-screen on a phone, so without this a tap looks
-              // like it only changed the name.
-              <p className="text-xs text-primary -mt-2">
-                Set up for {preset.noun}, with “{preset.statuses.join(' / ')}” statuses. Change
-                anything below.
-              </p>
-            ) : (
-              <p className="text-xs text-muted-foreground -mt-2">
-                Turn off what doesn't apply - a beer list probably doesn't need an address, a book
-                list probably doesn't need a price.
-              </p>
-            )}
+            <p className="text-xs text-muted-foreground -mt-2">
+              Turn off what doesn't apply - a beer list probably doesn't need an address, a book
+              list probably doesn't need a price.
+            </p>
 
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
@@ -450,16 +264,14 @@ export function CreateListDialog({ open, onOpenChange, onSuccess, editList }: Cr
             </div>
           </div>
 
-          {isEditing && (
-            <p className="text-xs text-muted-foreground">
-              Manage this list's types (color-coded categories with map pin emoji) and statuses
-              (the stages items move through) from the list page itself - tap Modify.
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground">
+            Manage this list's types (color-coded categories with map pin emoji) and statuses
+            (the stages items move through) from the list page itself - tap Modify.
+          </p>
 
           <Button className="w-full" onClick={handleSubmit} disabled={loading}>
             {loading && <Spinner className="mr-2 h-4 w-4 animate-spin" />}
-            {isEditing ? 'Save Changes' : 'Create List'}
+            Save Changes
           </Button>
         </div>
       </DialogContent>
