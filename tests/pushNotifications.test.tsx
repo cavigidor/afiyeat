@@ -45,6 +45,8 @@ vi.mock('@capacitor/push-notifications', () => ({
 }));
 vi.mock('@capacitor/app', () => ({ App: { addListener: async () => ({ remove: async () => undefined }) } }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: h.user, loading: h.authLoading }) }));
+// CP10: email/complete accounts register as before (setup gating is tested in socialAuth.privacy).
+vi.mock('@/contexts/AccountSetupContext', () => ({ useAccountSetup: () => ({ status: h.user ? 'complete' : 'signed-out' }) }));
 vi.mock('@/integrations/supabase/client', () => {
   const table = (name: string) => {
     const q: Record<string, unknown> = {};

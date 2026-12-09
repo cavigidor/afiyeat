@@ -26,3 +26,8 @@ verify_jwt = true
 
 [functions.report-alert]
 verify_jwt = true
+
+[functions.apple-account-events]
+# Called by Apple (server-to-server notifications), which sends no Supabase JWT;
+# the function verifies Apple's signed payload itself.
+verify_jwt = false

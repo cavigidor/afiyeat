@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, ReactNode } from 'react
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { releaseThisDevice } from '@/lib/pushPermission';
+import { clearSocialAuthLeftovers } from '@/lib/socialAuth/socialAuth';
 
 interface AuthContextType {
   user: User | null;
@@ -69,6 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // is offline the release is retried on the next launch (pushPermission).
     await releaseThisDevice();
     await supabase.auth.signOut();
+    // Anything a half-finished Apple/Google sign-in left in this tab.
+    clearSocialAuthLeftovers();
   };
 
   return (

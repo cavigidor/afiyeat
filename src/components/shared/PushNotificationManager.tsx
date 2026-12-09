@@ -3,6 +3,7 @@ import { App } from '@capacitor/app';
 import { isNative } from '@/lib/native';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useAccountSetup } from '@/contexts/AccountSetupContext';
 import {
   askForPushPermissionOnFirstLaunch,
   getRememberedDeviceToken,
@@ -32,7 +33,13 @@ export function getCurrentDeviceToken(): string | null {
  */
 export function PushNotificationManager() {
   const { user } = useAuth();
-  const userId = user?.id;
+  // CP10 (from PR #26): a new Apple/Google account registers nothing and
+  // writes nothing - no device token, no timezone - until it has finished
+  // setup and accepted the Terms (AccountSetupGate). For every other account
+  // this is 'complete' as soon as they're signed in. The first-launch iOS
+  // permission dialog is unaffected: permission alone registers nothing.
+  const { status: setupStatus } = useAccountSetup();
+  const userId = setupStatus === 'complete' ? user?.id : undefined;
 
   // Keeps profiles.timezone fresh so the daily pushes (7am fun fact, 8am and
   // 5pm exploring) go out at those times in the user's own timezone. Saved
