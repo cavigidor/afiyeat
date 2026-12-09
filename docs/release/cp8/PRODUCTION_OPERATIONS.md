@@ -1,3 +1,5 @@
+> **Superseded by `docs/release/cp9/PRODUCTION_READINESS.md`.** Correction: TestFlight builds use the **production** APNs environment, not sandbox (A2 below was wrong); only Xcode development builds use sandbox.
+
 # CP8 - outstanding production operations
 
 Nothing below has been run. Each step needs separate owner authorization.
