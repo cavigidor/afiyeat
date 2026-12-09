@@ -161,11 +161,17 @@ create trigger notification_settings_touch
   before insert or update on public.notification_settings
   for each row execute function public.notification_settings_touch();
 
--- CP8: lets a phone give up its own registration without a session (for
--- example signing out while offline, then removing it on the next launch).
--- Knowing the APNs token is the proof: it is only ever held by that phone
--- and by this database. Deletes at most that one row; returns whether it did.
-create or replace function public.release_device_token(p_token text)
+-- CP8/CP9: lets a phone give up its own registration without a session
+-- (for example signing out while offline, then releasing it on the next
+-- launch). It removes the row only while it still belongs to the account
+-- that was signed out (p_user_id): if the phone has since been claimed by
+-- another account - or by the same account signing in again, which the app
+-- does only after the release - a late release can't remove that newer
+-- registration. Security: the caller must know both the APNs token (held
+-- only by that phone and this database; nobody can read another account's
+-- tokens) and the account it belongs to; the worst it can do is stop
+-- pushes to that one phone for that one account. Returns whether it did.
+create or replace function public.release_device_token(p_token text, p_user_id uuid)
 returns boolean
 language plpgsql
 security definer
@@ -174,16 +180,17 @@ as $$
 declare
   removed int;
 begin
-  if p_token is null or char_length(p_token) < 32 or char_length(p_token) > 512 then
+  if p_token is null or p_user_id is null or char_length(p_token) < 32 or char_length(p_token) > 512 then
     return false;
   end if;
-  delete from public.device_tokens where token = p_token;
+  delete from public.device_tokens where token = p_token and user_id = p_user_id;
   get diagnostics removed = row_count;
   return removed > 0;
 end $$;
 
-revoke execute on function public.release_device_token(text) from public;
-grant execute on function public.release_device_token(text) to anon, authenticated;
+drop function if exists public.release_device_token(text);
+revoke execute on function public.release_device_token(text, uuid) from public;
+grant execute on function public.release_device_token(text, uuid) to anon, authenticated;
 
 -- ---------------------------------------------------------------------
 -- Shared sender

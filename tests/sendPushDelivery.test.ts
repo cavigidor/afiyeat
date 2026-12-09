@@ -136,3 +136,77 @@ describe('what each push carries', () => {
     expect(redactToken('abcdefghijkl')).toBe('abcdef…');
   });
 });
+
+describe('CP9: every caller classified; legacy and unknown engagement types cannot bypass consent', () => {
+  it('internal (notify_user) callers: social types pass, daily kinds need consent, everything else is refused', async () => {
+    const { SOCIAL_PUSH_TYPES, LEGACY_ENGAGEMENT_TYPES } = await import('../supabase/functions/send-push/policy');
+    for (const t of SOCIAL_PUSH_TYPES) expect(requiredConsent('internal', { type: t })).toBeNull();
+    for (const t of LEGACY_ENGAGEMENT_TYPES) expect(requiredConsent('internal', { type: t })).toBe('invalid');
+    for (const t of [undefined, '', 'brand_new_campaign', 'NEW_FOLLOWER']) expect(requiredConsent('internal', { type: t })).toBe('invalid');
+    expect(requiredConsent('internal', undefined)).toBe('invalid');
+    expect(requiredConsent('internal', { type: 'evening_explore' })).toBe('evening_explore');
+  });
+
+  it('a legacy job still scheduled in production sends nothing', async () => {
+    for (const type of ['good_morning_treat', 'daily_prompt', 'weekly_digest', 'inactivity_reminder', 'personalized_suggestion']) {
+      expect(await sendTo({ mode: 'single', userIds: [A] }, { title: 'x', body: 'y', data: { type } })).toEqual({ refused: true });
+    }
+  });
+
+  it('a signed-in person can still send a test push to their own phone', () => {
+    expect(requiredConsent('self', undefined)).toBeNull();
+    expect(requiredConsent('self', { type: 'morning_explore' })).toBe('morning_explore');
+  });
+
+  it('every type used by a database trigger or job is classified', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const { SOCIAL_PUSH_TYPES, LEGACY_ENGAGEMENT_TYPES, DAILY_PUSH_KINDS } = await import('../supabase/functions/send-push/policy');
+    const known = new Set<string>([...SOCIAL_PUSH_TYPES, ...LEGACY_ENGAGEMENT_TYPES, ...DAILY_PUSH_KINDS]);
+    const dirs = ['supabase/migrations', 'drizzle/migrations', 'db/proposals'];
+    const found = new Set<string>();
+    for (const d of dirs) for (const f of readdirSync(d).filter((x) => x.endsWith('.sql'))) {
+      // send_local_time_push builds its data from p_kind (one of the daily kinds).
+      // The data argument of each notify_user(...) call.
+      for (const call of readFileSync(`${d}/${f}`, 'utf8').matchAll(/notify_user\(([\s\S]{0,600}?)\);/g)) {
+        for (const m of call[1].matchAll(/'type',\s*'([a-z_]+)'/g)) found.add(m[1]);
+      }
+    }
+    expect([...found].filter((t) => !known.has(t))).toEqual([]);
+    expect(found.size).toBeGreaterThan(5);
+  });
+});
+
+describe('CP9: APNs environment mismatch never deletes a valid token', () => {
+  async function run(answers: Record<string, { ok: boolean; status: number; reason?: string }>, primary: 'production' | 'sandbox' = 'production') {
+    const loaded = await loadRecipients(fakeDb(tables()), { mode: 'single', userIds: [C] }, null);
+    if ('error' in loaded) throw new Error('unexpected');
+    const calls: string[] = [];
+    const result = await deliver(loaded, null, { title: 'x', body: 'y', data: { type: 'new_follower' } },
+      async (_t, _r, env) => { calls.push(env); return answers[env]; }, () => undefined, 0, primary);
+    return { result, calls };
+  }
+
+  it('a development (sandbox) token on a production-first server is delivered via sandbox and kept', async () => {
+    const { result, calls } = await run({ production: { ok: false, status: 400, reason: 'BadDeviceToken' }, sandbox: { ok: true, status: 200 } });
+    expect(calls).toEqual(['production', 'sandbox']);
+    expect(result).toMatchObject({ sent: 1, staleIds: [], otherEnv: 1 });
+  });
+
+  it('a TestFlight/App Store token on a sandbox-first server is delivered via production and kept', async () => {
+    const { result } = await run({ sandbox: { ok: false, status: 400, reason: 'BadDeviceToken' }, production: { ok: true, status: 200 } }, 'sandbox');
+    expect(result).toMatchObject({ sent: 1, staleIds: [] });
+  });
+
+  it('removed only when both environments reject it, or the app was uninstalled', async () => {
+    expect((await run({ production: { ok: false, status: 400, reason: 'BadDeviceToken' }, sandbox: { ok: false, status: 400, reason: 'BadDeviceToken' } })).result.staleIds).toEqual(['t4']);
+    const gone = await run({ production: { ok: false, status: 410, reason: 'Unregistered' }, sandbox: { ok: true, status: 200 } });
+    expect(gone.calls).toEqual(['production']);
+    expect(gone.result.staleIds).toEqual(['t4']);
+  });
+
+  it('an unclear answer from the other environment keeps the token; a success is never sent twice', async () => {
+    expect((await run({ production: { ok: false, status: 400, reason: 'BadDeviceToken' }, sandbox: { ok: false, status: 500, reason: 'InternalServerError' } })).result.staleIds).toEqual([]);
+    const ok = await run({ production: { ok: true, status: 200 }, sandbox: { ok: true, status: 200 } });
+    expect(ok.calls).toEqual(['production']);
+  });
+});

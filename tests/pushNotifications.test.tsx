@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   requests: 0,
   registers: 0,
   removeAll: 0,
+  cleared: 0,
+  claimGate: null as Promise<void> | null,
   listeners: new Map<string, Set<(arg: unknown) => unknown>>(),
   rpc: [] as [string, Record<string, unknown>][],
   rpcFail: false,
@@ -33,6 +35,7 @@ vi.mock('@capacitor/push-notifications', () => ({
     requestPermissions: async () => { h.requests++; h.permission = h.answer; return { receive: h.answer }; },
     register: async () => { h.registers++; },
     removeAllListeners: async () => { h.removeAll++; h.listeners.clear(); },
+    removeAllDeliveredNotifications: async () => { h.cleared++; },
     addListener: async (name: string, fn: Listener) => {
       if (!h.listeners.has(name)) h.listeners.set(name, new Set());
       h.listeners.get(name)!.add(fn);
@@ -70,6 +73,7 @@ vi.mock('@/integrations/supabase/client', () => {
     supabase: {
       from: table,
       rpc: async (fn: string, args: Record<string, unknown>) => {
+        if (fn === 'claim_device_token' && h.claimGate) await h.claimGate;
         h.rpc.push([fn, args]);
         if (h.rpcFail) throw new Error('offline');
         return { error: null };
@@ -99,7 +103,7 @@ beforeEach(() => {
   localStorage.clear();
   resetPushPermissionStateForTests();
   Object.assign(h, {
-    native: true, permission: 'prompt', answer: 'granted', requests: 0, registers: 0, removeAll: 0,
+    native: true, permission: 'prompt', answer: 'granted', requests: 0, registers: 0, removeAll: 0, cleared: 0, claimGate: null,
     rpcFail: false, session: 'u1', user: { id: 'u1' }, authLoading: false, consents: [], pushEnabled: null,
   });
   h.listeners.clear(); h.rpc.length = 0; h.deletes.length = 0; h.writes.length = 0;
@@ -155,7 +159,7 @@ describe('registration and account isolation', () => {
     await emit('registration', { value: TOKEN });
     h.permission = 'denied';
     await syncPushRegistration('u1');
-    expect(h.rpc).toContainEqual(['release_device_token', { p_token: TOKEN }]);
+    expect(h.rpc).toContainEqual(['release_device_token', { p_token: TOKEN, p_user_id: 'u1' }]);
     expect(getRememberedDeviceToken()).toBeNull();
   });
 
@@ -182,19 +186,55 @@ describe('registration and account isolation', () => {
     await syncPushRegistration('u1');
     await emit('registration', { value: TOKEN });
     await emit('registration', { value: 'e'.repeat(64) });
-    expect(h.rpc).toContainEqual(['release_device_token', { p_token: TOKEN }]);
+    expect(h.rpc).toContainEqual(['release_device_token', { p_token: TOKEN, p_user_id: 'u1' }]);
   });
 
-  it('sign-out while offline: the release is retried on the next launch', async () => {
+  it('sign-out while offline: the release (token + account) is retried on the next launch', async () => {
     localStorage.setItem('afiyeat.push_device_token', TOKEN);
+    localStorage.setItem('afiyeat.push_device_token_owner', 'u1');
     h.rpcFail = true;
     await releaseThisDevice();
-    expect(localStorage.getItem('afiyeat.push_token_to_release')).toBe(TOKEN);
+    expect(JSON.parse(localStorage.getItem('afiyeat.push_tokens_to_release')!)).toEqual([{ token: TOKEN, userId: 'u1' }]);
     h.rpcFail = false;
     h.permission = 'granted';
     await syncPushRegistration(null);
-    expect(h.rpc.filter(([fn, a]) => fn === 'release_device_token' && a.p_token === TOKEN)).toHaveLength(2);
-    expect(localStorage.getItem('afiyeat.push_token_to_release')).toBeNull();
+    expect(h.rpc.filter(([fn, a]) => fn === 'release_device_token' && a.p_token === TOKEN && a.p_user_id === 'u1')).toHaveLength(2);
+    expect(localStorage.getItem('afiyeat.push_tokens_to_release')).toBeNull();
+  });
+
+  it('CP9: a pending release always runs before a new claim in the same sync', async () => {
+    localStorage.setItem('afiyeat.push_tokens_to_release', JSON.stringify([{ token: TOKEN, userId: 'old' }]));
+    h.permission = 'granted';
+    h.session = 'u2';
+    await syncPushRegistration('u2');
+    await emit('registration', { value: TOKEN });
+    const order = h.rpc.map(([fn, a]) => `${fn}:${a.p_user_id ?? 'me'}`);
+    expect(order).toEqual(['release_device_token:old', 'claim_device_token:me']);
+  });
+
+  it('CP9: signing out while a claim is in flight waits for it, then releases what it claimed', async () => {
+    h.permission = 'granted';
+    await syncPushRegistration('u1');
+    let open!: () => void;
+    h.claimGate = new Promise((r) => { open = r; });
+    const registering = emit('registration', { value: TOKEN });
+    await new Promise((r) => setTimeout(r, 5));
+    h.session = null; // signed out mid-claim
+    const signingOut = releaseThisDevice();
+    open();
+    await registering;
+    await signingOut;
+    const calls = h.rpc.map(([fn]) => fn);
+    expect(calls).toEqual(['claim_device_token', 'release_device_token']);
+    expect(h.rpc[1][1]).toEqual({ p_token: TOKEN, p_user_id: 'u1' });
+    expect(getRememberedDeviceToken()).toBeNull();
+  });
+
+  it('CP9: signing out clears notifications already shown for that account', async () => {
+    localStorage.setItem('afiyeat.push_device_token', TOKEN);
+    localStorage.setItem('afiyeat.push_device_token_owner', 'u1');
+    await releaseThisDevice();
+    expect(h.cleared).toBe(1);
   });
 });
 
@@ -317,13 +357,14 @@ describe('ending up signed out by any route', () => {
     const { PushNotificationManager } = await import('@/components/shared/PushNotificationManager');
     localStorage.setItem('afiyeat.push_permission_asked', 'yes');
     localStorage.setItem('afiyeat.push_device_token', TOKEN);
+    localStorage.setItem('afiyeat.push_device_token_owner', 'u1');
     h.permission = 'granted';
     const view = render(<PushNotificationManager />);
     await waitFor(() => expect(h.registers).toBeGreaterThan(0));
     h.user = null;
     h.session = null;
     view.rerender(<PushNotificationManager />);
-    await waitFor(() => expect(h.rpc).toContainEqual(['release_device_token', { p_token: TOKEN }]));
+    await waitFor(() => expect(h.rpc).toContainEqual(['release_device_token', { p_token: TOKEN, p_user_id: 'u1' }]));
     expect(getRememberedDeviceToken()).toBeNull();
   });
 });

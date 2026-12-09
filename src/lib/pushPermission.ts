@@ -22,8 +22,35 @@ import { getPushPermission, isNative, type PushPermission } from '@/lib/native';
 
 const ASKED_KEY = 'afiyeat.push_permission_asked';
 const TOKEN_KEY = 'afiyeat.push_device_token';
-/** A token that still has to be released from the server (sign-out while offline). */
-const RELEASE_KEY = 'afiyeat.push_token_to_release';
+/** The account the remembered token was claimed for. */
+const OWNER_KEY = 'afiyeat.push_device_token_owner';
+/** Releases still owed to the server (sign-out while offline): JSON [{ token, userId }]. */
+const RELEASE_KEY = 'afiyeat.push_tokens_to_release';
+
+type PendingRelease = { token: string; userId: string };
+function readPending(): PendingRelease[] {
+  try {
+    const v = JSON.parse(readStorage(RELEASE_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((p) => typeof p?.token === 'string' && typeof p?.userId === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function writePending(list: PendingRelease[]): void {
+  writeStorage(RELEASE_KEY, list.length ? JSON.stringify(list.slice(-5)) : null);
+}
+
+/**
+ * Registration and release never overlap (CP9): a claim still in flight when
+ * someone signs out finishes first, so the sign-out release sees - and
+ * removes - the token it produced.
+ */
+let queue: Promise<unknown> = Promise.resolve();
+function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => undefined);
+  return run;
+}
 
 function readStorage(key: string): string | null {
   try {
@@ -85,45 +112,71 @@ export async function askForPushPermissionFromSettings(): Promise<PushPermission
 }
 
 /**
- * Removes a token from the server without needing a session. Returns true
- * when the server confirmed (or there was nothing to remove); otherwise the
- * token is kept and retried on the next launch.
+ * Removes this phone's registration for one account, without needing a
+ * session. The server removes it only while the token still belongs to that
+ * account, so a late release can never remove a newer registration. Returns
+ * true when the server answered (removed, or nothing left to remove).
  */
-async function release(token: string): Promise<boolean> {
+async function release(token: string, userId: string): Promise<boolean> {
   try {
-    const { error } = await supabase.rpc('release_device_token' as never, { p_token: token } as never);
+    const { error } = await supabase.rpc('release_device_token' as never, { p_token: token, p_user_id: userId } as never);
     if (!error) return true;
     // Before the CP8 migration the function doesn't exist: fall back to the
-    // owner delete, which works only while still signed in.
-    const { error: deleteError } = await supabase.from('device_tokens').delete().eq('token', token);
+    // owner delete, which works only while still signed in as that account.
+    const { error: deleteError } = await supabase.from('device_tokens').delete().eq('token', token).eq('user_id', userId);
     return !deleteError;
   } catch {
     return false;
   }
 }
 
-/** Retries a release left over from a sign-out that couldn't reach the server. */
-export async function releasePendingToken(): Promise<void> {
-  const pending = readStorage(RELEASE_KEY);
-  if (pending && (await release(pending))) writeStorage(RELEASE_KEY, null);
+function owe(token: string, userId: string): void {
+  writePending([...readPending().filter((p) => !(p.token === token && p.userId === userId)), { token, userId }]);
+}
+
+/** Retries releases left over from sign-outs that couldn't reach the server. */
+export function releasePendingToken(): Promise<void> {
+  return serial(async () => {
+    const left: PendingRelease[] = [];
+    for (const p of readPending()) if (!(await release(p.token, p.userId))) left.push(p);
+    writePending(left);
+  });
 }
 
 /**
- * Sign-out, account deletion, or permission withdrawn: this phone stops
- * receiving anything for the account that was signed in. Call BEFORE the
- * session ends where possible (so the owner-delete fallback still works).
+ * Sign-out, account deletion, a lost session or permission withdrawn: this
+ * phone stops receiving anything for the account that was signed in, and
+ * notifications already shown for it are cleared from Notification Center.
+ * What can't be guaranteed: a notification APNs already queued for a phone
+ * that is offline can still arrive once (APNs keeps the latest one); tapping
+ * it opens only Explore (recipient tag).
  */
-export async function releaseThisDevice(): Promise<void> {
-  const token = getRememberedDeviceToken();
-  writeStorage(TOKEN_KEY, null);
-  if (!token) return;
-  if (!(await release(token))) writeStorage(RELEASE_KEY, token);
-  else if (readStorage(RELEASE_KEY) === token) writeStorage(RELEASE_KEY, null);
+export function releaseThisDevice(): Promise<void> {
+  return serial(async () => {
+    const token = getRememberedDeviceToken();
+    const userId = readStorage(OWNER_KEY);
+    writeStorage(TOKEN_KEY, null);
+    writeStorage(OWNER_KEY, null);
+    await clearDeliveredNotifications();
+    if (!token || !userId) return;
+    if (!(await release(token, userId))) owe(token, userId);
+  });
+}
+
+async function clearDeliveredNotifications(): Promise<void> {
+  if (!isNative()) return;
+  try {
+    const { PushNotifications } = await import('@capacitor/push-notifications');
+    await PushNotifications.removeAllDeliveredNotifications();
+  } catch {
+    /* nothing shown, or not supported */
+  }
 }
 
 /** Forget everything about this device's registration (after account deletion). */
 export function forgetDeviceRegistration(): void {
   writeStorage(TOKEN_KEY, null);
+  writeStorage(OWNER_KEY, null);
   writeStorage(RELEASE_KEY, null);
 }
 
@@ -169,22 +222,32 @@ export async function syncPushRegistration(userId: string | null): Promise<PushP
     registeringFor = userId;
     // Listeners first (a fast 'registration' event can otherwise be missed).
     registrationHandles.push(
-      await PushNotifications.addListener('registration', async ({ value }) => {
+      await PushNotifications.addListener('registration', ({ value }) => serial(async () => {
         // A token that arrives after the account changed must not be claimed
         // for the wrong account; the next sync claims it for the right one.
         if (registeringFor !== userId) return;
         const { data } = await supabase.auth.getSession();
         if (data.session?.user.id !== userId) return;
         const previous = getRememberedDeviceToken();
+        const previousOwner = readStorage(OWNER_KEY);
         const { error } = await supabase.rpc('claim_device_token', { p_token: value, p_platform: platform });
         if (error) {
           console.error('Failed to save device token:', error.message);
           return;
         }
         writeStorage(TOKEN_KEY, value);
+        writeStorage(OWNER_KEY, userId);
+        // Signed out (or switched) while the claim was in flight: give it straight back.
+        const { data: after } = await supabase.auth.getSession();
+        if (after.session?.user.id !== userId) {
+          writeStorage(TOKEN_KEY, null);
+          writeStorage(OWNER_KEY, null);
+          if (!(await release(value, userId))) owe(value, userId);
+          return;
+        }
         // APNs gave this phone a new token: the old one must not keep working.
-        if (previous && previous !== value && !(await release(previous))) writeStorage(RELEASE_KEY, previous);
-      }),
+        if (previous && previous !== value && previousOwner && !(await release(previous, previousOwner))) owe(previous, previousOwner);
+      })),
       await PushNotifications.addListener('registrationError', (err) => {
         console.error('Push registration error:', err.error);
       }),
@@ -200,6 +263,7 @@ export async function syncPushRegistration(userId: string | null): Promise<PushP
 export function resetPushPermissionStateForTests(): void {
   registrationHandles = [];
   registeringFor = null;
+  queue = Promise.resolve();
 }
 
 /** Opens Afiyeat's page in the iPhone Settings app (Notifications is on it). */

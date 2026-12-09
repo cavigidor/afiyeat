@@ -64,13 +64,23 @@ export async function loadRecipients(
   return { rows, prefs };
 }
 
-export type SendFn = (token: string, request: ApnsRequest) => Promise<{ ok: boolean; status: number; reason?: string }>;
+export type ApnsEnv = "production" | "sandbox";
+export type SendFn = (token: string, request: ApnsRequest, env: ApnsEnv) => Promise<{ ok: boolean; status: number; reason?: string }>;
 
 /**
- * Sends to every allowed device once. A device APNs reports as gone is
- * returned for removal. No retries here: a failed device is skipped, so a
+ * Sends to every allowed device once. No retries of a failed delivery, so a
  * retried request can't stack duplicates (daily pushes also carry an
  * apns-collapse-id, so a repeat replaces rather than adds on the phone).
+ *
+ * APNs environments (CP9): Xcode development builds get sandbox tokens;
+ * TestFlight and App Store builds get production tokens. A token sent to the
+ * wrong environment is answered "BadDeviceToken" although it is valid, so a
+ * BadDeviceToken from the primary environment is tried once in the other
+ * one before anything is removed: valid tokens of either kind keep working
+ * and are never deleted for an environment mismatch. Only "Unregistered"
+ * (the app was removed) or BadDeviceToken from both environments removes a
+ * device. Nothing is sent twice: the second attempt happens only when the
+ * first was refused.
  */
 export async function deliver(
   loaded: { rows: TokenRow[]; prefs: AccountPrefs },
@@ -79,19 +89,32 @@ export async function deliver(
   send: SendFn,
   log: (msg: string, ...rest: unknown[]) => void = console.error,
   nowSeconds = Math.floor(Date.now() / 1000),
-): Promise<{ sent: number; eligible: number; skipped: number; staleIds: string[] }> {
+  primaryEnv: ApnsEnv = "production",
+): Promise<{ sent: number; eligible: number; skipped: number; staleIds: string[]; otherEnv: number }> {
   const tokens = allowedRecipients(loaded.rows, loaded.prefs, consent);
   const tags = new Map<string, string>();
   const staleIds: string[] = [];
+  const secondary: ApnsEnv = primaryEnv === "production" ? "sandbox" : "production";
   let sent = 0;
+  let otherEnv = 0;
   for (const row of tokens) {
     if (!tags.has(row.user_id)) tags.set(row.user_id, await recipientTag(row.user_id));
-    const result = await send(row.token, apnsRequest(input, tags.get(row.user_id)!, nowSeconds));
+    const request = apnsRequest(input, tags.get(row.user_id)!, nowSeconds);
+    let result = await send(row.token, request, primaryEnv);
+    if (!result.ok && result.reason === "BadDeviceToken") {
+      const retry = await send(row.token, request, secondary);
+      if (retry.ok) otherEnv++;
+      result = retry.ok || retry.reason !== "BadDeviceToken" ? retry : result;
+      if (!retry.ok && retry.reason !== "BadDeviceToken") {
+        log(`APNs send failed for token ${redactToken(row.token)} in both environments:`, retry.status, retry.reason);
+        continue; // unclear in the other environment: keep the device
+      }
+    }
     if (result.ok) sent++;
     else {
       log(`APNs send failed for token ${redactToken(row.token)}:`, result.status, result.reason);
       if (result.reason === "Unregistered" || result.reason === "BadDeviceToken") staleIds.push(row.id);
     }
   }
-  return { sent, eligible: tokens.length, skipped: loaded.rows.length - tokens.length, staleIds };
+  return { sent, eligible: tokens.length, skipped: loaded.rows.length - tokens.length, staleIds, otherEnv };
 }

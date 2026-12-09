@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SignJWT, importPKCS8 } from "https://esm.sh/jose@5";
 import { requiredConsent } from "./policy.ts";
-import { deliver, loadRecipients } from "./deliver.ts";
+import { deliver, loadRecipients, type ApnsEnv } from "./deliver.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -15,15 +15,21 @@ const corsHeaders = {
 // APNS_KEY_ID        the Key ID shown when you created the key
 // APNS_TEAM_ID       your Apple Developer Team ID (A7V4PN4DWK for this project)
 // APNS_BUNDLE_ID     app bundle id (com.afiyeat.app)
-// APNS_ENV           "sandbox" while testing via Xcode/TestFlight-internal,
-//                    "production" once shipped through App Store review
+// APNS_ENV           which environment to try first: "production" for TestFlight
+//                    and App Store builds, "sandbox" (or unset) for Xcode
+//                    development builds. The other one is tried on BadDeviceToken.
 const APNS_KEY_ID = Deno.env.get("APNS_KEY_ID") ?? "";
 const APNS_TEAM_ID = Deno.env.get("APNS_TEAM_ID") ?? "";
 const APNS_BUNDLE_ID = Deno.env.get("APNS_BUNDLE_ID") ?? "com.afiyeat.app";
-const APNS_HOST =
-  Deno.env.get("APNS_ENV") === "production"
-    ? "https://api.push.apple.com"
-    : "https://api.sandbox.push.apple.com";
+// The environment tried first. Tokens from the other environment still work
+// (deliver.ts tries it once on BadDeviceToken), so this setting can't strand
+// existing users either way. Unset keeps today's behaviour (sandbox first);
+// set "production" for TestFlight/App Store builds (CP9).
+const APNS_PRIMARY_ENV: ApnsEnv = Deno.env.get("APNS_ENV") === "production" ? "production" : "sandbox";
+const APNS_HOSTS: Record<ApnsEnv, string> = {
+  production: "https://api.push.apple.com",
+  sandbox: "https://api.sandbox.push.apple.com",
+};
 
 interface SendPushRequest {
   user_id?: string;
@@ -60,8 +66,9 @@ async function sendToDevice(
   deviceToken: string,
   apnsJwt: string,
   request: { headers: Record<string, string>; body: Record<string, unknown> },
+  env: ApnsEnv,
 ): Promise<{ ok: boolean; status: number; reason?: string }> {
-  const res = await fetch(`${APNS_HOST}/3/device/${deviceToken}`, {
+  const res = await fetch(`${APNS_HOSTS[env]}/3/device/${deviceToken}`, {
     method: "POST",
     headers: {
       authorization: `bearer ${apnsJwt}`,
@@ -190,9 +197,14 @@ const handler = async (req: Request): Promise<Response> => {
     // CP8: consent and the account-wide switch, enforced here for every caller.
     const consent = requiredConsent(auth.caller, body.data, body.consent_kind);
     if (consent === "invalid") {
+      // Engagement content without a consent to check (manual sends without
+      // consent_kind, retired legacy jobs, unknown types): refused, not sent.
+      console.warn(`send-push: refused ${auth.caller} push of type ${String(body.data?.type ?? "(none)")}`);
       return new Response(
-        JSON.stringify({ error: "Manual sends must name consent_kind: good_morning_fun_fact, morning_explore or evening_explore" }),
-        { status: 400, headers: { "Content-Type": "application/json", ...corsHeaders } },
+        JSON.stringify({ error: auth.caller === "admin"
+          ? "Manual sends must name consent_kind: good_morning_fun_fact, morning_explore or evening_explore"
+          : "This notification type needs consent and is not sent" }),
+        { status: auth.caller === "admin" ? 400 : 200, headers: { "Content-Type": "application/json", ...corsHeaders } },
       );
     }
 
@@ -212,13 +224,17 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     const apnsJwt = loaded.rows.length ? await getApnsJwt() : "";
-    const result = await deliver(loaded, consent, body, (token, request) => sendToDevice(token, apnsJwt, request));
+    const result = await deliver(
+      loaded, consent, body,
+      (token, request, env) => sendToDevice(token, apnsJwt, request, env),
+      console.error, Math.floor(Date.now() / 1000), APNS_PRIMARY_ENV,
+    );
     if (result.staleIds.length > 0) {
       await supabase.from("device_tokens").delete().in("id", result.staleIds);
     }
 
     return new Response(
-      JSON.stringify({ success: true, sent: result.sent, total: result.eligible, skipped: result.skipped, removed_stale: result.staleIds.length }),
+      JSON.stringify({ success: true, sent: result.sent, total: result.eligible, skipped: result.skipped, other_env: result.otherEnv, removed_stale: result.staleIds.length }),
       { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } },
     );
   } catch (error) {

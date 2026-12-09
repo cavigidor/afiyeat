@@ -194,15 +194,24 @@ describe('devices and accounts', () => {
     expect((await sent()).filter((l) => l.user_id === SWITCHER)).toEqual([]); // no device any more
   });
 
-  it('release_device_token works signed out, only for the exact token, and ignores junk', async () => {
+  it('release_device_token works signed out, only for that token AND account, and ignores junk', async () => {
     await claim(FRIEND, 81);
-    expect(await as(null, () => q<{ r: boolean }>(`SELECT release_device_token($1) AS r`, [tok(81)]))).toEqual([{ r: true }]);
-    expect(await as(null, () => q<{ r: boolean }>(`SELECT release_device_token($1) AS r`, [tok(81)]))).toEqual([{ r: false }]);
-    expect(await as(null, () => q<{ r: boolean }>(`SELECT release_device_token('short') AS r`))).toEqual([{ r: false }]);
-    expect(await as(null, () => q<{ r: boolean }>(`SELECT release_device_token('%') AS r`))).toEqual([{ r: false }]);
+    const rel = (t: string, u: string | null) => as(null, () => q<{ r: boolean }>(`SELECT release_device_token($1, $2) AS r`, [t, u]));
+    expect(await rel(tok(81), SWITCHER)).toEqual([{ r: false }]); // wrong account: nothing removed
+    expect(await rel(tok(81), FRIEND)).toEqual([{ r: true }]);
+    expect(await rel(tok(81), FRIEND)).toEqual([{ r: false }]);
+    expect(await rel('short', FRIEND)).toEqual([{ r: false }]);
+    expect(await rel(tok(80), null)).toEqual([{ r: false }]);
     expect((await q(`SELECT 1 FROM device_tokens WHERE token = $1`, [tok(80)])).length).toBe(1); // others untouched
     // Nobody can read tokens they don't own.
     expect(await as(NEW, () => q(`SELECT token FROM device_tokens WHERE token = $1`, [tok(80)]))).toEqual([]);
+  });
+
+  it('CP9: a delayed release from the previous account cannot remove the newer registration', async () => {
+    await claim(SWITCHER, 82); // SWITCHER signs out offline: release of (82, SWITCHER) is owed
+    await claim(FRIEND, 82); // FRIEND then signs in on the same phone and claims it
+    expect(await as(null, () => q<{ r: boolean }>(`SELECT release_device_token($1, $2) AS r`, [tok(82), SWITCHER]))).toEqual([{ r: false }]);
+    expect(await q(`SELECT user_id FROM device_tokens WHERE token = $1`, [tok(82)])).toEqual([{ user_id: FRIEND }]);
   });
 
   it('a pre-consent token gets social pushes but no daily ones', async () => {

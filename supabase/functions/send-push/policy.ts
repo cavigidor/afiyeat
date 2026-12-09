@@ -38,12 +38,36 @@ export interface AccountPrefs {
 export type SendMode = 'internal' | 'admin' | 'self';
 
 /**
+ * Social and transactional pushes: sent because of something another person
+ * did that concerns you. Every database caller of notify_user was checked
+ * (CP9); these are the only non-engagement types. Anything else is
+ * engagement and needs one of the daily consents - including the retired
+ * legacy jobs (good_morning_treat, daily_prompt, personalized_suggestion,
+ * weekly_digest, inactivity_reminder) and any type added later without being
+ * listed here, so a forgotten type fails closed instead of bypassing consent.
+ */
+export const SOCIAL_PUSH_TYPES = ['new_follower', 'follow_request', 'follow_accepted', 'shared_list_activity', 'friend_visited_your_to_go'] as const;
+export const LEGACY_ENGAGEMENT_TYPES = ['good_morning_treat', 'daily_prompt', 'personalized_suggestion', 'weekly_digest', 'weekly_suggestions', 'inactivity_reminder'] as const;
+
+export function isSocialType(type: unknown): boolean {
+  return typeof type === 'string' && (SOCIAL_PUSH_TYPES as readonly string[]).includes(type);
+}
+
+/**
  * The push's consent requirement: a daily push kind (from data.type, or for
- * admin sends the required consent_kind), or null for social/transactional.
+ * admin sends the required consent_kind), null for social/transactional, or
+ * 'invalid' when it must not be sent at all.
+ *  - admin: must name a daily consent.
+ *  - internal (notify_user): social types, or a daily kind; everything else refused.
+ *  - self (a signed-in person testing their own phone): allowed unless it
+ *    claims to be a daily push, which then needs that consent.
  */
 export function requiredConsent(mode: SendMode, data: Record<string, unknown> | undefined, consentKind?: unknown): DailyPushKind | null | 'invalid' {
   if (mode === 'admin') return isDailyKind(consentKind) ? consentKind : 'invalid';
-  return isDailyKind(data?.type) ? data!.type as DailyPushKind : null;
+  const type = data?.type;
+  if (isDailyKind(type)) return type;
+  if (mode === 'self') return null;
+  return isSocialType(type) ? null : 'invalid';
 }
 
 /** The device rows a push may actually go to. */
