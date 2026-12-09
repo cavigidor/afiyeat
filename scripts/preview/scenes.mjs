@@ -29,6 +29,11 @@ const typeInto = (selector, text) => async (page) => {
   await new Promise((r) => setTimeout(r, 200));
 };
 // CP12 import scenes: set the textarea like a paste (React-controlled), choose things by role/label.
+/** CP14: open Surprise Me from the Lists hub entry. */
+const openSurprise = async (page) => {
+  await page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => b.textContent?.includes('We’ll pick'))?.click());
+  await new Promise((r) => setTimeout(r, 500));
+};
 const wait = (ms) => async () => new Promise((r) => setTimeout(r, ms));
 const IMPORT_NOTE = 'Movies to watch\n\n- [x] Interstellar\n- [ ] Dune\n- [ ] Arrival\n- Amélie 🎬\n- Spirited Away (千と千尋の神隠し)\n    - with subtitles\n- dune';
 const IMPORT_NOTE_LONG = 'Movies to watch\n\n' + Array.from({ length: 120 }, (_, i) => `- Film number ${i + 1}`).join('\n');
@@ -222,6 +227,15 @@ export const SCENES = [
   { name: 'list-wines', path: '/my-lists', steps: openList('Wines') },
   { name: 'list-drinks', path: '/my-lists', steps: openList('Drinks') },
   { name: 'list-drinks-tried', path: '/my-lists', steps: all(openList('Drinks'), tap('Tried, 5')) },
+  // CP14 Surprise Me: the Lists hub entry, the choice, a result, and from inside a list.
+  { name: 'surprise-myrestaurants-header', path: '/my-list', steps: wait(900) },
+  { name: 'surprise-hub', path: '/my-lists', steps: wait(700) },
+  { name: 'surprise-choose', path: '/my-lists', steps: all(wait(600), openSurprise, wait(900)) },
+  { name: 'surprise-result', path: '/my-lists', steps: all(wait(600), openSurprise, wait(900), tap('Surprise me'), wait(1100)) },
+  { name: 'surprise-type', path: '/my-lists', steps: all(wait(600), openSurprise, wait(900), tap('📚Books'), tap('Surprise me'), wait(1100)) },
+  { name: 'surprise-view', path: '/my-lists', steps: all(wait(600), openSurprise, wait(900), tap('📚Books'), tap('Surprise me'), wait(900), tap('View item'), wait(1500)) },
+  { name: 'surprise-view-restaurant', path: '/my-list', steps: all(wait(900), tap('Surprise me from My Restaurants'), wait(900), tap('Surprise me'), wait(1200), tap('View item'), wait(1500)) },
+  { name: 'surprise-list', path: '/my-lists', steps: all(openList('Books'), tap('List options'), tap('Surprise me'), wait(900), tap('Surprise me'), wait(1100)) },
   // CP13 My Passport: the Profile entry (scrolled into view) and the page, full length.
   { name: 'profile-my-passport', path: '/profile', steps: all(wait(900), async (page) => { await page.evaluate(() => document.querySelector('[aria-label="My Passport"]')?.scrollIntoView({ block: 'center' })); await new Promise((r) => setTimeout(r, 400)); }) },
   { name: 'my-passport', path: '/my-passport', steps: wait(900) },

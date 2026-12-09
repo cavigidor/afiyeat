@@ -1,4 +1,5 @@
 import { ImportListSheet } from '@/components/lists/ImportListSheet';
+import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
 import { AfiyeatPicksSection } from '@/components/picks/OfficialCollections';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,7 +26,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { Plus, Settings, Trash2, Users, AlertTriangle, MoreHorizontal } from 'lucide-react';
+import { Plus, Settings, Trash2, Users, AlertTriangle, MoreHorizontal, ChevronRight, Dices } from 'lucide-react';
 import { toast } from 'sonner';
 import { CreateListDialog, type CustomList } from '@/components/lists/CreateListDialog';
 import { AddItemDialog } from '@/components/lists/AddItemDialog';
@@ -141,6 +142,7 @@ export default function MyLists() {
   const [newListOpen, setNewListOpen] = useState(false);
   // CP12: Import a list (from the New list sheet, or /my-lists?import=1).
   const [importOpen, setImportOpen] = useState(false);
+  const [surpriseOpen, setSurpriseOpen] = useState(false);
   // A preset to open the New list sheet on (Explore's "Add a wine" with no Wines list yet).
   const [newListPreset, setNewListPreset] = useState<string | null>(null);
   // Lists -> Discover can open on a search (old Explore -> Lists links, Search's "see all").
@@ -304,6 +306,24 @@ export default function MyLists() {
           </TabsList>
         </Tabs>
 
+        {/* CP14: Surprise Me - a compact entry, only on your own lists. */}
+        {tab === 'mine' && (
+          <button
+            type="button"
+            onClick={() => setSurpriseOpen(true)}
+            className="flex w-full items-center gap-3 rounded-2xl border bg-card px-3 py-2.5 text-left transition-colors hover:bg-muted active-press"
+          >
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary" aria-hidden>
+              <Dices className="h-5 w-5" strokeWidth={1.75} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">Surprise me</span>
+              <span className="block truncate text-sm text-muted-foreground">Can’t decide? We’ll pick.</span>
+            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+          </button>
+        )}
+
         {tab === 'mine' && (loadingLists ? (
           <CardGridSkeleton />
         ) : (
@@ -441,6 +461,7 @@ export default function MyLists() {
       />
 
       <ImportListSheet open={importOpen} onOpenChange={setImportOpen} />
+      <SurpriseSheet open={surpriseOpen} onOpenChange={setSurpriseOpen} />
 
       <CreateListDialog
         open={createOpen}

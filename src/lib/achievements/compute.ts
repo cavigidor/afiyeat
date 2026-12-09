@@ -9,7 +9,7 @@ export interface RestaurantRow {
   id: string; name: string; address: string | null; latitude: number | null; longitude: number | null;
   apple_place_id: string | null; place_id: string | null; category: string | null; status: string;
 }
-export interface ListRow { id: string; icon: string | null }
+export interface ListRow { id: string; icon: string | null; name?: string }
 export interface StatusRow { id: string; list_id: string; name: string }
 export interface ItemRow {
   id: string; list_id: string; name: string; address: string | null; latitude: number | null; longitude: number | null;
@@ -105,6 +105,8 @@ export interface Experience {
   completed: boolean;
   values: ItemValues;
   source: 'restaurants' | 'list';
+  /** The saved row this came from (CP14 Surprise Me opens it; nothing is copied). */
+  ref: { id: string; listId: string | null; name: string; address: string | null; status: string | null };
 }
 
 export function experiencesOf(data: AchievementData): Experience[] {
@@ -115,11 +117,16 @@ export function experiencesOf(data: AchievementData): Experience[] {
     ...data.restaurants.map((r): Experience => ({
       key: placeKey(r), preset: restaurantPreset(r.category), completed: r.status === 'went_to',
       values: data.restaurantValues?.[r.id] ?? {}, source: 'restaurants',
+      ref: { id: r.id, listId: null, name: r.name, address: r.address, status: r.status === 'to_go' ? 'Want to Go' : r.status === 'went_to' ? 'Been' : null },
     })),
     ...data.items.filter((i) => listIds.has(i.list_id)).map((i): Experience => {
       const preset = listPreset.get(i.list_id) ?? null;
       const values = data.values?.[i.id] ?? {};
-      return { key: itemKey(preset, i, values), preset, completed: isDoneStatus(i.status_id ? statusName.get(i.status_id) : null), values, source: 'list' };
+      const status = (i.status_id && statusName.get(i.status_id)) || null;
+      return {
+        key: itemKey(preset, i, values), preset, completed: isDoneStatus(status), values, source: 'list',
+        ref: { id: i.id, listId: i.list_id, name: i.name, address: i.address, status },
+      };
     }),
   ];
 }

@@ -14,16 +14,19 @@ export const achievementsKey = (userId: string | null | undefined) => ['achievem
 const selectAchievements = (d: AchievementData) => computeAchievements(d);
 const selectPassport = (d: AchievementData) => computePassport(d);
 
-function useAchievementData<T>(select: (d: AchievementData) => T) {
+function useAchievementData<T>(select: (d: AchievementData) => T, fresh = false) {
   const { user } = useAuth();
   return useQuery({
     queryKey: achievementsKey(user?.id),
     queryFn: () => fetchAchievementData(user!.id),
     enabled: !!user,
     staleTime: 30_000,
+    // Surprise Me re-reads on opening, so nothing deleted or completed elsewhere can still be picked.
+    refetchOnMount: fresh ? 'always' : true,
     select,
   });
 }
+const raw = (d: AchievementData) => d;
 
 /** The signed-in person's badge progress, recalculated from their own records. */
 export function useAchievements() {
@@ -33,4 +36,9 @@ export function useAchievements() {
 /** My Passport: the signed-in person's own experience statistics (same records, same rules). */
 export function usePassport() {
   return useAchievementData(selectPassport);
+}
+
+/** Surprise Me (CP14): the same records, read again when it opens. */
+export function useSurpriseRecords() {
+  return useAchievementData(raw, true);
 }

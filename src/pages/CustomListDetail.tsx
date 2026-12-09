@@ -1,7 +1,7 @@
 import { OfficialCollectionAdminCard } from '@/components/picks/OfficialCollectionAdminCard';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,7 +24,8 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { withApplePlaceDetails } from '@/lib/appleMaps';
-import { ChevronLeft, Search, MoreHorizontal, Link2, Users, Lock, Globe, EyeOff, SlidersHorizontal, Trash2, X, Trophy } from 'lucide-react';
+import { ChevronLeft, Search, MoreHorizontal, Link2, Users, Lock, Globe, EyeOff, SlidersHorizontal, Trash2, X, Trophy, Dices } from 'lucide-react';
+import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
 import { BADGES } from '@/lib/achievements/definitions';
 import { sharedListPath } from '@/lib/navigation';
 import { toast } from 'sonner';
@@ -118,6 +119,8 @@ export default function CustomListDetail() {
   const [pendingEditId, setPendingEditId] = useState<string | null>(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [sheetItemId, setSheetItemId] = useState<string | null>(null);
+  const [surpriseOpen, setSurpriseOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
@@ -159,6 +162,19 @@ export default function CustomListDetail() {
     queryFn: () => fetchStatuses(listId!),
     enabled: !!listId,
   });
+
+  // CP14: /my-lists/:id?item=<id> (Surprise Me's "View item") opens that saved item, on its own status.
+  // An item that's gone simply isn't opened; the list shows as usual.
+  const wantedItem = searchParams.get('item');
+  useEffect(() => {
+    if (!wantedItem || loadingItems || !list) return;
+    const found = items.find((i) => i.id === wantedItem);
+    if (found) {
+      if (found.status_id) setActiveStatusId(found.status_id);
+      setSheetItemId(found.id);
+    }
+    setSearchParams((p) => { p.delete('item'); return p; }, { replace: true });
+  }, [wantedItem, loadingItems, list, items, setSearchParams]);
 
   // Preset fields (owner-only). When the tables aren't there, `available` is false and nothing changes.
   const { data: fieldsState } = useQuery({
@@ -390,6 +406,9 @@ export default function CustomListDetail() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuItem onClick={() => setSurpriseOpen(true)}>
+                  <Dices className="mr-2 h-4 w-4" />Surprise me
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setCustomizeOpen(true)}>
                   <SlidersHorizontal className="mr-2 h-4 w-4" />Customize list
                 </DropdownMenuItem>
@@ -577,6 +596,7 @@ export default function CustomListDetail() {
         editList={list}
       />
 
+      <SurpriseSheet open={surpriseOpen} onOpenChange={setSurpriseOpen} listId={list.id} listName={list.name} />
       <ConvertToSharedListDialog
         open={convertOpen}
         onOpenChange={setConvertOpen}

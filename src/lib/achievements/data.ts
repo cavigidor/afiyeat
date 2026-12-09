@@ -31,7 +31,7 @@ export async function fetchAchievementData(userId: string): Promise<AchievementD
   });
   const [restaurants, lists, items, statuses, values, restaurantValues] = await Promise.all([
     all<RestaurantRow>(() => db.from('restaurants').select('id, name, address, latitude, longitude, apple_place_id, place_id, category, status').eq('user_id', userId).order('id')),
-    all<ListRow>(() => db.from('custom_lists').select('id, icon').eq('user_id', userId).order('id')),
+    all<ListRow>(() => db.from('custom_lists').select('id, icon, name').eq('user_id', userId).order('id')),
     all<ItemRow>(() => db.from('custom_list_items').select('id, list_id, name, address, latitude, longitude, apple_place_id, status_id').eq('user_id', userId).order('id')),
     all<StatusRow>(() => db.from('custom_list_statuses').select('id, list_id, name').eq('user_id', userId).order('id')),
     // Item details (Cuisine, Country, Origin). Where the tables don't exist, the badges that need them say

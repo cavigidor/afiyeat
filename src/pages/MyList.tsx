@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMapCenter } from '@/hooks/useMapCenter';
 import { PlaceMap, type MapPoint } from '@/components/maps/PlaceMap';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -10,7 +10,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { withApplePlaceDetails } from '@/lib/appleMaps';
-import { Plus, Check, Clock, Search, FileDown, Pencil, ArrowLeft } from 'lucide-react';
+import { Plus, Check, Clock, Search, FileDown, Pencil, ArrowLeft, Dices } from 'lucide-react';
+import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
+import { MY_RESTAURANTS } from '@/lib/surprise';
 import { exportListAsPdf } from '@/lib/exportPdf';
 import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
@@ -118,6 +120,19 @@ export default function MyList() {
     queryFn: () => fetchMyRestaurants(user!.id),
     enabled: !!user,
   });
+  const [surpriseOpen, setSurpriseOpen] = useState(false);
+  // CP14: /my-list?item=<id> (Surprise Me's "View item") opens that place's details, on its own tab.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const wantedItem = searchParams.get('item');
+  useEffect(() => {
+    if (!wantedItem || loading || !user) return;
+    const found = restaurants.find((r) => r.id === wantedItem);
+    if (found) {
+      setActiveTab(found.status === 'went_to' ? 'went_to' : 'to_go');
+      setDetailRestaurant(found);
+    }
+    setSearchParams((p) => { p.delete('item'); return p; }, { replace: true });
+  }, [wantedItem, loading, user, restaurants, setSearchParams]);
 
   const { data: folders = [] } = useQuery({
     queryKey: ['folders', user?.id],
@@ -271,10 +286,14 @@ export default function MyList() {
         </Button>
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-2xl sm:text-3xl font-bold">My Restaurants</h1>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <Button variant="outline" size="sm" className="px-2.5 sm:px-3" aria-label="Surprise me from My Restaurants" onClick={() => setSurpriseOpen(true)}>
+              <Dices className="h-4 w-4" />
+            </Button>
             <Button
               variant={modifyMode ? 'default' : 'outline'}
               size="sm"
+              className="px-2.5 sm:px-3"
               onClick={() => setModifyMode((m) => !m)}
             >
               <Pencil className="h-4 w-4 sm:mr-2" />
@@ -283,6 +302,7 @@ export default function MyList() {
             <Button
               variant="outline"
               size="sm"
+              className="px-2.5 sm:px-3"
               onClick={() => void exportListAsPdf(restaurants, folders)}
             >
               <FileDown className="h-4 w-4 sm:mr-2" />
@@ -547,6 +567,7 @@ export default function MyList() {
         onSuccess={invalidateRestaurants}
       />
 
+      <SurpriseSheet open={surpriseOpen} onOpenChange={setSurpriseOpen} listId={MY_RESTAURANTS} listName="My Restaurants" />
       <RestaurantDetailDialog
         restaurant={detailRestaurant as DetailRestaurant | null}
         onOpenChange={(open) => !open && setDetailRestaurant(null)}
