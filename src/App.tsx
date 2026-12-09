@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { PushNotificationManager } from "@/components/shared/PushNotificationManager";
+import { NotificationTapRouter } from "@/components/shared/NotificationTapRouter";
 import { BottomTabBar } from "@/components/layout/BottomTabBar";
 import { PersistentTabs } from "@/components/layout/PersistentTabs";
 import { AccountBoundary } from "@/components/layout/AccountBoundary";
@@ -209,6 +210,8 @@ const App = () => {
           <ReferralCapture />
           {/* Opens tapped afiyeat.com links on the right screen (iOS). */}
           <NativeLinkRouter />
+          {/* Opens the right screen when a notification is tapped. */}
+          <NotificationTapRouter />
           {/* Drops cached data and remounts everything below when the
               signed-in account changes - see AccountBoundary.tsx. */}
           <AccountBoundary>

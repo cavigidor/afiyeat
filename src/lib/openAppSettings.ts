@@ -1,22 +1,15 @@
 import { isNative } from './native';
 
-// Deep-links into this app's page in the system Settings app. Relies on the
-// well-known "app-settings:" URL scheme (the same one
-// UIApplication.openSettingsURLString resolves to under the hood) rather
-// than a dedicated native settings plugin - that avoids pulling in a whole
-// new Capacitor plugin (npm install + cap sync + an Xcode rebuild) just for
-// one deep link, using the @capacitor/app dependency the app already has.
-// Apple has kept this scheme working for years, but it's still not
-// officially documented API, so callers should pair this with plain-text
-// "Settings > Afiyeat > Location" instructions in case it silently no-ops
-// on some future iOS version.
-export async function openAppSettings(): Promise<void> {
+// Opens this app's page in the iPhone Settings app.
+//
+// Previously this called App.openUrl, which @capacitor/app doesn't have, so
+// the Location dialog's "Open Settings" button silently did nothing (found
+// while reviewing PR #25, fixed in CP8). Capacitor's WebView hands any
+// top-level navigation outside the app to UIApplication.open
+// (WebViewDelegationHandler.swift), and app-settings: is Apple's URL for
+// the app's own Settings page (UIApplication.openSettingsURLString).
+// Callers still show the plain-text path in case a future iOS ignores it.
+export function openAppSettings(): void {
   if (!isNative()) return;
-  try {
-    const { App } = await import('@capacitor/app');
-    await (App as unknown as { openUrl: (options: { url: string }) => Promise<unknown> })
-      .openUrl({ url: 'app-settings:' });
-  } catch (err) {
-    console.error('openAppSettings failed:', err);
-  }
+  window.location.href = 'app-settings:';
 }

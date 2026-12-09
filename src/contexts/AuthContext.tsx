@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
-import { getCurrentDeviceToken } from '@/components/shared/PushNotificationManager';
+import { releaseThisDevice } from '@/lib/pushPermission';
 
 interface AuthContextType {
   user: User | null;
@@ -63,16 +63,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    // This device's push token is otherwise never cleared on sign-out, so a
-    // signed-out user would keep receiving pushes here until someone else
-    // happens to log in on this same device later and reassigns the token.
-    // Only remove *this* device's token (by its unique value, not user_id),
-    // so a user signed in on multiple devices doesn't lose push on the
-    // others just by signing out of one.
-    const token = getCurrentDeviceToken();
-    if (token) {
-      await supabase.from('device_tokens').delete().eq('token', token);
-    }
+    // Release this phone's push token first, while still signed in, so the
+    // account being signed out stops receiving pushes here. Only this
+    // device's token: the account's other devices keep theirs. If the phone
+    // is offline the release is retried on the next launch (pushPermission).
+    await releaseThisDevice();
     await supabase.auth.signOut();
   };
 

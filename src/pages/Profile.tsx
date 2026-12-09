@@ -41,6 +41,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Pencil, Save, LogOut, Lock, Check, X, UserPlus, Trash2, Stamp, LifeBuoy, ChevronRight, Sparkles } from 'lucide-react';
 import { buildLabel } from '@/lib/buildInfo';
+import { NotificationSettingsCard } from '@/components/shared/NotificationSettingsCard';
 import { BlockedAccountsCard } from '@/components/moderation/BlockedAccountsCard';
 import { PassportBadge } from '@/components/passport/PassportBadge';
 import { ProfileAchievements } from '@/components/achievements/ProfileAchievements';
@@ -562,6 +563,8 @@ export default function Profile() {
             <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
           </CardContent>
         </Card>
+
+        <NotificationSettingsCard />
 
         <BlockedAccountsCard />
 

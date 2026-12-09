@@ -126,7 +126,7 @@ BEGIN
            f.category, f.message, f.app_version, f.platform, f.created_at
       FROM public.feedback_submissions f
      WHERE f.created_at >= p_from AND f.created_at < p_to
-     ORDER BY f.created_at;
+     ORDER BY f.created_at, f.id;
 END;
 $$;
 

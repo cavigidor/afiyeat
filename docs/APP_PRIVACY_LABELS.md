@@ -17,6 +17,7 @@ Select these data types:
 | User Content → **Photos or Videos** | Photos added to places, lists and recipes; photos sent for recipe scanning | App Functionality | Yes | No |
 | User Content → **Other User Content** | Places, lists, notes, ratings, recipes, comments, reports | App Functionality | Yes | No |
 | User Content → **Customer Support** | Shape Afiyeat feedback: feature ideas, list-type requests, bug reports (message, app version, platform); readable by admins only | App Functionality | Yes | No |
+| Identifiers → **Device ID** | The device's push token (CP8: the app asks for notification permission once on first launch), kept only while notifications are allowed and released on sign-out | App Functionality | Yes | No |
 | Identifiers → **User ID** | The account ID that owns everything | App Functionality | Yes | No |
 | Location → **Precise Location** | Centring maps and nearby search, only if allowed; never stored on the account | App Functionality | **No** | No |
 
@@ -26,7 +27,6 @@ For every type: **"Is this data used to track the user?" → No.** For purposes,
 - Health & Fitness, Financial Info, Sensitive Info, Contacts, Purchases
 - Browsing History; Search History (searches go to Apple Maps in real time and aren't kept)
 - Usage Data, Diagnostics (there's no analytics or crash-reporting SDK)
-- Device ID (notification permission isn't requested in this version, so no push tokens are collected)
 - Audio, Gameplay, Emails or Text Messages, Coarse Location, Other Data
 
 When finished, App Store Connect shows:
@@ -37,7 +37,6 @@ When finished, App Store Connect shows:
 ---
 
 **Revisit these answers when:**
-- **notification prompts are switched on** (consider declaring Device ID for push tokens)
 - **any analytics or crash reporting is added**
 - **"Scan anything" ships**
 - **a new third-party service is added**

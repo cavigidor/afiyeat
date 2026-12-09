@@ -5,6 +5,15 @@ export const DEMO_SCHEMA: Record<string, { columns: string[]; defaults: Record<s
  // has one user, so it doesn't emulate the policies.
  // Shape Afiyeat feedback (db/proposals/private_feedback.sql, not in production yet). Write-only there;
  // the demo just keeps what was sent in the browser.
+ // Notification preferences (db/proposals/daily_notifications.sql, not in production yet).
+ "notification_consents": {
+  "columns": ["user_id", "push_kind", "consent_version", "consented_at"],
+  "defaults": { "consented_at": "__now__" }
+ },
+ "notification_settings": {
+  "columns": ["user_id", "push_enabled", "updated_at"],
+  "defaults": { "push_enabled": true, "updated_at": "__now__" }
+ },
  "feedback_submissions": {
   "columns": ["id", "submitter_id", "category", "message", "app_version", "platform", "client_request_id", "created_at"],
   "defaults": { "id": "__uuid__", "created_at": "__now__" }

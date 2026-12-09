@@ -53,7 +53,10 @@ const Privacy = () => (
             </p>
             <p>
               <strong>Device and app information.</strong> If you allow notifications, a push token for your
-              device. Your time zone, so reminders arrive at a sensible local time. Basic technical logs our
+              device. Your time zone, so notifications arrive at the right local time. Your notification choices
+              (Profile → Notifications): whether push notifications are on for your account and, only if you
+              opt in, which daily ideas you want (7 AM fun fact, 8 AM and 5 PM exploring ideas) and when you
+              agreed. Basic technical logs our
               hosting providers keep to run and secure the service.
             </p>
             <p>
@@ -167,6 +170,7 @@ const Privacy = () => (
               'Edit or delete anything you have posted at any time.',
               'Make your profile private, or remove followers.',
               'Turn off location, camera, photos or notifications in your device settings; the rest of the app keeps working.',
+              'Turn push notifications or daily ideas on or off at any time in Profile → Notifications. Daily ideas are off unless you turn them on.',
               'Delete your account and its data from Profile in the app.',
               <>Ask for a copy of your data, or for help with any of the above, by emailing <SupportEmailLink />.</>,
             ]}

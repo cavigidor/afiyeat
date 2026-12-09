@@ -117,6 +117,25 @@ export const SCENES = [
   { name: 'shape-form', path: '/shape-afiyeat' },
   { name: 'shape-list-type', path: '/shape-afiyeat', steps: all(tap('Request a new list type'), typeInto('textarea', 'Video games - I want to track what I’ve played and what’s next')) },
   { name: 'shape-bug', path: '/shape-afiyeat', steps: tap('Report a bug') },
+  // CP8: Profile > Notifications.
+  ...['granted', 'denied', 'not-asked'].map((perm) => ({ name: `notif-${perm}`, path: '/profile', steps: async (page) => {
+    await page.evaluate((p) => localStorage.setItem('afiyeat-demo-push-permission', p), perm);
+    await page.reload({ waitUntil: 'networkidle0' });
+    await new Promise((r) => setTimeout(r, 900));
+    await page.evaluate(() => [...document.querySelectorAll('h3, div')].find((e) => e.textContent?.trim() === 'Notifications')?.scrollIntoView({ block: 'start' }));
+    await new Promise((r) => setTimeout(r, 400));
+  } })),
+  { name: 'notif-opted-in', path: '/profile', steps: async (page) => {
+    await page.evaluate(() => localStorage.setItem('afiyeat-demo-push-permission', 'granted'));
+    await page.reload({ waitUntil: 'networkidle0' });
+    await new Promise((r) => setTimeout(r, 900));
+    await page.evaluate(() => document.querySelector('#daily-push-opt-in')?.click());
+    await new Promise((r) => setTimeout(r, 600));
+    await page.evaluate(() => document.querySelector('#daily-push-opt-in')?.scrollIntoView({ block: 'start' }));
+    await page.evaluate(() => window.scrollBy(0, -150));
+    await new Promise((r) => setTimeout(r, 400));
+  } },
+  { name: 'ach-profile-card', path: '/profile', steps: all(seedAchievements(), async (page) => { await page.evaluate(() => document.querySelector('[aria-label="Achievements"]')?.scrollIntoView({ block: 'center' })); await new Promise((r) => setTimeout(r, 400)); }) },
   { name: 'shape-thanks', path: '/shape-afiyeat', steps: all(typeInto('textarea', 'Dark mode please'), tap('Submit')), settle: 1200 },
   // CP5: two new presets.
   { name: 'new-list-bars', path: '/my-lists', steps: all(tap('New list'), tap('More presets'), tap('Bars & Nightlife')) },

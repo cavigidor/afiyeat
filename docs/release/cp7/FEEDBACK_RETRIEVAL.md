@@ -35,8 +35,22 @@ npx tsx scripts/feedback/weekly-report.ts                     # last full Mon-Su
 npx tsx scripts/feedback/weekly-report.ts --week 2026-12-02   # the week containing that day
 npx tsx scripts/feedback/weekly-report.ts --out week.md
 ```
-The password is asked for without echo (or read from `AFIYEAT_ADMIN_PASSWORD`). The script refuses a
-service-role/secret key. It signs in, calls `feedback_for_week`, signs out, and writes Markdown.
+The password is asked for without echo (or read from `AFIYEAT_ADMIN_PASSWORD`). The script refuses secret
+keys (`sb_secret_…`) and legacy JWT keys whose role is `service_role` (CP8). It keeps the session in memory,
+reads every row page by page in a fixed order (created_at, id) so weeks over the 1,000-row API limit are
+complete (CP8), and signs out only its own session (`scope: 'local'`), leaving the owner's other sessions alone.
+
+### Privacy-safe export for ChatGPT (CP8)
+```
+npx tsx scripts/feedback/weekly-report.ts --export-draft draft.json          # also writes draft.review.md
+#   review: for each flagged item edit "text" and set "decision": "keep", or set "drop"
+npx tsx scripts/feedback/weekly-report.ts --export-final draft.json --out export.json
+```
+Requesters are labelled P1, P2, … per export (distinct-requester counts still work); no account ids or
+database keys are included; emails, links, phone numbers and @handles are removed; possible names,
+addresses, postal codes, account references and sensitive details are flagged and must be decided before
+the final file is made. The file states it is pseudonymous, not guaranteed anonymous. The final step prints
+a suggested ChatGPT prompt. No automation is configured.
 
 `npx tsx scripts/feedback/weekly-report.ts --sample` prints the synthetic sample
 ([sample-weekly-feedback-report.md](sample-weekly-feedback-report.md)).

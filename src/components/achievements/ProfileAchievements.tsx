@@ -18,7 +18,8 @@ export function ProfileAchievements() {
         </div>
         <div className="min-w-0 flex-1">
           <p className="font-medium">Achievements</p>
-          <p className="truncate text-sm text-muted-foreground">
+          {/* Wraps rather than truncating: at 320px "N of 12 unlocked" was cut off (CP8). */}
+          <p className="text-sm text-muted-foreground">
             {isError
               ? 'Tap to see your badges'
               : !data
@@ -29,8 +30,13 @@ export function ProfileAchievements() {
           </p>
         </div>
         {best.length > 0 && (
-          <div className="flex -space-x-2" data-testid="profile-badges">
-            {best.map((b) => <BadgeArt key={b.badge.id} emblem={b.badge.emblem} hue={b.badge.hue} tier={b.tier} size={36} />)}
+          <div className="flex shrink-0 -space-x-2" data-testid="profile-badges">
+            {best.map((b, i) => (
+              // Narrow phones (under 360px) show the best badge only, so the text keeps its room.
+              <span key={b.badge.id} className={i === 0 ? 'inline-flex' : 'hidden min-[360px]:inline-flex'}>
+                <BadgeArt emblem={b.badge.emblem} hue={b.badge.hue} tier={b.tier} size={36} />
+              </span>
+            ))}
           </div>
         )}
         <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
