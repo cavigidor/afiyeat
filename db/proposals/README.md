@@ -10,6 +10,8 @@ isolated local lab only.
 | `lists_v2_owner_fields_precheck.sql` / `_postcheck.sql` | Read-only checks before and after applying (the postcheck includes an exact-text digest). | — |
 | `lists_v2_owner_fields_park.sql` / `_unpark.sql` | Recovery that keeps every saved detail: move both tables out of the app's reach and back. | — |
 | `lists_v2_owner_fields_rollback.sql` | Full removal. Refuses while saved details exist unless a backup is confirmed. | — |
+| `private_feedback.sql` | Shape Afiyeat (CP7): `feedback_submissions` (write-only for signed-in people, column-level INSERT grant, RLS, server-stamped submitter/time, length and category checks, per-request duplicate guard, 10/hour and 30/day limits) and admin-only `feedback_for_period` / `feedback_for_week` (Monday-Sunday, America/Chicago) returning per-report anonymous submitter keys. Cascades on account deletion. | CP7 candidate, 2026-12-08. Not applied anywhere hosted. Tests: `tests/privateFeedback.db.test.ts`. |
+| `private_feedback_rollback.sql` | Removes the table and functions (deletes stored feedback). | — |
 
 Production plan: [`docs/release/lists-v2/FIELDS_MIGRATION_PLAN.md`](../../docs/release/lists-v2/FIELDS_MIGRATION_PLAN.md).
 

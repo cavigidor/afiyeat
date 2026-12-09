@@ -3,6 +3,12 @@
 export const DEMO_SCHEMA: Record<string, { columns: string[]; defaults: Record<string, unknown> }> = {
  // Item details (db/proposals/lists_v2_owner_fields.sql, not in production yet). Owner-only there; the demo
  // has one user, so it doesn't emulate the policies.
+ // Shape Afiyeat feedback (db/proposals/private_feedback.sql, not in production yet). Write-only there;
+ // the demo just keeps what was sent in the browser.
+ "feedback_submissions": {
+  "columns": ["id", "submitter_id", "category", "message", "app_version", "platform", "client_request_id", "created_at"],
+  "defaults": { "id": "__uuid__", "created_at": "__now__" }
+ },
  "custom_list_owner_settings": {
   "columns": ["list_id", "user_id", "fields", "updated_at"],
   "defaults": { "fields": [], "updated_at": "__now__" }

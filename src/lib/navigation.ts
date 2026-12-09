@@ -58,7 +58,7 @@ export const PRIMARY_TABS: PrimaryTab[] = [
     to: '/profile',
     label: 'Profile',
     icon: CircleUserRound,
-    owns: (p) => p === '/profile' || p === '/passport' || p === '/achievements',
+    owns: (p) => p === '/profile' || p === '/passport' || p === '/achievements' || p === '/shape-afiyeat',
     desktop: false,
   },
 ];

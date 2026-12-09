@@ -112,6 +112,12 @@ export const SCENES = [
   { name: 'ach-detail-locked', path: '/achievements?badge=globetrotter', steps: seedAchievements() },
   { name: 'ach-unlock', path: '/achievements', steps: seedAchievements('unlock'), settle: 1200 },
   { name: 'ach-empty', path: '/achievements', settle: 1500 },
+  // CP7: Shape Afiyeat.
+  { name: 'shape-profile-entry', path: '/profile', steps: async (page) => { await new Promise((r) => setTimeout(r, 800)); await page.evaluate(() => [...document.querySelectorAll('p')].find((p) => p.textContent === 'Shape Afiyeat')?.scrollIntoView({ block: 'center' })); await new Promise((r) => setTimeout(r, 400)); } },
+  { name: 'shape-form', path: '/shape-afiyeat' },
+  { name: 'shape-list-type', path: '/shape-afiyeat', steps: all(tap('Request a new list type'), typeInto('textarea', 'Video games - I want to track what I’ve played and what’s next')) },
+  { name: 'shape-bug', path: '/shape-afiyeat', steps: tap('Report a bug') },
+  { name: 'shape-thanks', path: '/shape-afiyeat', steps: all(typeInto('textarea', 'Dark mode please'), tap('Submit')), settle: 1200 },
   // CP5: two new presets.
   { name: 'new-list-bars', path: '/my-lists', steps: all(tap('New list'), tap('More presets'), tap('Bars & Nightlife')) },
   { name: 'new-list-things', path: '/my-lists', steps: all(tap('New list'), tap('More presets'), tap('Things to Do')) },

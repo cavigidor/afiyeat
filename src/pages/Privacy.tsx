@@ -57,6 +57,13 @@ const Privacy = () => (
               hosting providers keep to run and secure the service.
             </p>
             <p>
+              <strong>Feedback you send.</strong> If you use Shape Afiyeat (Profile → Shape Afiyeat) to suggest
+              a feature, request a list type or report a bug, we store your message, which of those it is, when
+              you sent it, the app version and whether you used iPhone, Android or the web, linked to your
+              account. It is private: other users never see it. Only Afiyeat admins can read it, and our weekly
+              summaries don't include your name or account.
+            </p>
+            <p>
               <strong>Invitations.</strong> If you join through someone's invite link, we record who invited
               you so their Afiyeat Passport can credit them.
             </p>
@@ -73,7 +80,7 @@ const Privacy = () => (
               'To sign you in, including sending one-time sign-in and password-reset codes by email.',
               'To send notifications you have allowed.',
               'To keep the community safe: filtering obviously abusive text, handling reports and blocks, and preventing referral abuse.',
-              'To fix problems and improve the service.',
+              'To fix problems and improve the service, including deciding what to build next from the feedback you send.',
             ]}
           />
         ),
@@ -136,7 +143,8 @@ const Privacy = () => (
             <p>
               We keep your data while your account is open. When you delete your account in the app (Profile →
               Delete account), we delete your account, profile, places, lists, recipes, photos, shared lists
-              you're part of, follows, blocks and reports, and your device tokens. Copies may remain in our
+              you're part of, follows, blocks and reports, feedback you sent through Shape Afiyeat, and your device
+              tokens. Copies may remain in our
               providers' backups for a limited time before they're overwritten.
             </p>
             <p>

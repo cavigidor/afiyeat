@@ -39,7 +39,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { Pencil, Save, LogOut, Lock, Check, X, UserPlus, Trash2, Stamp, LifeBuoy, ChevronRight } from 'lucide-react';
+import { Pencil, Save, LogOut, Lock, Check, X, UserPlus, Trash2, Stamp, LifeBuoy, ChevronRight, Sparkles } from 'lucide-react';
 import { buildLabel } from '@/lib/buildInfo';
 import { BlockedAccountsCard } from '@/components/moderation/BlockedAccountsCard';
 import { PassportBadge } from '@/components/passport/PassportBadge';
@@ -546,6 +546,20 @@ export default function Profile() {
                 Invite friends and collect stamps as they join.
               </p>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* CP7: private suggestions for the team. Help & Support below stays the contact route. */}
+        <Card interactive className="mb-6" onClick={() => navigate('/shape-afiyeat')}>
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">Shape Afiyeat</p>
+              <p className="text-sm text-muted-foreground">Help us decide what to build next.</p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
           </CardContent>
         </Card>
 

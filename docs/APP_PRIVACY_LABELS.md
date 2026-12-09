@@ -16,6 +16,7 @@ Select these data types:
 | Contact Info → **Name** | Username and display name on the profile | App Functionality | Yes | No |
 | User Content → **Photos or Videos** | Photos added to places, lists and recipes; photos sent for recipe scanning | App Functionality | Yes | No |
 | User Content → **Other User Content** | Places, lists, notes, ratings, recipes, comments, reports | App Functionality | Yes | No |
+| User Content → **Customer Support** | Shape Afiyeat feedback: feature ideas, list-type requests, bug reports (message, app version, platform); readable by admins only | App Functionality | Yes | No |
 | Identifiers → **User ID** | The account ID that owns everything | App Functionality | Yes | No |
 | Location → **Precise Location** | Centring maps and nearby search, only if allowed; never stored on the account | App Functionality | **No** | No |
 

@@ -40,17 +40,36 @@ export function restaurantPreset(category: string | null): string {
   return 'restaurants';
 }
 
-const n = (s: unknown) => (typeof s === 'string' ? s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() : '');
+/**
+ * Text for telling two saved things apart: case and punctuation ignored, accents on Latin letters folded
+ * (Amélie = Amelie), every other script kept as written - so 千と千尋の神隠し, Трудно быть богом and
+ * नमस्ते stay distinct titles. Numbers (a year saved as 2001) become their digits.
+ */
+export function identityText(s: unknown): string {
+  if (typeof s === 'number') return Number.isFinite(s) ? String(s) : '';
+  if (typeof s !== 'string') return '';
+  return s
+    .normalize('NFKD')
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
+    .trim();
+}
+const n = identityText;
 const coord = (lat: number | null, lng: number | null) => (lat != null && lng != null ? `${lat.toFixed(4)},${lng.toFixed(4)}` : '');
 
 /**
  * One identity per real place: its Apple Place ID; else an older place id; else its name plus where it is.
  * Two branches of a chain have different IDs or addresses, so they stay two places.
  */
-function placeKey(r: { name: string; address: string | null; latitude: number | null; longitude: number | null; apple_place_id: string | null; place_id?: string | null }) {
+function placeKey(r: { id: string; name: string; address: string | null; latitude: number | null; longitude: number | null; apple_place_id: string | null; place_id?: string | null }) {
   if (r.apple_place_id) return `apple:${r.apple_place_id}`;
   if (r.place_id) return `pid:${r.place_id}`;
-  return `place:${n(r.name)}|${n(r.address) || coord(r.latitude, r.longitude)}`;
+  const where = n(r.address) || coord(r.latitude, r.longitude);
+  // Nothing to tell it apart by (a name of only emoji or punctuation, no address): keep it on its own.
+  if (!n(r.name) && !where) return `row:${r.id}`;
+  return `place:${n(r.name)}|${where}`;
 }
 
 const PLACE_PRESETS = new Set(['restaurants', 'coffee_shops', 'bars_nightlife', 'things_to_do', 'stores', 'travel']);
@@ -58,6 +77,8 @@ const PLACE_PRESETS = new Set(['restaurants', 'coffee_shops', 'bars_nightlife', 
 /** One identity per real thing for books and media: the most reliable detail there is, else its name. */
 function itemKey(preset: string | null, item: ItemRow, v: ItemValues) {
   const text = (k: string) => n(v[k]);
+  // Conservative: an item whose name has no letters or digits is never merged with another one.
+  if (!n(item.name) && !(preset && PLACE_PRESETS.has(preset)) && !item.apple_place_id && !item.address && item.latitude == null) return `row:${item.id}`;
   if (preset === null) return item.apple_place_id || item.address || item.latitude != null ? placeKey(item) : `item:${n(item.name)}`;
   if (PLACE_PRESETS.has(preset)) return placeKey(item);
   switch (preset) {

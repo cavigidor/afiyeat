@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AchievementData, ItemRow } from '@/lib/achievements/compute';
 
 const h = vi.hoisted(() => ({ uid: 'me', data: null as unknown, fail: false, fetches: [] as string[] }));
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: h.uid }, loading: false }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: h.uid ? { id: h.uid } : null, loading: false }) }));
 vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }));
 vi.mock('@/lib/haptics', () => ({ hapticSuccess: vi.fn(), hapticTap: vi.fn() }));
 vi.mock('@/lib/achievements/data', () => ({
@@ -24,7 +24,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 }));
 
 import { BADGES, tierFor, nextThreshold, progressToNext } from '@/lib/achievements/definitions';
-import { computeAchievements, isDoneStatus } from '@/lib/achievements/compute';
+import { computeAchievements, experiencesOf, identityText, isDoneStatus } from '@/lib/achievements/compute';
 import { coffeeOrigin, cuisineCountry, travelCountry } from '@/lib/achievements/normalize';
 import { reconcileUnlocks } from '@/lib/achievements/seen';
 import { achievementsKey } from '@/hooks/useAchievements';
@@ -402,4 +402,109 @@ describe('Profile entry', () => {
     await waitFor(() => expect(within(card).getByTestId('profile-badges').children).toHaveLength(3));
     expect(card.textContent).toContain('of 12 unlocked');
   });
+});
+
+// ---------------------------------------------------------------------------- CP7 fix A: identities
+describe('telling saved things apart (CP7)', () => {
+  const keysOf = (items: ItemRow[], values: AchievementData['values'] = {}) => experiencesOf(data(items, { values })).map((e) => e.key);
+
+  it('keeps titles in every script, and folds only accents on Latin letters', () => {
+    expect(identityText('千と千尋の神隠し')).toBe('千と千尋の神隠し');
+    expect(identityText('Трудно быть богом')).toBe('трудно быть богом');
+    expect(identityText('नमस्ते')).toBe('नमस्ते');
+    expect(identityText('Amélie!')).toBe('amelie');
+    expect(identityText('ＴＯＫＹＯ　Story')).toBe('tokyo story');
+    expect(identityText(2001)).toBe('2001');
+    expect(identityText(Number.NaN)).toBe('');
+  });
+
+  it('does not merge distinct international titles', () => {
+    const items = [
+      item('movies', '千と千尋の神隠し', true), item('movies', 'もののけ姫', true), item('movies', '기생충', true),
+      item('movies', 'Сталкер', true), item('movies', 'Солярис', true), item('movies', 'पथेर पांचाली', true),
+    ];
+    expect(new Set(keysOf(items)).size).toBe(6);
+    expect(badge(data(items), 'collector').count).toBe(6);
+  });
+
+  it('does not merge marks that change meaning outside Latin script', () => {
+    // Hindi: different vowel signs are different words; Japanese: dakuten makes a different kana.
+    expect(new Set(keysOf([item('books', 'कल', true), item('books', 'काल', true), item('books', 'किल', true)])).size).toBe(3);
+    expect(new Set(keysOf([item('shows', 'はな', true), item('shows', 'ばな', true)])).size).toBe(2);
+  });
+
+  it('keeps same-title movies with different years apart, whether the year is saved as text or a number', () => {
+    const a = item('movies', 'Dune', true), b = item('movies', 'Dune', true), c = item('movies', 'Dune', true);
+    const keys = keysOf([a, b, c], { [a.id]: { c_year: 1984 }, [b.id]: { c_year: 2021 }, [c.id]: { c_year: '2021' } });
+    expect(keys[0]).not.toBe(keys[1]);
+    expect(keys[1]).toBe(keys[2]); // the same film saved twice still counts once
+  });
+
+  it('still merges the same title saved twice, ignoring case, spacing and Latin accents', () => {
+    expect(new Set(keysOf([item('movies', 'Amélie', true), item('movies', 'amelie ', true)])).size).toBe(1);
+    expect(new Set(keysOf([item('movies', '千と千尋の神隠し', true), item('movies', '千と千尋の神隠し', true)])).size).toBe(1);
+  });
+
+  it('never merges items whose names have no letters or digits', () => {
+    expect(new Set(keysOf([item('movies', '🎬', true), item('movies', '🍿', true), item('legacy', '!!!', true)])).size).toBe(3);
+  });
+});
+
+// ---------------------------------------------------------------------------- CP7 fix B: watcher
+describe('the unlock queue belongs to one account (CP7)', () => {
+  function mount(client: QueryClient) {
+    const tree = () => <QueryClientProvider client={client}><MemoryRouter><AchievementWatcher /></MemoryRouter></QueryClientProvider>;
+    const r = render(tree());
+    return { rerender: () => r.rerender(tree()) };
+  }
+
+  async function earnBookworm(client: QueryClient) {
+    await waitFor(() => expect(h.fetches.filter((u) => u === h.uid)).toHaveLength(1));
+    (h.data as Record<string, AchievementData>)[h.uid] = data(many('books', 5));
+    act(() => client.setQueryData(['custom_list_items', 'books'], [{}]));
+    return screen.findByRole('dialog', { name: 'Bookworm Bronze unlocked' }, { timeout: 4000 });
+  }
+
+  it('signing out hides a pending celebration, and it never reaches the next account', async () => {
+    h.data = { me: data(many('books', 4)), other: data(many('books', 4)) };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = mount(client);
+    await earnBookworm(client);
+    h.uid = '';
+    view.rerender();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    h.uid = 'other';
+    view.rerender();
+    await waitFor(() => expect(h.fetches).toContain('other'));
+    await act(async () => { await new Promise((res) => setTimeout(res, 50)); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('switching accounts directly drops the previous account\'s queue', async () => {
+    h.data = { me: data(many('books', 4)), other: data([]) };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = mount(client);
+    await earnBookworm(client);
+    h.uid = 'other';
+    view.rerender();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(h.fetches).toContain('other'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('renaming a list\'s status recalculates progress', async () => {
+    const movieStatuses = (done: string) => statuses.map((s) => (s.id === 'movies-want' ? { ...s, name: done } : s));
+    h.data = { me: data(many('movies', 10, false)) };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['custom_list_statuses', 'movies'], movieStatuses('Want to Watch')); // the open list's statuses
+    mount(client);
+    await waitFor(() => expect(h.fetches).toHaveLength(1));
+    expect((client.getQueryData(achievementsKey('me')) as ReturnType<typeof computeAchievements>).badges.find((b) => b.badge.id === 'cinephile')!.count).toBe(0);
+    // The person renames "Want to Watch" to "Watched": every item in that status is now done.
+    (h.data as Record<string, AchievementData>).me = data(many('movies', 10, false), { statuses: movieStatuses('Watched') });
+    act(() => { void client.invalidateQueries({ queryKey: ['custom_list_statuses', 'movies'] }); });
+    await waitFor(() => expect(h.fetches).toHaveLength(2), { timeout: 4000 });
+    await waitFor(() => expect((client.getQueryData(achievementsKey('me')) as ReturnType<typeof computeAchievements>).badges.find((b) => b.badge.id === 'cinephile')!.count).toBe(10));
+    expect(await screen.findByRole('dialog', { name: /Bronze unlocked/ }, { timeout: 4000 })).toBeTruthy();
+  }, 12_000);
 });
