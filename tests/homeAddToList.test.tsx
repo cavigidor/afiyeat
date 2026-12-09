@@ -386,8 +386,8 @@ describe('existing flows', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('Home, Explore and Search all use this dialog', () => {
-    for (const file of ['src/pages/Home.tsx', 'src/pages/Explore.tsx', 'src/pages/Search.tsx']) {
+  it('Explore (which took over Home in CP3) and Search both use this dialog', () => {
+    for (const file of ['src/pages/Explore.tsx', 'src/pages/Search.tsx']) {
       expect(readFileSync(file, 'utf8'), file).toMatch(/<AddExplorePlaceDialog\b/);
     }
   });

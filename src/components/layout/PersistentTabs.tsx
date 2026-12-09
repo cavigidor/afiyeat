@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { useLocation } from 'react-router-dom';
-import Home from '@/pages/Home';
 import MyLists from '@/pages/MyLists';
 import Friends from '@/pages/Friends';
 import Explore from '@/pages/Explore';
@@ -15,7 +14,6 @@ import Activity from '@/pages/Activity';
 // torn down and rebuilt on every switch. You (/profile) is a normal route:
 // it holds an edit form that should start fresh each visit.
 const TAB_PAGES: Record<string, ComponentType> = {
-  '/home': Home,
   '/explore': Explore,
   '/my-lists': MyLists,
   '/activity': Activity,

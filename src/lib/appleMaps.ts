@@ -308,7 +308,8 @@ declare global {
 }
 
 const MAPKIT_SRC = 'https://cdn.apple-mapkit.com/mk/6/mapkit.core.js';
-const MAPKIT_LIBRARIES = ['map', 'annotations'];
+// services: place and area search on Explore's map (CP3), straight from MapKit JS.
+const MAPKIT_LIBRARIES = ['map', 'annotations', 'services'];
 let mapkitPromise: Promise<MapKit> | null = null;
 
 async function fetchMapKitToken(): Promise<string> {

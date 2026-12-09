@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePendingRequests } from '@/lib/followRequests';
 import { fetchActivity, type ActivityItem } from '@/lib/activity';
+import { CircleSection } from '@/components/home/CircleSection';
 import { timeAgo } from '@/lib/circle';
 import { FollowRequestsCard } from '@/components/activity/FollowRequestsCard';
 import { sharedListPath } from '@/lib/navigation';
@@ -110,6 +111,9 @@ export default function Activity() {
         </div>
 
         {requests.length > 0 && <FollowRequestsCard userId={user.id} requests={requests} />}
+
+        {/* What people you follow saved lately - on Home until CP3 folded Home into Explore. */}
+        <CircleSection inviteWhenEmpty={false} />
 
         <section className="space-y-3" aria-label="Recent activity">
           {requests.length > 0 && <h2 className="text-lg font-semibold">Recent</h2>}

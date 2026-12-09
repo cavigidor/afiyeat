@@ -38,7 +38,28 @@ export const SCENES = [
   { name: 'new-list-coffee', path: '/my-lists', steps: all(tap('New list'), tap('Coffee Beans')) },
   { name: 'new-list-coffee-toggled', path: '/my-lists', steps: all(tap('New list'), tap('Coffee Beans'), tap('Roast'), tap('Best for'), tap('Photos')) },
   { name: 'created-drinks', path: '/my-lists', steps: all(tap('New list'), tap('Drinks'), tap('Create list')), settle: 1500 },
-  { name: 'home', path: '/' },
+  // CP3: Explore is the landing screen (/ and /home open it).
+  { name: 'home', path: '/', settle: 1500 },
+  { name: 'explore', path: '/explore', settle: 1500 },
+  { name: 'explore-restaurants', path: '/explore?f=restaurants', settle: 1500 },
+  { name: 'explore-coffee', path: '/explore?f=coffee_shops', settle: 1500 },
+  { name: 'explore-travel', path: '/explore?f=travel', settle: 1500 },
+  { name: 'explore-preview', path: '/explore?f=restaurants', settle: 900, steps: async (page) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    const ok = await page.evaluate(() => {
+      const pin = [...document.querySelectorAll('div')].find((d) => d.style.width === '32px' && d.style.borderRadius === '9999px' && d.style.background.includes('183'));
+      (pin ?? [...document.querySelectorAll('div')].find((d) => d.style.width === '32px' && d.style.borderRadius === '9999px'))?.click();
+      return !!pin;
+    });
+    void ok;
+  } },
+  { name: 'explore-saved', path: '/explore', settle: 1200, steps: all(async () => new Promise((r) => setTimeout(r, 1200)), tap('Saved')) },
+  { name: 'explore-results-list', path: '/explore?f=restaurants', settle: 900, steps: all(async () => new Promise((r) => setTimeout(r, 1500)), async (page) => { await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /\d+ results?$/.test(b.textContent?.trim() ?? ''))?.click()); }) },
+  { name: 'explore-search-area', path: '/explore?f=restaurants', settle: 1200, steps: all(async () => new Promise((r) => setTimeout(r, 1200)), typeInto('input[type=search]', 'chicago'), async (page) => { await page.keyboard.press('Enter'); }) },
+  { name: 'explore-wines', path: '/explore?f=wines', settle: 1200 },
+  { name: 'explore-books', path: '/explore?f=books', settle: 1200 },
+  { name: 'explore-concerts', path: '/explore?f=concerts', settle: 1200 },
+  { name: 'activity', path: '/activity', settle: 1200 },
   { name: 'lists', path: '/my-lists' },
   { name: 'lists-full', path: '/my-lists', fullPage: true },
   { name: 'my-restaurants', path: '/my-list' },

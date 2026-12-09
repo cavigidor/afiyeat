@@ -17,6 +17,38 @@ export const DEMO_PLACES: ApplePlace[] = [
   P('8', 'Ritual Roasters', '510 N Halsted St, Chicago, IL', -4, 0, 'Cafe'),
   P('9', 'Market Hall Grocers', '700 N Dearborn St, Chicago, IL', 0, 2, 'Store'),
   P('10', 'Shoyu Ramen Bar', '230 W Huron St, Chicago, IL', -2, -1, 'Restaurant'),
+  // Explore's map chips (CP3): a few shops and sights too.
+  P('11', 'Lakefront Art Museum', '111 S Lake Shore Dr, Chicago, IL', 5, -4, 'Museum'),
+  P('12', 'Old Water Tower', '806 N Michigan Ave, Chicago, IL', 3, 3, 'Landmark'),
+  P('13', 'North Pond Park', '2610 N Cannon Dr, Chicago, IL', 1, 9, 'Park'),
+  P('14', 'Oak Street Beach', '1000 N Lake Shore Dr, Chicago, IL', 6, 5, 'Beach'),
+  P('15', 'Thread & Needle', '1015 N Rush St, Chicago, IL', 2, 6, 'Store'),
+  P('16', 'Sip Coffee Lab', '440 N State St, Chicago, IL', 0, 0, 'Cafe'),
+  P('17', 'Pilsen Taqueria', '1800 S Halsted St, Chicago, IL', -3, -7, 'Restaurant'),
+];
+
+const community = (appleId: string, rating: number | null, been: number, saved: number) => {
+  const p = DEMO_PLACES.find((x) => x.id === `demo-${appleId}`)!;
+  return {
+    place_id: `community-${appleId}`, apple_place_id: p.id, name: p.name, address: p.address, latitude: p.latitude, longitude: p.longitude,
+    category: p.category, price_level: 2, avg_rating: rating, rating_count: rating == null ? 0 : been, contributor_count: been, saved_count: saved, type_names: [],
+  };
+};
+/** Places other demo people have been to (get_discovery_places). */
+export const DEMO_COMMUNITY_PLACES = [community('1', 8.7, 4, 2), community('8', 9.1, 3, 1), community('7', null, 0, 3)];
+
+const list = (name: string, icon: string, items: number, who: { id: string; username: string; display_name: string; avatar_emoji: string; avatar_color: string } | null) => ({
+  list_id: who ? `community-list-${name}` : null, list_name: name, list_icon: icon, item_count: items,
+  user_id: who?.id ?? null, username: who?.username ?? null, display_name: who?.display_name ?? null,
+  avatar_emoji: who?.avatar_emoji ?? null, avatar_color: who?.avatar_color ?? null, is_anonymous: !who, discovery_token: who ? null : `token-${name}`,
+});
+const ALEX = { id: 'd0000000-0000-4000-8000-000000000002', username: 'alex_tastes', display_name: 'Alex', avatar_emoji: '🐼', avatar_color: '#26A69A' };
+/** Lists other demo people share (get_explore_lists): identified and anonymous. */
+export const DEMO_COMMUNITY_LISTS = [
+  list('Natural wines worth finding', '🍷', 12, ALEX),
+  list('Bottles under $25', '🍷', 8, null),
+  list('Books that changed how I cook', '📚', 9, ALEX),
+  list('Sci-fi to rewatch', '🎬', 15, null),
 ];
 
 export function demoApplePlaces(body: Record<string, unknown>) {

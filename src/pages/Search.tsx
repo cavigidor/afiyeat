@@ -24,7 +24,7 @@ const isType = (v: string | null): v is SearchType => !!v && TYPES.some((t) => t
 
 /**
  * One search for everything Afiyeat can search today: places (Apple
- * Maps), people (profiles) and lists (community lists). Reached from Home's search bar; /search used to be "Find
+ * Maps), people (profiles) and lists (community lists). Its parts are also reached directly since CP3 (Explore's map search, Friends, Lists -> Discover); /search used to be "Find
  * People", which is the People tab here.
  */
 export default function Search() {

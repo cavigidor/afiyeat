@@ -40,7 +40,7 @@ function eventHref(e: CircleEvent): string {
  * try or have been to, lists they've started. Only events that help you
  * find something; nothing about who followed whom.
  */
-export function CircleSection() {
+export function CircleSection({ inviteWhenEmpty = true }: { inviteWhenEmpty?: boolean } = {}) {
   const { user } = useAuth();
   const { data, isLoading } = useQuery({
     queryKey: ['home-circle', user?.id],
@@ -50,8 +50,9 @@ export function CircleSection() {
 
   if (isLoading || !data) return null;
 
-  // Follows nobody yet: this section's one job is to fix that.
+  // Follows nobody yet: this section's one job is to fix that (unless the host screen already asks).
   if (data.followingCount === 0) {
+    if (!inviteWhenEmpty) return null;
     return (
       <DiscoverySection title="From your circle">
         <div className="flex items-center gap-4 rounded-2xl border bg-card p-4 shadow-sm">

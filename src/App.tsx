@@ -30,6 +30,7 @@ import PublicRecipe from "./pages/PublicRecipe";
 import { ReferralCapture } from "@/components/sharing/ReferralCapture";
 import { NativeLinkRouter } from "@/components/shared/NativeLinkRouter";
 import NotFound from "./pages/NotFound";
+import RecipesScreen from "./pages/RecipesScreen";
 import { RECIPES_PATH } from "@/lib/navigation";
 import Terms from "./pages/Terms";
 import Privacy from "./pages/Privacy";
@@ -53,7 +54,7 @@ const queryClient = new QueryClient({
 // Paths PersistentTabs owns (see PersistentTabs.tsx) - their <Route> below
 // renders null, so there's nothing worth animating a fade-in for and no
 // point remounting the wrapper div when bouncing between them.
-const PERSISTENT_TAB_PATHS = new Set(['/home', '/explore', '/my-lists', '/activity', '/friends']);
+const PERSISTENT_TAB_PATHS = new Set(['/explore', '/my-lists', '/activity', '/friends']);
 
 // Restrained fade+slight-rise on every "real" (non-persistent-tab) route
 // change, so navigating to a detail screen, profile, etc. feels like a
@@ -76,7 +77,8 @@ function AnimatedRoutes() {
             fully superseded - redirect rather than maintain two
             divergent copies of the same screen. */}
         <Route path="/dashboard" element={<Navigate to="/my-list" replace />} />
-        <Route path="/home" element={null} />
+        {/* Home was folded into Explore (CP3); old links and bookmarks land there. */}
+        <Route path="/home" element={<Navigate to="/explore" replace />} />
         <Route path="/activity" element={null} />
         <Route path="/friends" element={null} />
         <Route path="/search" element={<Search />} />
@@ -93,7 +95,7 @@ function AnimatedRoutes() {
             before Foodie existed. All three redirect so old links,
             bookmarks and history entries land in the right place. */}
         <Route path="/news" element={<Navigate to={RECIPES_PATH} replace />} />
-        <Route path="/recipes" element={<Navigate to={RECIPES_PATH} replace />} />
+        <Route path="/recipes" element={<RecipesScreen />} />
         <Route path="/foodie" element={<Navigate to={RECIPES_PATH} replace />} />
         <Route path="/my-list" element={<MyList />} />
         <Route path="/my-lists" element={null} />

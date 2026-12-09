@@ -1,146 +1,364 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Bookmark, List as ListIcon, LocateFixed, Map as MapIcon, MapPin, RotateCw, Search, X } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
-import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useAuth } from '@/contexts/AuthContext';
-import {
-  categoryById,
-  exploreKeys,
-  fetchDiscoveryPlaces,
-  isVisited,
-  placesForSelection,
-  rankPopularPlaces,
-  selectionFromSearch,
-  type DiscoveryCategoryId,
-  type ExploreMode,
-  type ExploreSelection,
-  COMMUNITY_LISTS_PATH,
-  type PlaceCategoryId,
-} from '@/lib/discovery';
-import { Map as MapIcon, List as ListIcon, Compass, LocateFixed, Search, ChevronRight } from 'lucide-react';
-import { ExploreMapComponent } from '@/components/explore/ExploreMapComponent';
-import { ExplorePlaceCard, type ExplorePlace } from '@/components/explore/ExplorePlaceCard';
-import { PlaceDetailSheet } from '@/components/explore/PlaceDetailSheet';
-import { LocationDeniedDialog } from '@/components/shared/LocationDeniedDialog';
-import { AddExplorePlaceDialog } from '@/components/explore/AddExplorePlaceDialog';
-import { CategoryChips } from '@/components/discovery/CategoryRail';
-import { DiscoverySection, Rail } from '@/components/discovery/DiscoverySection';
-import { PlaceTile } from '@/components/discovery/DiscoveryTiles';
 import { Spinner } from '@/components/ui/spinner';
-import Recipes from './Recipes';
-import { CommunityListsBrowser } from '@/components/discovery/CommunityListsBrowser';
+import { useAuth } from '@/contexts/AuthContext';
+import { PlaceMap, type MapController, type MapPoint, type MapViewport } from '@/components/maps/PlaceMap';
+import { FilterChips } from '@/components/explore/FilterChips';
+import { PlacePreview } from '@/components/explore/PlacePreview';
+import { categoryWords, type ExploreMapItem } from '@/lib/exploreItems';
+import { ListDiscovery } from '@/components/explore/ListDiscovery';
+import { PlaceDetailSheet } from '@/components/explore/PlaceDetailSheet';
+import { AddExplorePlaceDialog } from '@/components/explore/AddExplorePlaceDialog';
+import type { ExplorePlace } from '@/components/explore/ExplorePlaceCard';
+import { LocationDeniedDialog } from '@/components/shared/LocationDeniedDialog';
+import { useGrantedLocation } from '@/hooks/useGrantedLocation';
+import { useLocationPermission } from '@/hooks/useLocationPermission';
+import { exploreKeys, fetchDiscoveryPlaces, type DiscoveryPlace } from '@/lib/discovery';
+import { ALL_PLACES, explorePath, filterById, filterFromSearch, type ExploreFilter, type ExploreFilterId } from '@/lib/exploreFilters';
+import { areaName, inRegion, movedEnough, regionKey, searchMap, searchPoisInRegion, type MapPlace, type MapRegion } from '@/lib/mapSearch';
+import { fetchMySaved, savedForFilter, type SavedEntry } from '@/lib/mySaved';
+import { cn } from '@/lib/utils';
 
-type ExploreView = 'map' | 'list';
-type FoodView = 'places' | 'recipes';
+const PIN = 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z';
+const STAR = 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z';
+const BOOKMARK = 'M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z';
 
-const EMPTY_COPY: Record<PlaceCategoryId | 'all', { all: string; friends: string }> = {
-  all: {
-    all: 'Places people on Afiyeat save will show up here.',
-    friends: 'Places you and people you follow save will show up here.',
-  },
-  food: {
-    all: 'No restaurants on Afiyeat yet. Restaurants people save will show up here.',
-    friends: 'No restaurants from you or people you follow yet.',
-  },
-  coffee: {
-    all: 'No cafés on Afiyeat yet. Coffee shops and cafés people save will show up here.',
-    friends: 'No cafés from you or people you follow yet.',
-  },
-  drinks: {
-    all: 'No bars on Afiyeat yet. Bars, breweries and wineries people save will show up here.',
-    friends: 'No bars from you or people you follow yet.',
-  },
-};
+/** Too far out to search usefully (Apple returns a thin, arbitrary sample). */
+const MAX_SEARCH_SPAN = 1.5;
+/** A neighbourhood-sized first view. */
+const NEAR_SPAN = 0.04;
+/** The whole continental US, when there is nowhere better to start. */
+const NOWHERE: MapRegion = { lat: 39.5, lng: -98.35, latDelta: 28, lngDelta: 50 };
+
+/** Which community (Afiyeat) places belong under a map chip; only food and coffee can be told apart today. */
+function communityMatches(filter: ExploreFilter, p: DiscoveryPlace): boolean {
+  if (filter.id === 'all') return true;
+  if (filter.id === 'restaurants') return p.classification.categories.includes('food');
+  if (filter.id === 'coffee_shops') return p.classification.categories.includes('coffee');
+  return false;
+}
+
+const norm = (s: string) => s.trim().toLowerCase();
+const near = (a: { latitude: number | null; longitude: number | null }, lat: number, lng: number) =>
+  a.latitude != null && a.longitude != null && Math.abs(a.latitude - lat) < 0.0015 && Math.abs(a.longitude - lng) < 0.0015;
+
+/** The region that frames a set of pins. */
+function boundsOf(items: { latitude: number; longitude: number }[]): MapRegion | null {
+  if (!items.length) return null;
+  const lats = items.map((i) => i.latitude);
+  const lngs = items.map((i) => i.longitude);
+  const pad = 1.4;
+  return {
+    lat: (Math.min(...lats) + Math.max(...lats)) / 2,
+    lng: (Math.min(...lngs) + Math.max(...lngs)) / 2,
+    latDelta: Math.max(0.01, (Math.max(...lats) - Math.min(...lats)) * pad),
+    lngDelta: Math.max(0.01, (Math.max(...lngs) - Math.min(...lngs)) * pad),
+  };
+}
+
+const toExplorePlace = (i: ExploreMapItem): ExplorePlace =>
+  i.community ?? {
+    place_id: i.appleId ?? i.id,
+    apple_place_id: i.appleId,
+    name: i.name,
+    address: i.address,
+    latitude: i.latitude,
+    longitude: i.longitude,
+    category: i.category,
+    price_level: null,
+    avg_rating: null,
+    rating_count: 0,
+    contributor_count: 0,
+  };
 
 /**
- * Explore: "I want to find something." Chips across the top - All, then
- * the categories (Food, Coffee, Drinks - see DISCOVERY_CATEGORIES):
- *   - All / Food / Coffee / Drinks: the most-visited places (in that
- *     category, or of every kind for All),
- *     then every place on a map or list (Everyone / Friends). Food also
- *     has Recipes - the screen that used to be the Foodie tab.
- *   - Lists: lists people share with the community, named or anonymous
- *     (the same browser as Lists -> Discover).
- *
- * Deep-linkable: /explore?c=all, /explore?c=coffee, /explore?c=food&tab=recipes,
- * /explore?c=lists&q=wine. Opening /explore with no parameters (the tab
- * bar) keeps whatever was open last, since this tab stays mounted.
+ * Explore (CP3): the app's main screen. A large Apple Map for places you go to (All Places, Restaurants,
+ * Coffee Shops, Stores, Travel) and a searchable list for everything else (Movies, Books, Wines...), one
+ * chip per list preset. The map is created once and kept while chips change; results come from one
+ * Apple search per area and chip, made when the area is first shown, when the person taps Search this
+ * area, or when they search - never on every pan. It works without location: the person can search a
+ * city or neighbourhood instead.
  */
 export default function Explore() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  // Opens on All - every place - so Explore's first view isn't food-only.
-  const [category, setCategory] = useState<ExploreSelection>('all');
-  const [foodView, setFoodView] = useState<FoodView>('places');
-  const [listsQuery, setListsQuery] = useState('');
-  const [mode, setMode] = useState<ExploreMode>('all');
-  const [view, setView] = useState<ExploreView>('map');
-  const [selectedPlace, setSelectedPlace] = useState<ExplorePlace | null>(null);
-  const [addPlaceTarget, setAddPlaceTarget] = useState<ExplorePlace | null>(null);
-  const flyToMeRef = useRef<(() => void) | null>(null);
+  const [filterId, setFilterId] = useState<ExploreFilterId>('all');
+  const filter = filterById(filterId) ?? ALL_PLACES;
+  const isMap = filter.view === 'map';
+
+  const [query, setQuery] = useState('');
+  const [searched, setSearched] = useState<MapRegion | null>(null);
+  const [areaLabel, setAreaLabel] = useState<string | null>(null);
+  const [viewport, setViewport] = useState<MapRegion | null>(null);
+  const [textResults, setTextResults] = useState<{ query: string; places: MapPlace[] } | null>(null);
+  const [searchState, setSearchState] = useState<{ busy: boolean; message: string | null }>({ busy: false, message: null });
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [resultsView, setResultsView] = useState<'map' | 'list'>('map');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [addTarget, setAddTarget] = useState<ExplorePlace | null>(null);
+  const [communityTarget, setCommunityTarget] = useState<ExplorePlace | null>(null);
   const [locationDeniedOpen, setLocationDeniedOpen] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
+  const started = useRef(false);
+  const mapRef = useRef<MapController | null>(null);
+  const { requestLocation } = useLocationPermission();
+  const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!authLoading && !user) {
-      navigate('/auth');
-    }
+    if (!authLoading && !user) navigate('/auth');
   }, [user, authLoading, navigate]);
 
-  // Follow the URL while this screen is the one showing. This page stays
-  // mounted under other routes (PersistentTabs), so it only reads the URL
-  // when the URL is actually its own.
+  // Follow the URL while Explore is showing (it stays mounted under other tabs).
   useEffect(() => {
     if (location.pathname !== '/explore') return;
     const params = new URLSearchParams(location.search);
+    // Pre-CP3 links: community lists moved to Lists -> Discover, recipes to their own screen.
     if (params.get('c') === 'lists') {
-      setCategory('lists');
-      setListsQuery(params.get('q') ?? '');
+      const q = params.get('q');
+      navigate(`/my-lists?tab=discover${q ? `&q=${encodeURIComponent(q)}` : ''}`, { replace: true });
       return;
     }
-    const c = selectionFromSearch(location.search);
-    if (!c) return;
-    setCategory(c);
-    if (c === 'food') setFoodView(params.get('tab') === 'recipes' ? 'recipes' : 'places');
-  }, [location.pathname, location.search]);
+    if (params.get('c') === 'food' && params.get('tab') === 'recipes') {
+      navigate('/recipes', { replace: true });
+      return;
+    }
+    const f = filterFromSearch(location.search);
+    if (f) setFilterId(f);
+  }, [location.pathname, location.search, navigate]);
 
-  const goTo = (c: ExploreSelection, tab?: FoodView) => {
-    navigate(`/explore?c=${c}${tab === 'recipes' ? '&tab=recipes' : ''}`, { replace: true });
+  const chooseFilter = (id: ExploreFilterId) => {
+    setSelectedId(null);
+    setTextResults(null);
+    setSearchState({ busy: false, message: null });
+    setQuery('');
+    setFilterId(id);
+    navigate(explorePath(id), { replace: true });
   };
 
-  // Which places to show: one place category, or every place ('all').
-  const placeCategory: PlaceCategoryId | 'all' | null =
-    category === 'food' || category === 'coffee' || category === 'drinks' || category === 'all' ? category : null;
-  const showingPlaces = !!placeCategory && !(category === 'food' && foodView === 'recipes');
-
-  const { data: allPlaces = [], isLoading: placesLoading } = useQuery({
-    queryKey: exploreKeys.places(mode),
-    queryFn: () => fetchDiscoveryPlaces(mode),
-    enabled: !!user && showingPlaces,
+  // ---------------------------------------------------------------- data
+  const { data: granted = null, isFetched: locationKnown } = useGrantedLocation(!!user);
+  const saved = useQuery({ queryKey: ['explore-my-saved', user?.id], queryFn: () => fetchMySaved(user!.id), enabled: !!user, staleTime: 60_000 });
+  const savedEntries = useMemo(() => saved.data ?? [], [saved.data]);
+  const community = useQuery({
+    queryKey: exploreKeys.places('all'),
+    queryFn: () => fetchDiscoveryPlaces('all'),
+    enabled: !!user && isMap,
+    staleTime: 5 * 60_000,
   });
 
-  // The one category rule shared with Home (see placesForSelection): the
-  // list, the map and the rail below all use this array.
-  const places = useMemo(
-    () => (placeCategory ? placesForSelection(allPlaces, placeCategory) : []),
-    [allPlaces, placeCategory],
-  );
-  const beenTo = useMemo(() => places.filter(isVisited), [places]);
-  const wantToGo = useMemo(() => places.filter((p) => !isVisited(p)), [places]);
+  const poi = useQuery({
+    queryKey: ['explore-poi', filter.id, searched ? regionKey(searched) : null],
+    queryFn: () => searchPoisInRegion(filter.poiCategories, searched!),
+    enabled: !!user && isMap && !!searched && !textResults && !savedOnly && searched.latDelta <= MAX_SEARCH_SPAN,
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+    retry: 0,
+  });
 
-  // "Most visited" rail above the map: the same ranking as Home's Popular
-  // section, within this category and audience.
-  const popular = useMemo(
+  const area = useQuery({
+    queryKey: ['explore-area-name', searched ? regionKey(searched) : null],
+    queryFn: () => areaName(searched!),
+    enabled: !!searched && !areaLabel && searched.latDelta <= MAX_SEARCH_SPAN,
+    staleTime: 30 * 60_000,
+    retry: 0,
+  });
+
+  // ------------------------------------------------------------- start
+  const goTo = useCallback((region: MapRegion, label: string | null) => {
+    mapRef.current?.setRegion(region, true);
+    setSearched(region);
+    setViewport(region);
+    setAreaLabel(label);
+    setTextResults(null);
+    setSelectedId(null);
+  }, []);
+
+  // Where the map first looks: the person's location if they've already allowed it (no prompt on
+  // launch), else around what they've saved, else around places on Afiyeat, else the whole country with
+  // a hint to search or locate.
+  useEffect(() => {
+    if (started.current || !mapReady || !locationKnown) return;
+    if (granted) {
+      started.current = true;
+      goTo({ lat: granted.lat, lng: granted.lng, latDelta: NEAR_SPAN, lngDelta: NEAR_SPAN }, null);
+      return;
+    }
+    if (!saved.isFetched || (isMap && !community.isFetched && !community.isError)) return;
+    started.current = true;
+    const located = savedEntries.filter((e): e is SavedEntry & { latitude: number; longitude: number } => e.latitude != null && e.longitude != null);
+    const pool = located.length
+      ? located
+      : (community.data ?? []).filter((p): p is DiscoveryPlace & { latitude: number; longitude: number } => p.latitude != null && p.longitude != null);
+    const around = boundsOf(pool);
+    if (around && around.latDelta <= MAX_SEARCH_SPAN) goTo(around, null);
+    else {
+      mapRef.current?.setRegion(NOWHERE, false);
+      setViewport(NOWHERE);
+    }
+  }, [mapReady, locationKnown, granted, saved.isFetched, savedEntries, community.isFetched, community.isError, community.data, isMap, goTo]);
+
+  // ------------------------------------------------------------- items
+  const savedLookup = useMemo(() => {
+    const byApple = new Map<string, SavedEntry[]>();
+    for (const e of savedEntries) if (e.appleId) byApple.set(e.appleId, [...(byApple.get(e.appleId) ?? []), e]);
+    return (appleId: string | null, name: string, lat: number, lng: number) =>
+      (appleId && byApple.get(appleId)) ||
+      savedEntries.filter((e) => norm(e.name) === norm(name) && near(e, lat, lng));
+  }, [savedEntries]);
+
+  const items = useMemo<ExploreMapItem[]>(() => {
+    if (!isMap) return [];
+    if (savedOnly) {
+      return savedForFilter(savedEntries, filter.id)
+        .filter((e): e is SavedEntry & { latitude: number; longitude: number } => e.latitude != null && e.longitude != null)
+        .map((e) => ({
+          id: `saved:${e.key}`, name: e.name, category: null, address: e.address, latitude: e.latitude, longitude: e.longitude,
+          appleId: e.appleId, fromApple: false, community: null, saved: [e],
+        }));
+    }
+    const apple = textResults?.places ?? poi.data ?? [];
+    const communityHere = searched
+      ? (community.data ?? []).filter((p) => communityMatches(filter, p) && inRegion(searched, p.latitude, p.longitude))
+      : [];
+    const byApple = new Map(communityHere.filter((p) => p.apple_place_id).map((p) => [p.apple_place_id!, p]));
+    const used = new Set<string>();
+    const out: ExploreMapItem[] = apple.map((p) => {
+      const c = (p.appleId && byApple.get(p.appleId)) || null;
+      if (c) used.add(c.place_id);
+      return { ...p, fromApple: true, community: c, saved: savedLookup(p.appleId, p.name, p.latitude, p.longitude) };
+    });
+    // Afiyeat places in this area that Apple's sample didn't include (text search shows only its matches).
+    if (!textResults) {
+      for (const c of communityHere) {
+        if (used.has(c.place_id) || c.latitude == null || c.longitude == null) continue;
+        out.push({
+          id: `afiyeat:${c.place_id}`, name: c.name, category: c.category, address: c.address, latitude: c.latitude, longitude: c.longitude,
+          appleId: c.apple_place_id ?? null, fromApple: false, community: c, saved: savedLookup(c.apple_place_id ?? null, c.name, c.latitude, c.longitude),
+        });
+      }
+    }
+    return out;
+  }, [isMap, savedOnly, savedEntries, filter, textResults, poi.data, searched, community.data, savedLookup]);
+
+  const selected = items.find((i) => i.id === selectedId) ?? null;
+
+  const points = useMemo<MapPoint[]>(
     () =>
-      rankPopularPlaces(places, { origin: null, excludeAppleIds: new Set(), excludeNames: new Set(), limit: 8 }).places.filter(
-        (p) => Number(p.contributor_count) > 1,
-      ),
-    [places],
+      items.map((i) => ({
+        id: i.id,
+        name: i.name,
+        latitude: i.latitude,
+        longitude: i.longitude,
+        directions: false,
+        dot: i.saved.length
+          ? { background: 'hsl(var(--primary))', svgPath: BOOKMARK }
+          : i.community
+            ? { background: '#B7791F', svgPath: STAR }
+            : { background: '#475569', svgPath: PIN },
+      })),
+    [items],
   );
+
+  // Turning on Saved frames what's saved (it can be anywhere, not just this area).
+  useEffect(() => {
+    if (!savedOnly || !mapReady) return;
+    const b = boundsOf(items);
+    if (b) mapRef.current?.setRegion(b, true);
+  }, [savedOnly, filter.id, mapReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A hidden map can't measure itself; nudge it when the map comes back after a list chip.
+  useEffect(() => {
+    if (isMap && resultsView === 'map') requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  }, [isMap, resultsView]);
+
+  // ------------------------------------------------------------ actions
+  const onViewportChange = (v: MapViewport) =>
+    setViewport({ lat: v.center.lat, lng: v.center.lng, latDelta: (v.northEast.lat - v.center.lat) * 2, lngDelta: (v.northEast.lng - v.center.lng) * 2 });
+
+  const searchThisArea = () => {
+    const r = mapRef.current?.getRegion() ?? viewport;
+    if (!r) return;
+    setSearched(r);
+    setAreaLabel(null);
+    setTextResults(null);
+    setSelectedId(null);
+    setSearchState({ busy: false, message: null });
+  };
+
+  const locateMe = async () => {
+    setLocating(true);
+    const { coords, wasDenied } = await requestLocation();
+    setLocating(false);
+    if (coords) goTo({ lat: coords.latitude, lng: coords.longitude, latDelta: NEAR_SPAN, lngDelta: NEAR_SPAN }, null);
+    else if (wasDenied) setLocationDeniedOpen(true);
+    else setSearchState({ busy: false, message: "Couldn't find your location. Search for a place or area instead." });
+  };
+
+  const submitSearch = async (e: FormEvent) => {
+    e.preventDefault();
+    const q = query.trim();
+    if (!isMap || q.length < 2) return;
+    setSavedOnly(false);
+    setSelectedId(null);
+    setSearchState({ busy: true, message: null });
+    try {
+      const around = mapRef.current?.getRegion() ?? viewport ?? NOWHERE;
+      const result = await searchMap(q, filter.poiCategories, around);
+      if (result.kind === 'area') {
+        goTo(result.region, result.label);
+        setQuery('');
+        setSearchState({ busy: false, message: null });
+      } else if (result.kind === 'places') {
+        const b = boundsOf(result.places)!;
+        mapRef.current?.setRegion(b, true);
+        setSearched(b);
+        setViewport(b);
+        setAreaLabel(`“${q}”`);
+        setTextResults({ query: q, places: result.places });
+        setResultsView('map');
+        setSearchState({ busy: false, message: null });
+      } else {
+        setSearchState({ busy: false, message: `Nothing in ${filter.label} matches “${q}”.` });
+      }
+    } catch {
+      setSearchState({ busy: false, message: "Couldn't search right now. Check your connection and try again." });
+    }
+  };
+
+  const clearSearch = () => {
+    setQuery('');
+    if (textResults) {
+      setTextResults(null);
+      setAreaLabel(null);
+    }
+    setSearchState({ busy: false, message: null });
+  };
+
+  // ------------------------------------------------------------- status
+  const showSearchArea = isMap && !savedOnly && !!viewport && (!searched || movedEnough(searched, viewport));
+  const tooFar = !!viewport && viewport.latDelta > MAX_SEARCH_SPAN;
+  const place = filter.id === 'all' ? 'places' : filter.preset!.itemNoun.many;
+  let status: { text: string; retry?: boolean } | null = null;
+  if (isMap) {
+    if (searchState.busy) status = { text: 'Searching…' };
+    else if (searchState.message) status = { text: searchState.message };
+    else if (savedOnly) {
+      if (saved.isLoading) status = { text: 'Loading your saved places…' };
+      else if (items.length === 0) status = { text: `You haven't saved any ${place} with a location yet.` };
+    } else if (!searched) status = { text: 'Search a city or neighborhood, or use your location.' };
+    else if (searched.latDelta > MAX_SEARCH_SPAN) status = { text: 'Zoom in to see places.' };
+    else if (poi.isLoading && !textResults) status = { text: 'Finding places…' };
+    else if (poi.isError && !textResults) status = { text: "Couldn't load places here.", retry: true };
+    else if (items.length === 0) status = { text: `No ${place} found in this area. Try moving the map or searching.` };
+  }
+
+  const label = areaLabel ?? area.data ?? (searched && granted && !areaLabel ? 'Near you' : null);
 
   if (authLoading) {
     return (
@@ -150,184 +368,187 @@ export default function Explore() {
     );
   }
 
-  const placesNoun =
-    category === 'all' || category === 'lists' ? 'Places' : categoryById(category as DiscoveryCategoryId).noun;
-
   return (
-    <div className="min-h-screen bg-background">
-      <Navbar />
+    <div className="bg-background">
+      {/* Phones: no top bar on Explore - the map gets the room; the tab bar is the navigation. */}
+      <div className="hidden md:block">
+        <Navbar />
+      </div>
 
-      <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2">
-              <Compass className="h-6 w-6 sm:h-7 sm:w-7" />
-              Explore
-            </h1>
-            <Button asChild variant="outline" size="sm" className="rounded-full gap-1.5">
-              <Link to="/search">
-                <Search className="h-4 w-4" />
-                Search
-              </Link>
-            </Button>
-          </div>
-          <CategoryChips value={category} onChange={(c) => goTo(c)} />
-        </div>
-
-        {category === 'food' && (
-          <Tabs value={foodView} onValueChange={(v) => goTo('food', v as FoodView)}>
-            <TabsList>
-              <TabsTrigger value="places">Places</TabsTrigger>
-              <TabsTrigger value="recipes">Recipes</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        )}
-
-        {category === 'food' && foodView === 'recipes' ? (
-          <Recipes embedded />
-        ) : placeCategory ? (
-          <>
-            {!placesLoading && popular.length >= 2 && (
-              <DiscoverySection
-                title={mode === 'friends' ? 'Most visited by your circle' : 'Most visited'}
-                subtitle={`${placesNoun} the most people have been to`}
-              >
-                <Rail>
-                  {popular.map((place) => (
-                    <PlaceTile
-                      key={place.place_id}
-                      place={place}
-                      onOpen={() => setSelectedPlace(place)}
-                      onSave={() => setAddPlaceTarget(place)}
-                    />
-                  ))}
-                </Rail>
-              </DiscoverySection>
-            )}
-
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <Tabs value={mode} onValueChange={(v) => setMode(v as ExploreMode)}>
-                <TabsList>
-                  <TabsTrigger value="all">Everyone</TabsTrigger>
-                  <TabsTrigger value="friends">Friends</TabsTrigger>
-                </TabsList>
-              </Tabs>
-              <Tabs value={view} onValueChange={(v) => setView(v as ExploreView)}>
-                <TabsList>
-                  <TabsTrigger value="map" className="gap-1.5">
-                    <MapIcon className="h-3.5 w-3.5" />
-                    Map
-                  </TabsTrigger>
-                  <TabsTrigger value="list" className="gap-1.5">
-                    <ListIcon className="h-3.5 w-3.5" />
-                    List
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
+      <div className="flex h-[calc(100dvh-56px-env(safe-area-inset-bottom,0px))] flex-col md:h-[calc(100dvh-4rem)]">
+        <header className="container shrink-0 space-y-2.5 px-4 pb-2.5 pt-safe sm:px-6 lg:px-8">
+          <div className="flex items-end justify-between gap-3 pt-3">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold leading-tight">Explore</h1>
+              <p className="flex items-center gap-1 truncate text-sm text-muted-foreground" data-testid="explore-area">
+                {isMap && <MapPin className="h-3.5 w-3.5 shrink-0" />}
+                <span className="truncate">{isMap ? label ?? 'Search a place or area' : `${filter.label} saved and shared on Afiyeat`}</span>
+              </p>
             </div>
-
-            {placesLoading ? (
-              <CardGridSkeleton />
-            ) : places.length === 0 ? (
-              <div className="text-center py-16 sm:py-24 bg-card rounded-xl px-6">
-                <div className="text-4xl mb-3" aria-hidden>
-                  {placeCategory === 'all' ? '🧭' : categoryById(placeCategory).emoji}
-                </div>
-                <h3 className="text-lg font-medium mb-2">Nothing here yet</h3>
-                <p className="text-muted-foreground">{EMPTY_COPY[placeCategory][mode]}</p>
-              </div>
-            ) : view === 'map' ? (
-              <Card className="overflow-hidden">
-                <CardContent className="p-0">
-                  <div className="h-[60vh] sm:h-[65vh] relative">
-                    <ExploreMapComponent
-                      places={places}
-                      onSelectPlace={setSelectedPlace}
-                      flyToMeRef={flyToMeRef}
-                      onLocationDenied={() => setLocationDeniedOpen(true)}
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="absolute bottom-4 left-4 shadow-md gap-1.5 z-10"
-                      onClick={() => flyToMeRef.current?.()}
-                    >
-                      <LocateFixed className="h-4 w-4" />
-                      Near Me
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="space-y-6">
-                {[
-                  { key: 'been', title: 'Been there', subtitle: 'Places people have been to and rated', items: beenTo },
-                  {
-                    key: 'want',
-                    title: 'Saved to visit',
-                    subtitle: "On people's want-to-go lists. Nobody's been yet, so no ratings.",
-                    items: wantToGo,
-                  },
-                ]
-                  .filter((group) => group.items.length > 0)
-                  .map((group) => (
-                    <section key={group.key} aria-label={group.title} className="space-y-3">
-                      {wantToGo.length > 0 && (
-                        <div>
-                          <h2 className="text-base font-semibold">{group.title}</h2>
-                          <p className="text-xs text-muted-foreground">{group.subtitle}</p>
-                        </div>
-                      )}
-                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                        {group.items.map((place) => (
-                          <ExplorePlaceCard
-                            key={place.place_id}
-                            place={place}
-                            onClick={() => setSelectedPlace(place)}
-                            onAdd={() => setAddPlaceTarget(place)}
-                          />
-                        ))}
-                      </div>
-                    </section>
-                  ))}
-              </div>
+          </div>
+          <form role="search" onSubmit={submitSearch} className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={isMap ? (filter.id === 'all' ? 'Search a place, city or neighborhood' : `Search ${filter.label.toLowerCase()} or an area`) : `Search ${filter.label.toLowerCase()}`}
+              aria-label={isMap ? 'Search the map' : `Search ${filter.label}`}
+              enterKeyHint="search"
+              autoComplete="off"
+              className="h-11 w-full rounded-full border bg-card pl-10 pr-10 text-base shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+            />
+            {query && (
+              <button type="button" aria-label="Clear search" onClick={clearSearch} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground">
+                <X className="h-4 w-4" />
+              </button>
             )}
+          </form>
+          <FilterChips value={filter.id} onChange={chooseFilter} />
+        </header>
 
-            {/* Community lists live one chip over; point there from places. */}
-            <Link
-              to={COMMUNITY_LISTS_PATH}
-              className="active-press flex items-center gap-3 rounded-xl border bg-card p-4 transition-[background-color,transform] duration-150 ease-out active:bg-muted/60"
+        <div className="relative min-h-0 flex-1">
+          {/* The map stays mounted (hidden, not removed) under list chips, so it keeps its place. */}
+          <div className={cn('absolute inset-0', (!isMap || resultsView === 'list') && 'invisible')} aria-hidden={!isMap || resultsView === 'list'}>
+            <PlaceMap
+              points={isMap ? points : []}
+              fit="none"
+              showCallouts={false}
+              controllerRef={mapRef}
+              onReady={() => setMapReady(true)}
+              onSelect={setSelectedId}
+              onViewportChange={onViewportChange}
             >
-              <span aria-hidden className="text-xl">📋</span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium">Browse lists people are building</span>
-                <span className="block text-sm text-muted-foreground">Wines, books, coffee shops and more</span>
-              </span>
-              <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
-            </Link>
-          </>
-        ) : category === 'lists' ? (
-          <CommunityListsBrowser initialQuery={listsQuery} excludeOwn />
-        ) : null}
-      </main>
+              <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col items-center gap-2 px-3">
+                {showSearchArea && (
+                  <Button
+                    size="sm"
+                    className="pointer-events-auto h-9 rounded-full px-4 shadow-md"
+                    disabled={tooFar}
+                    onClick={searchThisArea}
+                  >
+                    <RotateCw className="mr-1.5 h-3.5 w-3.5" />
+                    {tooFar ? 'Zoom in to search' : 'Search this area'}
+                  </Button>
+                )}
+                {status && (
+                  <div role="status" className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full bg-card/95 px-3.5 py-1.5 text-xs shadow-md">
+                    {(searchState.busy || (poi.isLoading && !savedOnly)) && <Spinner className="h-3.5 w-3.5 animate-spin text-primary" />}
+                    <span className="min-w-0">{status.text}</span>
+                    {status.retry && (
+                      <button type="button" className="font-semibold text-primary" onClick={() => void poi.refetch()}>Try again</button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 space-y-2 px-3">
+                <div className="flex items-end justify-between gap-2">
+                  <div className="pointer-events-auto flex gap-2">
+                    <Button
+                      size="sm"
+                      variant={savedOnly ? 'default' : 'secondary'}
+                      aria-pressed={savedOnly}
+                      className="h-9 rounded-full shadow-md"
+                      onClick={() => { setSavedOnly((v) => !v); setSelectedId(null); }}
+                    >
+                      <Bookmark className={cn('mr-1.5 h-3.5 w-3.5', savedOnly && 'fill-current')} />
+                      Saved
+                    </Button>
+                    {items.length > 0 && (
+                      <Button size="sm" variant="secondary" className="h-9 rounded-full shadow-md" onClick={() => setResultsView('list')}>
+                        <ListIcon className="mr-1.5 h-3.5 w-3.5" />
+                        {items.length} {items.length === 1 ? 'result' : 'results'}
+                      </Button>
+                    )}
+                  </div>
+                  <Button
+                    size="icon"
+                    variant="secondary"
+                    aria-label="Go to my location"
+                    className="pointer-events-auto h-10 w-10 rounded-full shadow-md"
+                    onClick={() => void locateMe()}
+                    disabled={locating}
+                  >
+                    {locating ? <Spinner className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
+                  </Button>
+                </div>
+                {selected && (
+                  <PlacePreview
+                    item={selected}
+                    onClose={() => setSelectedId(null)}
+                    onSave={() => setAddTarget(toExplorePlace(selected))}
+                    onMore={() => selected.community && setCommunityTarget(selected.community)}
+                  />
+                )}
+              </div>
+            </PlaceMap>
+          </div>
+
+          {isMap && resultsView === 'list' && (
+            <div className="absolute inset-0 overflow-y-auto">
+              <div className="container space-y-2 px-4 pb-6 sm:px-6 lg:px-8">
+                <div className="sticky top-0 z-10 flex items-center justify-between bg-background/95 py-2 backdrop-blur">
+                  <p className="text-sm text-muted-foreground">
+                    {items.length} {items.length === 1 ? 'result' : 'results'}{label ? ` · ${label}` : ''}
+                  </p>
+                  <Button size="sm" variant="secondary" className="h-8 rounded-full" onClick={() => setResultsView('map')}>
+                    <MapIcon className="mr-1.5 h-3.5 w-3.5" />
+                    Map
+                  </Button>
+                </div>
+                <ul className="divide-y rounded-2xl border bg-card">
+                  {items.map((i) => (
+                    <li key={i.id}>
+                      <button
+                        type="button"
+                        className="flex w-full items-center gap-3 px-3.5 py-3 text-left active-press"
+                        onClick={() => { setSelectedId(i.id); setResultsView('map'); }}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{i.name}</span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {[categoryWords(i.category), i.address].filter(Boolean).join(' · ')}
+                          </span>
+                        </span>
+                        {i.saved.length > 0 && <Bookmark className="h-4 w-4 shrink-0 fill-primary/20 text-primary" aria-label="Saved by you" />}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
+
+          {!isMap && (
+            <div className="absolute inset-0 overflow-y-auto">
+              <div className="container px-4 pt-1 sm:px-6 lg:px-8">
+                <ListDiscovery filter={filter} query={query} saved={savedEntries} savedLoading={saved.isLoading} />
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
 
       <PlaceDetailSheet
-        place={selectedPlace}
-        mode={mode}
-        onOpenChange={(open) => !open && setSelectedPlace(null)}
-        onAddToList={(place) => {
-          setSelectedPlace(null);
-          setAddPlaceTarget(place);
+        place={communityTarget}
+        mode="all"
+        onOpenChange={(open) => !open && setCommunityTarget(null)}
+        onAddToList={(p) => {
+          setCommunityTarget(null);
+          setAddTarget(p);
         }}
       />
-
       <AddExplorePlaceDialog
-        open={!!addPlaceTarget}
-        onOpenChange={(open) => !open && setAddPlaceTarget(null)}
-        place={addPlaceTarget}
+        open={!!addTarget}
+        onOpenChange={(open) => {
+          if (open) return;
+          setAddTarget(null);
+          // A save shows straight away as a Saved pin / under Yours.
+          void queryClient.invalidateQueries({ queryKey: ['explore-my-saved'] });
+        }}
+        place={addTarget}
       />
-
       <LocationDeniedDialog open={locationDeniedOpen} onOpenChange={setLocationDeniedOpen} />
     </div>
   );

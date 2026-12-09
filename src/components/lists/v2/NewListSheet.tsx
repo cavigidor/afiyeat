@@ -27,6 +27,8 @@ interface NewListSheetProps {
   existingNames: string[];
   /** Shared lists are created elsewhere; this keeps them one tap away. */
   onSharedList: () => void;
+  /** Open straight on this preset's create step (e.g. from Explore's "Add a wine"). */
+  initialPresetKey?: string | null;
 }
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(16)}-0000-4000-8000-000000000000`;
@@ -58,7 +60,7 @@ function uniqueName(base: string, taken: string[]): string {
  * name is filled in, so nothing else is required. The keyboard opens only when the person taps the name field; nothing focuses it for them.
  * Everything stays editable from the list afterwards.
  */
-export function NewListSheet({ open, onOpenChange, existingNames, onSharedList }: NewListSheetProps) {
+export function NewListSheet({ open, onOpenChange, existingNames, onSharedList, initialPresetKey = null }: NewListSheetProps) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -88,6 +90,14 @@ export function NewListSheet({ open, onOpenChange, existingNames, onSharedList }
     setFailed(false);
     setName(uniqueName(p.suggestedName, existingNames));
   };
+
+  useEffect(() => {
+    if (!open || !initialPresetKey) return;
+    const p = [...V2_PRESETS, ...MORE_PRESETS].find((x) => x.key === initialPresetKey);
+    if (p) choose(p);
+    // Only when the sheet opens on a preset; later picks are the person's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialPresetKey]);
 
   const audience = useMemo(() => {
     const v = preset?.visibility ?? 'profile';

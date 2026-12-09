@@ -120,6 +120,15 @@ describe('creating a list', () => {
   });
 });
 
+describe('opening on a preset (CP3: Explore\'s "Add a wine" with no Wines list yet)', () => {
+  it('?create=<preset key> opens the sheet straight on that preset', async () => {
+    wrap(<MyLists />, '/my-lists?create=wines');
+    expect(await screen.findByLabelText('List name')).toBeTruthy();
+    expect((screen.getByLabelText('List name') as HTMLInputElement).value).toBe('Wines');
+    expect(screen.queryByText(/blank list/i)).toBeNull();
+  });
+});
+
 describe('lists made before presets', () => {
   it('still show on Lists', async () => {
     h.lists = [LEGACY];

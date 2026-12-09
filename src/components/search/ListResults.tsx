@@ -42,7 +42,7 @@ export function ListResults({ query }: { query: string }) {
         ))}
       </div>
       {data?.nextOffset != null && (
-        <Link to={`/explore?c=lists&q=${encodeURIComponent(term)}`} className="block text-center text-sm font-medium text-primary">
+        <Link to={`/my-lists?tab=discover&q=${encodeURIComponent(term)}`} className="block text-center text-sm font-medium text-primary">
           See all matching lists
         </Link>
       )}

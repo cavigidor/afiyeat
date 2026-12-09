@@ -7,7 +7,7 @@ import { createDemoFetch, demoUser, type DemoDb } from './backend';
 import { demoFixtures, DEMO_BASE_URL, DEMO_USER } from './fixtures';
 import { demoImage } from './images';
 import { installFakeMapKit } from './fakeMapKit';
-import { demoApplePlaces } from './places';
+import { demoApplePlaces, DEMO_COMMUNITY_LISTS, DEMO_COMMUNITY_PLACES } from './places';
 
 const DB_KEY = 'afiyeat-demo-db-v1';
 const UPLOADS_KEY = 'afiyeat-demo-uploads-v1';
@@ -38,6 +38,12 @@ const demoFetch = createDemoFetch({
     get_shared_preview: () => null,
     claim_device_token: () => null,
     get_passport_summary: () => ({ countries: 0, cities: 0, places: 0 }),
+    // Explore (CP3): what other people on Afiyeat made visible - invented, like everything here.
+    get_discovery_places: () => DEMO_COMMUNITY_PLACES,
+    get_explore_lists: (args) => {
+      const q = String(args.p_query ?? '').trim().toLowerCase();
+      return DEMO_COMMUNITY_LISTS.filter((l) => !q || l.list_name.toLowerCase().includes(q));
+    },
   },
   functions: { 'apple-maps': demoApplePlaces },
 });

@@ -16,7 +16,7 @@ export default function DiscoverableListPage() {
   const { token } = useParams<{ token: string }>();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
-  const goBack = useGoBack('/explore?c=lists');
+  const goBack = useGoBack('/my-lists?tab=discover');
   const [reportOpen, setReportOpen] = useState(false);
 
   useEffect(() => {

@@ -32,6 +32,12 @@ export interface MapViewport {
   northEast: { lat: number; lng: number };
 }
 
+/** Move the map from the page, and read where it is (Explore's area search). */
+export interface MapController {
+  setRegion: (region: { lat: number; lng: number; latDelta: number; lngDelta: number }, animated?: boolean) => void;
+  getRegion: () => { lat: number; lng: number; latDelta: number; lngDelta: number } | null;
+}
+
 interface PlaceMapProps {
   points: MapPoint[];
   /** Where to look before there are pins (e.g. the user's location). */
@@ -50,6 +56,14 @@ interface PlaceMapProps {
   onViewportChange?: (viewport: MapViewport) => void;
   /** Rendered over the map (e.g. a "Search this area" button). */
   children?: ReactNode;
+  /**
+   * 'auto' (default) frames the pins whenever they change. 'none' leaves the view to the page and the
+   * person - Explore, where the pins follow the area searched, not the other way round.
+   */
+  fit?: 'auto' | 'none';
+  controllerRef?: MutableRefObject<MapController | null>;
+  /** Called once the map is drawn and controllerRef is usable. */
+  onReady?: () => void;
   className?: string;
 }
 
@@ -142,6 +156,9 @@ export function PlaceMap({
   onViewportChange,
   children,
   className = 'w-full h-full',
+  fit = 'auto',
+  controllerRef,
+  onReady,
 }: PlaceMapProps) {
   const { requestLocation } = useLocationPermission();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -158,6 +175,8 @@ export function PlaceMap({
   onDeniedRef.current = onLocationDenied;
   const onViewportRef = useRef(onViewportChange);
   onViewportRef.current = onViewportChange;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
 
   // Create the map once.
   useEffect(() => {
@@ -249,11 +268,27 @@ export function PlaceMap({
     };
     if (flyToRef) flyToRef.current = flyTo;
     if (flyToMeRef) flyToMeRef.current = flyToMe;
+    if (controllerRef) {
+      controllerRef.current = {
+        setRegion: (r, animated = true) => {
+          const region = new mk.CoordinateRegion(new mk.Coordinate(r.lat, r.lng), new mk.CoordinateSpan(r.latDelta, r.lngDelta));
+          if (animated) mapRef.current?.setRegionAnimated(region, true);
+          else if (mapRef.current) mapRef.current.region = region;
+        },
+        getRegion: () => {
+          const region = mapRef.current?.region;
+          if (!region) return null;
+          return { lat: region.center.latitude, lng: region.center.longitude, latDelta: region.span.latitudeDelta, lngDelta: region.span.longitudeDelta };
+        },
+      };
+    }
+    onReadyRef.current?.();
     return () => {
       if (flyToRef) flyToRef.current = null;
       if (flyToMeRef) flyToMeRef.current = null;
+      if (controllerRef) controllerRef.current = null;
     };
-  }, [status, flyToRef, flyToMeRef, requestLocation]);
+  }, [status, flyToRef, flyToMeRef, controllerRef, requestLocation]);
 
   // Pan to the resolved centre while there are no pins to frame.
   useEffect(() => {
@@ -309,7 +344,7 @@ export function PlaceMap({
 
     // Frame all pins the first time there are any, and whenever the set
     // changes while nothing is focused.
-    if (annotations.length > 0 && (!hasFitted.current || !focusedId)) {
+    if (fit === 'auto' && annotations.length > 0 && (!hasFitted.current || !focusedId)) {
       hasFitted.current = true;
       if (annotations.length === 1) {
         map.setRegionAnimated(

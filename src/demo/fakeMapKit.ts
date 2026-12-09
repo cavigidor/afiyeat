@@ -2,6 +2,7 @@
 // Map views work in the preview with real pins and tap-to-select, without contacting Apple.
 // It draws a plain street-grid background; it is not a map of the real area.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { DEMO_PLACES } from './places';
 
 class Coordinate { constructor(public latitude: number, public longitude: number) {} }
 class CoordinateSpan { constructor(public latitudeDelta: number, public longitudeDelta: number) {} }
@@ -96,9 +97,41 @@ class FakeMap {
   }
 }
 
+// MapKit JS services (Explore, CP3): searches over the invented demo places only.
+const asPlace = (p: (typeof DEMO_PLACES)[number]) => ({
+  id: p.id, name: p.name, formattedAddress: p.address, pointOfInterestCategory: p.category,
+  coordinate: new Coordinate(p.latitude!, p.longitude!),
+});
+const inside = (r: CoordinateRegion | undefined, p: (typeof DEMO_PLACES)[number]) =>
+  !r || (Math.abs(p.latitude! - r.center.latitude) <= r.span.latitudeDelta / 2 && Math.abs(p.longitude! - r.center.longitude) <= r.span.longitudeDelta / 2);
+class PointsOfInterestSearch {
+  constructor(private o: any = {}) {}
+  search(cb: (e: any, d: any) => void) {
+    const cats: string[] | undefined = this.o.pointOfInterestFilter?.cats;
+    const places = DEMO_PLACES.filter((p) => inside(this.o.region, p) && (!cats || cats.includes(p.category!))).map(asPlace);
+    setTimeout(() => cb(null, { places }), 150);
+  }
+}
+const CHICAGO = { name: 'Chicago', locality: 'Chicago', coordinate: new Coordinate(41.8935, -87.6345), region: new CoordinateRegion(new Coordinate(41.8935, -87.6345), new CoordinateSpan(0.06, 0.06)) };
+class Search {
+  constructor(private o: any = {}) {}
+  search(q: string, cb: (e: any, d: any) => void) {
+    const t = q.trim().toLowerCase();
+    if (['chicago', 'river north', 'downtown'].includes(t)) { setTimeout(() => cb(null, { places: [CHICAGO] }), 150); return; }
+    const places = DEMO_PLACES.filter((p) => `${p.name} ${p.category}`.toLowerCase().includes(t)).map(asPlace);
+    void this.o;
+    setTimeout(() => cb(null, { places }), 150);
+  }
+}
+class Geocoder { reverseLookup(_c: Coordinate, cb: (e: any, d: any) => void) { setTimeout(() => cb(null, { results: [{ locality: 'Chicago' }] }), 50); } }
+const POI_NAMES = ['Restaurant', 'Cafe', 'Bakery', 'Store', 'Museum', 'Landmark', 'Park', 'Beach', 'NationalPark', 'NationalMonument', 'Castle', 'Fortress', 'Aquarium', 'Zoo', 'AmusementPark', 'Planetarium', 'Brewery', 'Winery'];
+
 export function installFakeMapKit() {
   (window as any).mapkit = {
     Map: FakeMap, Annotation, Coordinate, CoordinateRegion, CoordinateSpan, Padding,
+    PointsOfInterestSearch, Search, Geocoder,
+    PointOfInterestCategory: Object.fromEntries(POI_NAMES.map((n) => [n, n])),
+    PointOfInterestFilter: { including: (cats: string[]) => ({ cats }) },
     FeatureVisibility: { Hidden: 'hidden', Visible: 'visible', Adaptive: 'adaptive' },
     init: () => {}, load: async () => {}, addEventListener: () => {},
   };

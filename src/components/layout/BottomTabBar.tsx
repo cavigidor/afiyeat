@@ -9,7 +9,7 @@ import { useActiveTab } from '@/hooks/useActiveTab';
 
 /**
  * Primary navigation on mobile - a fixed iOS-style bottom tab bar:
- * Home | Explore | Lists | Activity | You (see lib/navigation.ts). Only
+ * Explore | Lists | Activity | Profile (see lib/navigation.ts). Only
  * shown once signed in (matches Navbar's own nav links, which are also
  * gated on `user`).
  *
@@ -44,7 +44,7 @@ export function BottomTabBar() {
       className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 border-t border-border/40 pb-safe"
       aria-label="Primary"
     >
-      <div className="grid grid-cols-5">
+      <div className="grid grid-cols-4">
         {PRIMARY_TABS.map((tab) => {
           const active = tab.to === activeTab;
           const Icon = tab.icon;

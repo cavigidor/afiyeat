@@ -54,7 +54,6 @@ import { DiscoverableListView } from '@/components/lists/DiscoverableListView';
 import { ListVisibilityControl } from '@/components/lists/ListVisibilityControl';
 import { CreateListDialog, type CustomList } from '@/components/lists/CreateListDialog';
 import { ListResults } from '@/components/search/ListResults';
-import { CommunityListsSection } from '@/components/home/CommunityListsSection';
 import DiscoverableListPage from '@/pages/DiscoverableList';
 
 // ---------------------------------------------------------------------------
@@ -279,7 +278,7 @@ describe('CommunityListsBrowser', () => {
   });
 });
 
-describe('Search and Home entry points', () => {
+describe('Search entry points', () => {
   it('search results include anonymous matches and link to the full search', async () => {
     serveExploreLists({ 0: [identified(), anonymous()] });
     renderWith(<ListResults query="books" />);
@@ -292,18 +291,6 @@ describe('Search and Home entry points', () => {
     expect(h.rpc).not.toHaveBeenCalled();
   });
 
-  it('Home shows lively lists from others, anonymous included, and sees all in Explore', async () => {
-    h.rpc.mockResolvedValue({
-      data: [identified(), anonymous(), identified({ list_id: 'tiny', list_name: 'Tiny', item_count: 1 }), identified({ list_id: 'mine', user_id: 'me', list_name: 'Mine' })],
-      error: null,
-    });
-    renderWith(<CommunityListsSection />);
-    expect(await screen.findByText('Natural wines')).toBeTruthy();
-    expect(screen.getByText('Books to reread')).toBeTruthy();
-    expect(screen.queryByText('Tiny')).toBeNull();
-    expect(screen.queryByText('Mine')).toBeNull();
-    expect(screen.getByRole('link', { name: /see all/i }).getAttribute('href')).toBe('/explore?c=lists');
-  });
 });
 
 // ---------------------------------------------------------------------------

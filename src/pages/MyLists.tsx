@@ -33,7 +33,7 @@ import { useFollowing } from '@/hooks/useFollowing';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CommunityListsBrowser } from '@/components/discovery/CommunityListsBrowser';
-import { sharedListPath } from '@/lib/navigation';
+import { RECIPES_PATH, sharedListPath } from '@/lib/navigation';
 import { NewListSheet } from '@/components/lists/v2/NewListSheet';
 import { ListGlyph, MY_RESTAURANTS_GLYPH } from '@/components/lists/v2/ListGlyph';
 import { nounOf } from '@/lib/listPresets';
@@ -137,6 +137,10 @@ export default function MyLists() {
   const [tab, setTab] = useState<ListsTab>('mine');
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [newListOpen, setNewListOpen] = useState(false);
+  // A preset to open the New list sheet on (Explore's "Add a wine" with no Wines list yet).
+  const [newListPreset, setNewListPreset] = useState<string | null>(null);
+  // Lists -> Discover can open on a search (old Explore -> Lists links, Search's "see all").
+  const [discoverQuery, setDiscoverQuery] = useState('');
 
   // This tab stays mounted under other routes, so only follow ?tab= while
   // the URL is actually /my-lists.
@@ -145,10 +149,14 @@ export default function MyLists() {
     const params = new URLSearchParams(location.search);
     const t = params.get('tab');
     if (isListsTab(t)) setTab(t);
+    if (t === 'discover') setDiscoverQuery(params.get('q') ?? '');
     // ?create=1 (and the old /my-lists/new link, which redirects here) opens
-    // the preset picker. There is no blank list any more (CP2).
+    // the preset picker. There is no blank list any more (CP2). ?create=<preset key>
+    // opens straight on that preset.
     if (params.has('create')) {
       setTab('mine');
+      const key = params.get('create');
+      setNewListPreset(key && key !== '1' ? key : null);
       setNewListOpen(true);
       navigate('/my-lists', { replace: true });
     }
@@ -300,6 +308,8 @@ export default function MyLists() {
               onOpen={() => navigate('/my-list')}
               menu={restaurantCount > 0 ? [{ label: 'Delete all places', destructive: true, onSelect: () => setDeleteRestaurantsOpen(true) }] : []}
             />
+            {/* Pinned: Recipes (CP3 moved them here from Explore -> Food). */}
+            <ListTile icon="📖" name="Recipes" meta="Saved and scanned · pinned" onOpen={() => navigate(RECIPES_PATH)} menu={[]} />
             {lists.map((list) => {
               const count = itemCounts[list.id] || 0;
               const noun = nounOf(list);
@@ -387,7 +397,7 @@ export default function MyLists() {
         )}
 
         {/* The same browser as Explore -> Lists: one source, one look. */}
-        {tab === 'discover' && <CommunityListsBrowser excludeOwn />}
+        {tab === 'discover' && <CommunityListsBrowser initialQuery={discoverQuery} excludeOwn />}
       </main>
 
       {/* Add to any list without opening it first. Same placement and look
@@ -408,7 +418,8 @@ export default function MyLists() {
 
       <NewListSheet
         open={newListOpen}
-        onOpenChange={setNewListOpen}
+        onOpenChange={(o) => { setNewListOpen(o); if (!o) setNewListPreset(null); }}
+        initialPresetKey={newListPreset}
         existingNames={lists.map((l) => l.name)}
         onSharedList={() => setCreateSharedOpen(true)}
       />

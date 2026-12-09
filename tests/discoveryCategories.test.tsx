@@ -20,12 +20,6 @@ const h = vi.hoisted(() => ({
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: h.rpc, from: h.from } }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' }, loading: false }) }));
 vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }));
-vi.mock('@/components/explore/ExploreMapComponent', () => ({
-  ExploreMapComponent: ({ places }: { places: { place_id: string }[] }) => {
-    h.mapPlaces = places;
-    return <div data-testid="map">{places.length} pins</div>;
-  },
-}));
 vi.mock('@/components/explore/AddExplorePlaceDialog', () => ({ AddExplorePlaceDialog: () => null }));
 vi.mock('@/components/explore/PlaceDetailSheet', () => ({ PlaceDetailSheet: () => null }));
 vi.mock('@/pages/Recipes', () => ({ default: () => <div>recipes</div> }));
@@ -43,9 +37,7 @@ import {
   toDiscoveryPlace,
   type DiscoveryPlace,
 } from '@/lib/discovery';
-import { CategoryTiles, CategoryChips } from '@/components/discovery/CategoryRail';
 import { ExplorePlaceCard } from '@/components/explore/ExplorePlaceCard';
-import Explore from '@/pages/Explore';
 
 type Raw = Parameters<typeof toDiscoveryPlace>[0];
 
@@ -199,87 +191,5 @@ describe('cards', () => {
   });
 });
 
-function renderApp(initial: string, children?: ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[initial]}>
-        <Routes>
-          <Route path="/" element={<CategoryTiles />} />
-          <Route path="/explore" element={<Explore />} />
-        </Routes>
-        {children}
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
-
-describe('15. Home shortcuts and Explore filters agree', () => {
-  it('each Home tile links to the Explore selection with the same id', () => {
-    renderApp('/');
-    for (const c of ENABLED_CATEGORIES) {
-      const link = screen.getByRole('link', { name: new RegExp(c.label) });
-      expect(link.getAttribute('href')).toBe(exploreCategoryPath(c.id));
-      expect(selectionFromSearch(new URL(link.getAttribute('href')!, 'https://x').search)).toBe(c.id);
-    }
-  });
-
-  it.each(['food', 'coffee', 'drinks'] as const)(
-    'tapping %s on Home shows exactly placesForSelection in Explore (list and map)',
-    async (category) => {
-      renderApp('/');
-      const label = ENABLED_CATEGORIES.find((c) => c.id === category)!.label;
-      fireEvent.click(screen.getByRole('link', { name: new RegExp(label) }));
-
-      const expected = placesForSelection(PLACES, category);
-      // Map view first: the map gets the same places.
-      await waitFor(() => expect(screen.getByTestId('map').textContent).toBe(`${expected.length} pins`));
-      expect(ids(h.mapPlaces)).toEqual(ids(expected));
-      expect(screen.getByRole('tab', { name: new RegExp(label), selected: true })).toBeTruthy();
-
-      // List view: the same places, in the same order.
-      fireEvent.mouseDown(screen.getByRole('tab', { name: /^List$/ }));
-      fireEvent.click(screen.getByRole('tab', { name: /^List$/ }));
-      await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 }).length).toBe(expected.length));
-      expect(screen.getAllByRole('heading', { level: 3 }).map((el) => el.textContent)).toEqual(expected.map((p) => p.name));
-    },
-  );
-
-  it('splits Been there from Saved to visit in the list', async () => {
-    renderApp('/explore?c=drinks');
-    fireEvent.mouseDown(await screen.findByRole('tab', { name: /^List$/ }));
-    fireEvent.click(screen.getByRole('tab', { name: /^List$/ }));
-    const been = await screen.findByRole('region', { name: 'Been there' });
-    const saved = screen.getByRole('region', { name: 'Saved to visit' });
-    expect(within(been).getByText('The Violet Hour')).toBeTruthy();
-    expect(within(saved).getByText('Lost Lake')).toBeTruthy();
-  });
-
-  it('shows an honest empty state instead of unrelated places', async () => {
-    h.rpc.mockImplementation(async () => ({ data: [RAW[6]], error: null })); // only the museum
-    renderApp('/explore?c=food');
-    expect(await screen.findByText('Nothing here yet')).toBeTruthy();
-    expect(screen.queryByText('Art Institute of Chicago')).toBeNull();
-    expect(screen.queryByTestId('map')).toBeNull();
-  });
-
-  it('16. an old Events link (?c=events) lands on All places, not a dead screen', async () => {
-    renderApp('/explore?c=events&q=jazz');
-    expect(await screen.findByTestId('map')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /All/, selected: true })).toBeTruthy();
-    expect(screen.queryByRole('tab', { name: /Events/ })).toBeNull();
-  });
-});
-
-describe('chips', () => {
-  it('Explore chips list All then every enabled category', () => {
-    render(<CategoryChips value="coffee" onChange={() => {}} />);
-    // CP2 (PR #8) adds a Lists chip; CP4 only owns All + the categories.
-    const chips = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(chips.filter((c) => c !== '📋Lists')).toEqual([
-      '✨All',
-      ...ENABLED_CATEGORIES.map((c) => `${c.emoji}${c.label}`),
-    ]);
-    expect(screen.getByRole('tab', { name: 'Coffee & Cafés', selected: true })).toBeTruthy();
-  });
-});
+// Explore's own screen (map, chips, list view) is covered by exploreMapFirst.test.tsx since CP3, when
+// Home's tiles and the category chips were replaced by one chip per list preset.
