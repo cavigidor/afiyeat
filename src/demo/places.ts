@@ -25,6 +25,12 @@ export const DEMO_PLACES: ApplePlace[] = [
   P('15', 'Thread & Needle', '1015 N Rush St, Chicago, IL', 2, 6, 'Store'),
   P('16', 'Sip Coffee Lab', '440 N State St, Chicago, IL', 0, 0, 'Cafe'),
   P('17', 'Pilsen Taqueria', '1800 S Halsted St, Chicago, IL', -3, -7, 'Restaurant'),
+  // CP5: Bars & Nightlife and Things to Do.
+  P('18', 'The Velvet Room', '22 W Hubbard St, Chicago, IL', -1, -2, 'Nightlife'),
+  P('19', 'Skyline Rooftop Lounge', '160 E Huron St, Chicago, IL', 3, 1, 'Nightlife'),
+  P('20', 'Lucky Strike Lanes', '322 E Illinois St, Chicago, IL', 4, -1, 'Bowling'),
+  P('21', 'Lakeshore Comedy Theater', '1608 N Wells St, Chicago, IL', -2, 7, 'Theater'),
+  P('22', 'River North Music Hall', '520 N Kingsbury St, Chicago, IL', -5, 1, 'MusicVenue'),
 ];
 
 const community = (appleId: string, rating: number | null, been: number, saved: number) => {

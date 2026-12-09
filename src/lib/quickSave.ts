@@ -8,7 +8,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import type { CustomList } from '@/components/lists/CreateListDialog';
 import { MORE_PRESETS, V2_PRESETS, presetForIcon, type ListPresetDef } from '@/lib/listPresets';
-import { EXPLORE_FILTERS, matchesFilter } from '@/lib/exploreFilters';
+import { preferredPresetFor } from '@/lib/exploreFilters';
 import { fetchListStatuses, type AddDestination, type AddDestinations, RESTAURANTS_DESTINATION } from '@/lib/addDestinations';
 import { saveCustomListItem, saveRestaurant, saveSharedListItem, type ItemBasics, type SaveResult } from '@/lib/listItemSave';
 import { createListFromPreset } from '@/lib/listCreate';
@@ -38,8 +38,14 @@ export interface QuickSaveItem {
 export function presetForItem(item: Pick<QuickSaveItem, 'presetKey' | 'category'>, filterId?: string | null): string | null {
   if (item.presetKey && presetByKey(item.presetKey)) return item.presetKey;
   if (filterId && filterId !== 'all' && presetByKey(filterId)) return filterId;
-  const byCategory = EXPLORE_FILTERS.filter((f) => f.id !== 'all' && f.view === 'map' && matchesFilter(f, item.category));
-  return byCategory.length === 1 ? byCategory[0].id : null;
+  return preferredPresetFor(item.category);
+}
+
+/** Presets whose lists also fit an item of this preset, offered as "Also fits" (never the default). */
+const RELATED: Record<string, string[]> = { things_to_do: ['travel'], travel: ['things_to_do'] };
+
+export function relatedDestinations(all: AddDestinations | undefined, presetKey: string, recent: string[]): AddDestination[] {
+  return (RELATED[presetKey] ?? []).flatMap((k) => compatibleDestinations(all, k, recent).filter((d) => d.kind === 'custom'));
 }
 
 /** Most recently used first (device-local memory), then the order the lists came in. */
@@ -121,10 +127,18 @@ export async function undoQuickSave(userId: string, dest: AddDestination, itemId
 }
 
 export type CreateAndSaveResult =
+  /** Saved by this call: `id` is the row it created (safe to undo). */
   | { status: 'saved'; dest: AddDestination; id: string }
+  /**
+   * The item is confirmed to be in the list already - an earlier attempt's save went through even though
+   * its answer was lost. Nothing new was created, so there is nothing this call may undo.
+   */
+  | { status: 'already-saved'; dest: AddDestination }
   | { status: 'list-failed'; error: unknown }
-  /** The list exists; only the item didn't save. Retry with existingListId so no second list is made. */
-  | { status: 'item-failed'; listId: string; error: unknown };
+  /** The list exists; the item's outcome is uncertain. Retry with existingListId so no second list is made. */
+  | { status: 'item-failed'; listId: string; error: unknown }
+  /** The list exists but has no status to start an item in (its setup didn't finish). Nothing was saved. */
+  | { status: 'setup-incomplete'; listId: string };
 
 /**
  * Create a list from a preset (its defaults) and save the item into it. `attemptId` is the new list's id,
@@ -140,21 +154,34 @@ export async function createListAndSave(
 ): Promise<CreateAndSaveResult> {
   let listId = existingListId;
   if (!listId) {
-    const created = await createListFromPreset(userId, preset, name, { id: attemptId });
-    if (created.status === 'error') return { status: 'list-failed', error: created.error };
-    listId = created.id;
+    try {
+      const created = await createListFromPreset(userId, preset, name, { id: attemptId });
+      if (created.status === 'error') return { status: 'list-failed', error: created.error };
+      listId = created.id;
+    } catch (error) {
+      // A thrown network error, not just a returned one: still "the list may not exist", retry the same id.
+      return { status: 'list-failed', error };
+    }
   }
+  let dest: AddDestination;
+  let statusId: string | null;
   try {
     const { data: list, error } = await supabase.from('custom_lists').select('*').eq('id', listId).eq('user_id', userId).single();
     if (error || !list) throw error ?? new Error('List not found');
     const statuses = await fetchListStatuses(listId);
-    const dest: AddDestination = { kind: 'custom', key: `custom:${listId}`, label: (list as CustomList).name, icon: preset.icon, list: list as unknown as CustomList };
-    const result = await quickSave(userId, dest, item, defaultStatusId(statuses, preset));
-    if (result.status === 'saved') return { status: 'saved', dest, id: result.id };
-    return { status: 'item-failed', listId, error: result.status === 'error' ? result.error : new Error('duplicate') };
+    dest = { kind: 'custom', key: `custom:${listId}`, label: (list as CustomList).name, icon: preset.icon, list: list as unknown as CustomList };
+    statusId = defaultStatusId(statuses, preset);
   } catch (error) {
+    // Nothing was inserted yet: safe to retry with this list.
     return { status: 'item-failed', listId, error };
   }
+  // Never save an item without a valid starting status (a list whose statuses didn't get created).
+  if (!statusId) return { status: 'setup-incomplete', listId };
+  const result = await quickSave(userId, dest, item, statusId);
+  if (result.status === 'saved') return { status: 'saved', dest, id: result.id };
+  // This list was made by this operation, so a matching item in it can only be an earlier attempt's.
+  if (result.status === 'duplicate') return { status: 'already-saved', dest };
+  return { status: 'item-failed', listId, error: result.error };
 }
 
 /**

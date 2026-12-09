@@ -36,11 +36,12 @@ const NEAR_SPAN = 0.04;
 /** The whole continental US, when there is nowhere better to start. */
 const NOWHERE: MapRegion = { lat: 39.5, lng: -98.35, latDelta: 28, lngDelta: 50 };
 
-/** Which community (Afiyeat) places belong under a map chip; only food and coffee can be told apart today. */
+/** Which community (Afiyeat) places belong under a map chip; food, coffee and bars can be told apart today. */
 function communityMatches(filter: ExploreFilter, p: DiscoveryPlace): boolean {
   if (filter.id === 'all') return true;
   if (filter.id === 'restaurants') return p.classification.categories.includes('food');
   if (filter.id === 'coffee_shops') return p.classification.categories.includes('coffee');
+  if (filter.id === 'bars_nightlife') return p.classification.categories.includes('drinks');
   return false;
 }
 

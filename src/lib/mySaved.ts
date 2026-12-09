@@ -114,9 +114,10 @@ export function savedForFilter(entries: SavedEntry[], filterId: string): SavedEn
   if (filterId === 'all') return entries.filter((e) => e.latitude != null && e.longitude != null);
   return entries.filter((e) => {
     if (e.source === 'restaurants') {
-      // My Restaurants holds cafés too; the place's own kind decides.
+      // My Restaurants holds cafés and bars too; the place's own kind decides.
       if (filterId === 'coffee_shops') return e.placeKinds.includes('coffee');
-      if (filterId === 'restaurants') return !e.placeKinds.includes('coffee') || e.placeKinds.includes('food');
+      if (filterId === 'bars_nightlife') return e.placeKinds.includes('drinks');
+      if (filterId === 'restaurants') return e.placeKinds.includes('food') || (!e.placeKinds.includes('coffee') && !e.placeKinds.includes('drinks'));
       return false;
     }
     return e.presetKey === filterId;

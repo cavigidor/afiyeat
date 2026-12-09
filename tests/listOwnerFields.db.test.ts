@@ -213,8 +213,9 @@ describe('applying it', () => {
     expect(cols.map((c) => c.column_name).sort()).toEqual(['fields', 'list_id', 'updated_at', 'user_id']);
   });
 
-  it('accepts the app\'s field definitions for every one of the twelve presets', async () => {
-    const keys = [...V2_PRESETS, ...MORE_PRESETS].map((p) => p.key);
+  it('accepts the app\'s field definitions for every preset that has them', async () => {
+    // 14 presets since CP5; its two use built-in fields only, so they add no definitions.
+    const keys = [...V2_PRESETS, ...MORE_PRESETS].map((p) => p.key).filter((k) => !['bars_nightlife', 'things_to_do'].includes(k));
     expect(keys).toHaveLength(12);
     expect(Object.keys(PRESET_FIELDS).sort()).toEqual([...keys].sort());
     for (const k of keys) {

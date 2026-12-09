@@ -44,7 +44,7 @@ describe('NewListSheet', () => {
     const tiles = within(main).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
     expect(tiles.slice(0, 6)).toEqual(['Restaurants', 'Drinks', 'Coffee Beans', 'Movies', 'Stores', 'Travel']);
     expect(screen.queryByRole('button', { name: 'Coffee Shops' })).toBeNull();
-    expect(screen.getByText('Coffee Shops, Shows, Books, Concerts, Wines, Beers')).toBeTruthy();
+    expect(screen.getByText('Coffee Shops, Shows, Books, Concerts, Wines, Beers, Bars & Nightlife, Things to Do')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'More presets' }));
     expect(screen.getByRole('button', { name: 'Coffee Shops' })).toBeTruthy();
   });
@@ -170,7 +170,7 @@ describe('NewListSheet: preset options are toggles', () => {
 
   const ALL = [
     ...['Restaurants', 'Drinks', 'Coffee Beans', 'Movies', 'Stores', 'Travel'].map((n) => [n, false] as const),
-    ...['Coffee Shops', 'Shows', 'Books', 'Concerts', 'Wines', 'Beers'].map((n) => [n, true] as const),
+    ...['Coffee Shops', 'Shows', 'Books', 'Concerts', 'Wines', 'Beers', 'Bars & Nightlife', 'Things to Do'].map((n) => [n, true] as const),
   ];
   it.each(ALL)('%s: the preset\'s defaults start selected, the same in every row', async (presetName, more) => {
     const { V2_PRESETS, MORE_PRESETS } = await import('@/lib/listPresets');
@@ -181,8 +181,13 @@ describe('NewListSheet: preset options are toggles', () => {
     if (preset.categories.length && !preset.fieldsReplaceCategories) expect(within(cats!).getAllByRole('button').every(pressed)).toBe(true);
     else expect(cats).toBeNull();
     const { fieldsForPreset } = await import('@/lib/presetFields');
-    expect(chips('Details').length).toBe(fieldsForPreset(preset.key).length);
-    expect(chips('Details').every(pressed)).toBe(true);
+    if (fieldsForPreset(preset.key).length) {
+      expect(chips('Details').length).toBe(fieldsForPreset(preset.key).length);
+      expect(chips('Details').every(pressed)).toBe(true);
+    } else {
+      // Bars & Nightlife and Things to Do (CP5) have no extra details: no empty Details row either.
+      expect(screen.queryByRole('group', { name: 'Details' })).toBeNull();
+    }
     const on = { Location: preset.config.show_location, Price: preset.config.show_price, Photos: preset.config.show_photos, Notes: preset.config.show_notes };
     for (const [label, want] of Object.entries(on)) expect(pressed(chip('Tracks', label)), `${presetName} ${label}`).toBe(want);
   });

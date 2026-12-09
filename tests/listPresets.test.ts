@@ -18,9 +18,9 @@ const types = [
 ];
 
 describe('presets', () => {
-  it('six V2 presets, older presets kept, every icon unique', () => {
+  it('six V2 presets, older presets kept, CP5\'s two under More, every icon unique', () => {
     expect(V2_PRESETS.map((p) => p.key)).toEqual(['restaurants', 'drinks', 'coffee_beans', 'movies', 'stores', 'travel']);
-    expect(MORE_PRESETS.map((p) => p.label)).toEqual(['Coffee Shops', 'Shows', 'Books', 'Concerts', 'Wines', 'Beers']);
+    expect(MORE_PRESETS.map((p) => p.label)).toEqual(['Coffee Shops', 'Shows', 'Books', 'Concerts', 'Wines', 'Beers', 'Bars & Nightlife', 'Things to Do']);
     const icons = [...V2_PRESETS, ...MORE_PRESETS].map((p) => p.icon);
     expect(new Set(icons).size).toBe(icons.length);
   });
@@ -34,7 +34,9 @@ describe('presets', () => {
     // Saved lists are matched by icon, so the move can't change how an existing list is shown.
     expect(presetForIcon('🎬')?.key).toBe('movies');
     expect(presetForIcon('☕')?.key).toBe('coffee_shops');
-    expect(all.map((p) => p.key).sort()).toEqual(old.map((p) => p.key).sort());
+    // CP5 adds two presets; every earlier one is still there, unchanged.
+    for (const p of old) expect(all.some((x) => x.key === p.key), p.key).toBe(true);
+    expect(all.map((p) => p.key).filter((k) => !old.some((p) => p.key === k)).sort()).toEqual(['bars_nightlife', 'things_to_do']);
   });
   it('only Travel overrides the default audience', () => {
     expect(V2_PRESETS.filter((p) => p.visibility).map((p) => [p.key, p.visibility])).toEqual([['travel', 'private']]);

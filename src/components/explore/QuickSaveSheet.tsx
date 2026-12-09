@@ -18,7 +18,7 @@ import type { SavedEntry } from '@/lib/mySaved';
 import { hapticSuccess } from '@/lib/haptics';
 import { cn } from '@/lib/utils';
 import {
-  compatibleDestinations, createListAndSave, defaultStatusId, otherDestinations, presetByKey, presetForItem, quickSave, undoQuickSave,
+  compatibleDestinations, createListAndSave, defaultStatusId, otherDestinations, presetByKey, presetForItem, quickSave, relatedDestinations, undoQuickSave,
   type QuickSaveItem,
 } from '@/lib/quickSave';
 
@@ -69,6 +69,9 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
   // One id per "create a list" attempt, and the list once made: a retry never makes a second one.
   const attemptId = useRef(newId());
   const createdListId = useRef<string | null>(null);
+  // Destinations where a save failed in a way that may have gone through (e.g. the answer was lost).
+  // A "duplicate" there afterwards means our own earlier save landed - not someone else's item.
+  const uncertain = useRef(new Set<string>());
 
   const destinations = useQuery({
     queryKey: ['add-item-destinations', uid],
@@ -89,11 +92,14 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
     setRenaming(false);
     attemptId.current = newId();
     createdListId.current = null;
+    uncertain.current = new Set();
   }, [item, filterId]);
 
   const preset = presetByKey(presetKey);
   const compatible = useMemo(() => (preset ? compatibleDestinations(destinations.data, preset.key, recent) : []), [destinations.data, preset, recent]);
-  const others = useMemo(() => otherDestinations(destinations.data, compatible, recent), [destinations.data, compatible, recent]);
+  // Travel lists for a thing to do, and the reverse: offered, never chosen for the person (CP5).
+  const related = useMemo(() => (preset ? relatedDestinations(destinations.data, preset.key, recent) : []), [destinations.data, preset, recent]);
+  const others = useMemo(() => otherDestinations(destinations.data, [...compatible, ...related], recent), [destinations.data, compatible, related, recent]);
   const ownNames = useMemo(() => (destinations.data?.custom ?? []).map((d) => d.label), [destinations.data]);
   useEffect(() => {
     if (preset) setNewName(uniqueName(preset.suggestedName, ownNames));
@@ -104,14 +110,15 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
   const choices = EXPLORE_FILTERS.filter((f) => f.preset && (!isPlace || f.view === 'map'));
 
   // ------------------------------------------------------------------ after a save
-  const finish = (dest: AddDestination, id: string) => {
+  /** `id`: the row this save created. Null when the item turned out to be saved already (nothing to undo). */
+  const finish = (dest: AddDestination, id: string | null) => {
     if (!uid || !item) return;
     rememberDestination(dest.key);
     void hapticSuccess();
     const savedKey = ['explore-my-saved', uid];
     const entryKey = dest.kind === 'restaurants' ? `r:${id}` : `i:${id}`;
     // Saved pins and "Yours" update at once, before the refetch confirms.
-    if (dest.kind !== 'shared') {
+    if (dest.kind !== 'shared' && id) {
       const entry: SavedEntry = {
         key: entryKey,
         source: dest.kind === 'restaurants' ? 'restaurants' : 'list',
@@ -126,7 +133,7 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
         appleId: item.appleId,
         status: null,
         rating: null,
-        placeKinds: dest.kind === 'restaurants' && item.category === 'Cafe' ? ['coffee'] : dest.kind === 'restaurants' ? ['food'] : [],
+        placeKinds: dest.kind !== 'restaurants' ? [] : item.category === 'Cafe' ? ['coffee'] : ['Nightlife', 'Brewery', 'Winery', 'Distillery'].includes(item.category ?? '') ? ['drinks'] : ['food'],
       };
       queryClient.setQueryData<SavedEntry[]>(savedKey, (old) => (old ? [...old, entry] : old));
     }
@@ -137,6 +144,15 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
       if (dest.kind === 'custom') void queryClient.invalidateQueries({ queryKey: ['custom_list_items', dest.list.id] });
     };
     refresh();
+    if (!id) {
+      // An earlier attempt's save went through; say where it is, and offer no Undo (this didn't create it).
+      toast.success(`“${item.name.trim()}” is in ${dest.label}`, {
+        duration: 6000,
+        action: { label: 'View list', onClick: () => navigate(destinationPath(dest)) },
+      });
+      onClose();
+      return;
+    }
     toast.success(`Saved to ${dest.label}`, {
       duration: 6000,
       action: { label: 'View list', onClick: () => navigate(destinationPath(dest)) },
@@ -177,10 +193,15 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
       setStatusPick(null);
       const result = await quickSave(uid, dest, item, statusId);
       if (result.status === 'saved') finish(dest, result.id);
-      else if (result.status === 'duplicate') {
+      else if (result.status === 'duplicate' && uncertain.current.has(dest.key)) {
+        // The earlier "failed" save had actually landed: report it saved, without an Undo.
+        uncertain.current.delete(dest.key);
+        finish(dest, null);
+      } else if (result.status === 'duplicate') {
         setAlreadyIn((k) => [...k, dest.key]);
         setMessage({ kind: 'info', text: `Already in ${dest.label}.` });
       } else {
+        uncertain.current.add(dest.key);
         setMessage({ kind: 'error', text: `Couldn't save to ${dest.label}. Check your connection and try again.`, retry: () => void saveTo(dest, statusId ?? undefined) });
       }
     } catch {
@@ -202,14 +223,24 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
       if (result.status === 'saved') {
         createdListId.current = null;
         finish(result.dest, result.id);
+      } else if (result.status === 'already-saved') {
+        createdListId.current = null;
+        finish(result.dest, null);
       } else if (result.status === 'list-failed') {
         setMessage({ kind: 'error', text: `Couldn't create ${name}. Check your connection and try again.`, retry: () => void createAndSave() });
+      } else if (result.status === 'setup-incomplete') {
+        // Finish the list's setup on retry (same id: createListFromPreset completes it), then save.
+        createdListId.current = null;
+        void queryClient.invalidateQueries({ queryKey: ['add-item-destinations', uid] });
+        setMessage({ kind: 'error', text: `${name} isn't fully set up yet, so “${item.name}” wasn't saved. Try again to finish it.`, retry: () => void createAndSave() });
       } else {
         // The list exists now; keep it, and retry only the item.
         createdListId.current = result.listId;
         void queryClient.invalidateQueries({ queryKey: ['add-item-destinations', uid] });
         setMessage({ kind: 'error', text: `${name} was created, but “${item.name}” didn't save. Try again.`, retry: () => void createAndSave() });
       }
+    } catch {
+      setMessage({ kind: 'error', text: `Couldn't save “${item.name}”. Check your connection and try again.`, retry: () => void createAndSave() });
     } finally {
       busy.current = false;
       setWorking(null);
@@ -327,6 +358,13 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
                 <span>{message.text}</span>
                 {message.retry && <Button size="sm" variant="outline" className="shrink-0" disabled={!!working} onClick={message.retry}>Try again</Button>}
               </div>
+            )}
+
+            {!statusPick && preset && related.length > 0 && (
+              <section aria-label="Also fits" className="space-y-1">
+                <h3 className="text-sm font-semibold">Also fits</h3>
+                <div className="divide-y rounded-2xl border bg-card">{related.map((d) => row(d))}</div>
+              </section>
             )}
 
             {!statusPick && others.length > 0 && (

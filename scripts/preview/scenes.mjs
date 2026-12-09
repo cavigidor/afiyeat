@@ -60,6 +60,15 @@ export const SCENES = [
   { name: 'explore-books', path: '/explore?f=books', settle: 1200 },
   { name: 'explore-concerts', path: '/explore?f=concerts', settle: 1200 },
   { name: 'activity', path: '/activity', settle: 1200 },
+  // CP5: two new presets.
+  { name: 'new-list-bars', path: '/my-lists', steps: all(tap('New list'), tap('More presets'), tap('Bars & Nightlife')) },
+  { name: 'new-list-things', path: '/my-lists', steps: all(tap('New list'), tap('More presets'), tap('Things to Do')) },
+  { name: 'explore-bars', path: '/explore?f=bars_nightlife', settle: 1500 },
+  { name: 'explore-things', path: '/explore?f=things_to_do', settle: 1500 },
+  { name: 'save-things-all', path: '/explore', settle: 900, steps: all(async () => new Promise((r) => setTimeout(r, 1500)), async (page) => {
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /\d+ results?$/.test(b.textContent?.trim() ?? ''))?.click());
+    await new Promise((r) => setTimeout(r, 500));
+  }, tap('Save Lucky Strike Lanes')) },
   // CP4: quick save.
   { name: 'save-one-list', path: '/explore?f=restaurants', settle: 900, steps: all(async () => new Promise((r) => setTimeout(r, 1500)), async (page) => {
     await page.evaluate(() => [...document.querySelectorAll('div')].find((d) => d.style.width === '32px' && d.style.borderRadius === '9999px')?.click());

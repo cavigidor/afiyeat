@@ -103,8 +103,10 @@ describe('which preset an item belongs to', () => {
     expect(presetForItem({ presetKey: null, category: 'Restaurant' })).toBe('restaurants');
     expect(presetForItem({ presetKey: null, category: 'Cafe' })).toBe('coffee_shops');
     expect(presetForItem({ presetKey: null, category: 'Store' })).toBe('stores');
-    expect(presetForItem({ presetKey: null, category: 'Museum' })).toBe('travel');
-    expect(presetForItem({ presetKey: null, category: 'Landmark' })).toBe('travel');
+    // CP5: a sight fits Travel and Things to Do; without a chip it's a thing to do, on Travel it's Travel.
+    expect(presetForItem({ presetKey: null, category: 'Museum' })).toBe('things_to_do');
+    expect(presetForItem({ presetKey: null, category: 'Landmark' })).toBe('things_to_do');
+    expect(presetForItem({ presetKey: null, category: 'Museum' }, 'travel')).toBe('travel');
     expect(presetForItem({ presetKey: 'movies', category: null })).toBe('movies');
     expect(presetForItem({ presetKey: null, category: null }, 'wines')).toBe('wines');
     // All Places doesn't decide; the category does.
@@ -344,5 +346,140 @@ describe('helpers', () => {
   it('discovery cache keys are per viewer', () => {
     expect(exploreKeys.places('all', 'a')).not.toEqual(exploreKeys.places('all', 'b'));
     expect(RESTAURANTS_DESTINATION.key).toBe('restaurants');
+  });
+});
+
+describe('CP5 presets in quick save', () => {
+  beforeEach(() => {
+    h.create.mockImplementation(async (_u: string, p: { icon: string; statuses: string[] }, name: string, o: { id: string }) => {
+      h.lists[o.id] = list(o.id, name, p.icon);
+      h.statuses[o.id] = p.statuses.map((s, i) => ({ id: `${o.id}-${i}`, name: s }));
+      return { status: 'created', id: o.id, categoriesMissing: false, fields: 'none', categoryNames: [] };
+    });
+  });
+
+  it('a nightlife place found on All Places offers "Create Bars & Nightlife & Save" and starts as "Want to Go"', async () => {
+    const { onClose } = renderSheet(place({ name: 'The Violet Hour', appleId: 'N1', category: 'Nightlife' }), { filterId: 'all' });
+    fireEvent.click(await screen.findByRole('button', { name: /Create Bars & Nightlife & Save/ }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const [, p, name, o] = h.create.mock.calls[0];
+    expect(p.key).toBe('bars_nightlife');
+    expect(name).toBe('Bars & Nightlife');
+    expect(h.saveCustom).toHaveBeenCalledWith('me', expect.objectContaining({ icon: '🍹' }), expect.objectContaining({ name: 'The Violet Hour', picked: { applePlaceId: 'N1', appleAddress: '402 N Wells St' } }), { statusId: `${o.id}-0`, typeIds: [] });
+  });
+
+  it('a museum on All Places goes to Things to Do; an existing Travel list is offered under "Also fits", not chosen', async () => {
+    const trip = list('t', 'Japan trip', '🌍');
+    h.dests = { custom: [custom(trip)], shared: [] };
+    h.statuses = { t: [{ id: 't-plan', name: 'Planned' }, { id: 't-v', name: 'Visited' }] };
+    renderSheet(place({ name: 'Art Institute', appleId: 'M1', category: 'Museum' }), { filterId: 'all' });
+    expect(await screen.findByRole('button', { name: /Create Things to Do & Save/ })).toBeTruthy();
+    const also = screen.getByRole('region', { name: 'Also fits' });
+    fireEvent.click(within(also).getByRole('button', { name: 'Save to Japan trip' }));
+    // Travel's own wishlist status, "Planned".
+    await waitFor(() => expect(h.saveCustom).toHaveBeenCalledWith('me', trip, expect.anything(), { statusId: 't-plan', typeIds: [] }));
+    expect(h.create).not.toHaveBeenCalled();
+  });
+
+  it('on the Travel chip the same museum goes to the Travel list by default', async () => {
+    const trip = list('t', 'Japan trip', '🌍');
+    h.dests = { custom: [custom(trip)], shared: [] };
+    renderSheet(place({ name: 'Art Institute', appleId: 'M1', category: 'Museum' }), { filterId: 'travel' });
+    expect(await screen.findByRole('button', { name: 'Save to Japan trip' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Create Things to Do/ })).toBeNull();
+  });
+
+  it('a thing to do without any address can be added by hand and starts as "Want to Do"', async () => {
+    const { onClose } = renderSheet({ name: 'Pottery class', appleId: null, address: null, latitude: null, longitude: null, category: null, presetKey: 'things_to_do' });
+    fireEvent.click(await screen.findByRole('button', { name: /Create Things to Do & Save/ }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const o = h.create.mock.calls[0][3];
+    expect(h.saveCustom).toHaveBeenCalledWith('me', expect.anything(), expect.objectContaining({ name: 'Pottery class', picked: null, latitude: null }), { statusId: `${o.id}-0`, typeIds: [] });
+    expect(h.statuses[o.id][0].name).toBe('Want to Do');
+  });
+});
+
+describe('CP5 fix: a save that went through although its answer was lost', () => {
+  it('existing list: the retry finds it, reports it saved - and offers no Undo', async () => {
+    h.saveRestaurant
+      .mockResolvedValueOnce({ status: 'error', error: new Error('response lost') })
+      .mockResolvedValueOnce({ status: 'duplicate' });
+    const { onClose } = renderSheet(place());
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to My Restaurants' }));
+    fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const t = h.toasts.find((x) => x.kind === 'success')!;
+    expect(t.msg).toBe('“Osteria Lumen” is in My Restaurants');
+    expect(t.opts?.action).toMatchObject({ label: 'View list' });
+    expect(t.opts?.cancel).toBeUndefined();
+    expect(h.saveRestaurant).toHaveBeenCalledTimes(2);
+  });
+
+  it('a duplicate without an earlier uncertain save is still "Already in" (a pre-existing item is never claimed or undone)', async () => {
+    h.saveRestaurant.mockResolvedValueOnce({ status: 'duplicate' });
+    const { onClose } = renderSheet(place());
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to My Restaurants' }));
+    expect(await screen.findByText('Already in My Restaurants.')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(h.toasts.some((x) => x.kind === 'success')).toBe(false);
+  });
+
+  it('new list: the item landed but the answer was lost - the retry confirms it, no second list, no second item, no Undo', async () => {
+    h.create.mockImplementation(async (_u: string, _p: unknown, name: string, o: { id: string }) => {
+      h.lists[o.id] = list(o.id, name, '🍷');
+      h.statuses[o.id] = [{ id: 'w', name: 'Want to Try' }];
+      return { status: 'created', id: o.id, categoriesMissing: false, fields: 'none', categoryNames: [] };
+    });
+    h.saveCustom
+      .mockResolvedValueOnce({ status: 'error', error: new Error('response lost') })
+      .mockResolvedValueOnce({ status: 'duplicate' });
+    const { onClose } = renderSheet({ name: 'Barolo', appleId: null, address: null, latitude: null, longitude: null, category: null, presetKey: 'wines' });
+    fireEvent.click(await screen.findByRole('button', { name: /Create Wines & Save/ }));
+    fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.saveCustom).toHaveBeenCalledTimes(2);
+    const t = h.toasts.find((x) => x.kind === 'success')!;
+    expect(t.msg).toBe('“Barolo” is in Wines');
+    expect(t.opts?.cancel).toBeUndefined();
+  });
+
+  it('a thrown list-creation error is reported, and the retry reuses the same list id', async () => {
+    h.create
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(async (_u: string, _p: unknown, name: string, o: { id: string }) => {
+        h.lists[o.id] = list(o.id, name, '🍷');
+        h.statuses[o.id] = [{ id: 'w', name: 'Want to Try' }];
+        return { status: 'created', id: o.id, categoriesMissing: false, fields: 'none', categoryNames: [] };
+      });
+    const { onClose } = renderSheet({ name: 'Barolo', appleId: null, address: null, latitude: null, longitude: null, category: null, presetKey: 'wines' });
+    fireEvent.click(await screen.findByRole('button', { name: /Create Wines & Save/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't create Wines");
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(h.create.mock.calls[0][3].id).toBe(h.create.mock.calls[1][3].id);
+  });
+
+  it('a list whose statuses never got created: nothing is saved without a status; the retry finishes setup, then saves', async () => {
+    let call = 0;
+    h.create.mockImplementation(async (_u: string, _p: unknown, name: string, o: { id: string }) => {
+      call += 1;
+      h.lists[o.id] = list(o.id, name, '🍷');
+      // First time the statuses are missing (incomplete setup); the retry completes them.
+      h.statuses[o.id] = call === 1 ? [] : [{ id: 'w', name: 'Want to Try' }];
+      return { status: 'created', id: o.id, categoriesMissing: false, fields: 'none', categoryNames: [] };
+    });
+    const { onClose } = renderSheet({ name: 'Barolo', appleId: null, address: null, latitude: null, longitude: null, category: null, presetKey: 'wines' });
+    fireEvent.click(await screen.findByRole('button', { name: /Create Wines & Save/ }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain("isn't fully set up yet");
+    expect(h.saveCustom).not.toHaveBeenCalled();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(h.create).toHaveBeenCalledTimes(2);
+    expect(h.create.mock.calls[0][3].id).toBe(h.create.mock.calls[1][3].id);
+    expect(h.saveCustom).toHaveBeenCalledWith('me', expect.anything(), expect.anything(), { statusId: 'w', typeIds: [] });
+    expect(h.toasts.find((x) => x.kind === 'success')?.msg).toBe('Saved to Wines');
   });
 });

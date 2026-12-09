@@ -124,7 +124,7 @@ class Search {
   }
 }
 class Geocoder { reverseLookup(_c: Coordinate, cb: (e: any, d: any) => void) { setTimeout(() => cb(null, { results: [{ locality: 'Chicago' }] }), 50); } }
-const POI_NAMES = ['Restaurant', 'Cafe', 'Bakery', 'Store', 'Museum', 'Landmark', 'Park', 'Beach', 'NationalPark', 'NationalMonument', 'Castle', 'Fortress', 'Aquarium', 'Zoo', 'AmusementPark', 'Planetarium', 'Brewery', 'Winery'];
+const POI_NAMES = ['Restaurant', 'Cafe', 'Bakery', 'Store', 'Museum', 'Landmark', 'Park', 'Beach', 'NationalPark', 'NationalMonument', 'Castle', 'Fortress', 'Aquarium', 'Zoo', 'AmusementPark', 'Planetarium', 'Brewery', 'Winery', 'Distillery', 'Nightlife', 'Theater', 'MovieTheater', 'MusicVenue', 'Stadium', 'Fairground', 'Bowling', 'MiniGolf', 'GoKart', 'Golf', 'Hiking', 'Kayaking', 'RockClimbing', 'Skating', 'SkatePark', 'Skiing', 'Surfing', 'Swimming'];
 
 export function installFakeMapKit() {
   (window as any).mapkit = {

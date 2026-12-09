@@ -59,16 +59,17 @@ describe('Explore chips come from the preset catalog', () => {
   it('shows each preset on the map or as a list, as the brief says', () => {
     const views = Object.fromEntries(EXPLORE_FILTERS.map((f) => [f.label, f.view]));
     expect(views).toEqual({
-      'All Places': 'map', Restaurants: 'map', 'Coffee Shops': 'map', Stores: 'map', Travel: 'map',
+      'All Places': 'map', Restaurants: 'map', 'Coffee Shops': 'map', 'Bars & Nightlife': 'map', 'Things to Do': 'map', Stores: 'map', Travel: 'map',
       Movies: 'list', Shows: 'list', Books: 'list', 'Coffee Beans': 'list', Wines: 'list', Beers: 'list', Drinks: 'list', Concerts: 'list',
     });
     expect(EXPLORE_FILTERS.map((f) => f.label)).toEqual([
-      'All Places', 'Restaurants', 'Coffee Shops', 'Stores', 'Travel', 'Movies', 'Shows', 'Books', 'Coffee Beans', 'Wines', 'Beers', 'Drinks', 'Concerts',
+      'All Places', 'Restaurants', 'Coffee Shops', 'Bars & Nightlife', 'Things to Do', 'Stores', 'Travel',
+      'Movies', 'Shows', 'Books', 'Coffee Beans', 'Wines', 'Beers', 'Drinks', 'Concerts',
     ]);
   });
 
-  it('has no Ticketmaster Events chip (CP1) and no presets that CP5 will add', () => {
-    expect(EXPLORE_FILTERS.some((f) => /event|bar|nightlife|things to do/i.test(f.label))).toBe(false);
+  it('has no Ticketmaster Events chip (CP1)', () => {
+    expect(EXPLORE_FILTERS.some((f) => /event/i.test(f.label))).toBe(false);
   });
 
   it('matches categories strictly: no shops under Restaurants, no restaurants under Coffee Shops, sights under Travel', () => {
@@ -92,7 +93,8 @@ describe('Explore chips come from the preset catalog', () => {
     expect(filterFromSearch('?c=all')).toBe('all');
     expect(filterFromSearch('?c=food')).toBe('restaurants');
     expect(filterFromSearch('?c=coffee')).toBe('coffee_shops');
-    expect(filterFromSearch('?c=drinks')).toBe('all');
+    // The old Bars & Drinks place category opens Bars & Nightlife (CP5), not the Drinks list preset.
+    expect(filterFromSearch('?c=drinks')).toBe('bars_nightlife');
     expect(filterFromSearch('?c=events&q=jazz')).toBe('all');
     expect(filterFromSearch('')).toBeNull();
     expect(explorePath('all')).toBe('/explore');

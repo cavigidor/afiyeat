@@ -124,6 +124,35 @@ export const MORE_PRESETS: ListPresetDef[] = [
     config: { show_location: false, show_price: true, price_mode: 'manual', show_rating: true, rating_mode: 'scale_10', show_notes: true, show_photos: true }, statuses: ['Want to Try', 'Tried'], categories: [], defaultView: 'list', summary: 'Want to Try · Tried · price and 1–10' },
   { key: 'beers', label: 'Beers', hint: 'To try', icon: '🍺', color: '#C9962B', suggestedName: 'Beers', layout: 'tasting', itemNoun: { one: 'beer', many: 'beers' }, addPrompt: 'Add a beer',
     config: { show_location: false, show_price: false, price_mode: 'dollar', show_rating: true, rating_mode: 'scale_10', show_notes: true, show_photos: true }, statuses: ['Want to Try', 'Tried'], categories: [], defaultView: 'list', summary: 'Want to Try · Tried · 1–10' },
+  // CP5. Venues, not drinks: Drinks, Wines and Beers stay the presets for what's in the glass.
+  {
+    key: 'bars_nightlife', label: 'Bars & Nightlife', hint: 'Bars, clubs, rooftops', icon: '🍹', color: '#6A3FA0',
+    suggestedName: 'Bars & Nightlife', layout: 'places', itemNoun: { one: 'place', many: 'places' }, addPrompt: 'Search a bar',
+    config: { ...PLACE, show_price: true, price_mode: 'dollar', show_rating: true, rating_mode: 'scale_10' },
+    statuses: ['Want to Go', 'Been'],
+    categories: [
+      { name: 'Cocktail Bar', color: '#2E86AB', icon: '🍸' }, { name: 'Pub', color: '#9A5B2E', icon: '🍺' },
+      { name: 'Wine Bar', color: '#8E2430', icon: '🍷' }, { name: 'Rooftop Bar', color: '#E07A3F', icon: '🌆' },
+      { name: 'Brewery', color: '#C9962B', icon: '🍻' }, { name: 'Nightclub', color: '#6A3FA0', icon: '🪩' },
+      { name: 'Lounge', color: '#4E6E81', icon: '🛋️' }, { name: 'Other', color: '#78909C', icon: '📍' },
+    ],
+    defaultView: 'list', summary: 'Want to Go · Been · map, $ and 1–10',
+  },
+  // CP5. Single activities and experiences; Travel stays for destinations and trips. Items don't need an
+  // address (a cooking class, a sunrise hike).
+  {
+    key: 'things_to_do', label: 'Things to Do', hint: 'Activities, experiences', icon: '🎟️', color: '#00897B',
+    suggestedName: 'Things to Do', layout: 'places', itemNoun: { one: 'thing to do', many: 'things to do' }, addPrompt: 'Add a thing to do',
+    config: { ...PLACE, show_price: true, price_mode: 'manual', show_rating: true, rating_mode: 'scale_10' },
+    statuses: ['Want to Do', 'Done'],
+    categories: [
+      { name: 'Museums & Galleries', color: '#5C6BC0', icon: '🖼️' }, { name: 'Outdoors & Nature', color: '#4C9A5B', icon: '🌲' },
+      { name: 'Sports & Activities', color: '#E07A3F', icon: '🏓' }, { name: 'Entertainment', color: '#AD1457', icon: '🎭' },
+      { name: 'Landmarks & Attractions', color: '#2A5C9A', icon: '🗽' }, { name: 'Experiences', color: '#00897B', icon: '✨' },
+      { name: 'Other', color: '#78909C', icon: '📍' },
+    ],
+    defaultView: 'list', summary: 'Want to Do · Done · price and 1–10',
+  },
 ];
 
 const ALL_PRESETS = [...V2_PRESETS, ...MORE_PRESETS];

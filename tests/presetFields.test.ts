@@ -8,8 +8,12 @@ const mainOf = (key: string, cats: string[] = []) => visibleFields(fieldsForPres
 const def = (key: string) => fieldsForPreset(Object.keys(PRESET_FIELDS).find((p) => PRESET_FIELDS[p].includes(key))!).find((f) => f.key === key)!;
 
 describe('field catalogue', () => {
-  it('covers all twelve presets with 2-3 main fields each (Drinks: per category) and an optional rest', () => {
-    for (const p of ALL) {
+  it('covers the twelve Lists V2 presets with 2-3 main fields each (Drinks: per category) and an optional rest', () => {
+    // CP5's Bars & Nightlife and Things to Do use the built-in fields only (location, price, rating, notes,
+    // photos), as specified; they have no extra item details.
+    expect(fieldsForPreset('bars_nightlife')).toEqual([]);
+    expect(fieldsForPreset('things_to_do')).toEqual([]);
+    for (const p of ALL.filter((x) => !['bars_nightlife', 'things_to_do'].includes(x.key))) {
       if (p.key === 'drinks') {
         for (const cat of ['Beer', 'Wine', 'Spirits']) expect(mainOf('drinks', [cat]).length, cat).toBeGreaterThanOrEqual(2);
         for (const cat of ['Beer', 'Wine', 'Cocktails', 'Spirits']) expect(mainOf('drinks', [cat]).length, cat).toBeLessThanOrEqual(3);
