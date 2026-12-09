@@ -13,7 +13,14 @@ export interface DuplicateCheckInput {
   placeId?: string | null;
   /** Apple place ID of a place picked from search. */
   applePlaceId?: string | null;
+  /**
+   * A typed street address (CP12 imports), for things without a pin. When given, a same-named row with a
+   * DIFFERENT stated address is another branch, not a duplicate. Rows without an address still match.
+   */
+  address?: string | null;
 }
+
+const sameAddress = (a: string, b: string) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
 
 // Shared by isDuplicateRestaurant and isDuplicateSharedItem: given the set
 // of same-named rows already scoped to the right table/owner, decides
@@ -23,9 +30,11 @@ export interface DuplicateCheckInput {
 // location for the same name (e.g. two branches of a chain) is NOT a
 // duplicate.
 function matchesByNameAndLocation(
-  rows: { latitude: number | null; longitude: number | null; apple_place_id?: string | null }[],
+  rows: { latitude: number | null; longitude: number | null; apple_place_id?: string | null; address?: string | null }[],
   input: DuplicateCheckInput,
 ): boolean {
+  const typed = input.address?.trim();
+  if (typed && input.latitude == null) rows = rows.filter((r) => !r.address?.trim() || sameAddress(r.address, typed));
   // Two different Apple places are never the same place, however alike their names (CP4): a saved
   // Apple place has no stored pin to compare, so without this a second "Starbucks" would be refused.
   if (input.applePlaceId) rows = rows.filter((r) => !r.apple_place_id || r.apple_place_id === input.applePlaceId);
@@ -76,7 +85,7 @@ export async function isDuplicateRestaurant(
 
   const { data: sameName, error } = await supabase
     .from('restaurants')
-    .select('id, latitude, longitude, apple_place_id')
+    .select('id, latitude, longitude, apple_place_id, address')
     .eq('user_id', userId)
     .ilike('name', trimmedName);
 
@@ -109,7 +118,7 @@ export async function isDuplicateSharedItem(
 
   const { data: sameName, error } = await supabase
     .from('shared_list_items')
-    .select('id, latitude, longitude, apple_place_id')
+    .select('id, latitude, longitude, apple_place_id, address')
     .eq('list_id', listId)
     .ilike('name', trimmedName);
 
@@ -139,7 +148,7 @@ export async function isDuplicateCustomListItem(
 
   const { data: sameName, error } = await supabase
     .from('custom_list_items')
-    .select('id, latitude, longitude, apple_place_id')
+    .select('id, latitude, longitude, apple_place_id, address')
     .eq('list_id', listId)
     .ilike('name', trimmedName);
 

@@ -1,3 +1,4 @@
+import { ImportListSheet } from '@/components/lists/ImportListSheet';
 import { AfiyeatPicksSection } from '@/components/picks/OfficialCollections';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -138,6 +139,8 @@ export default function MyLists() {
   const [tab, setTab] = useState<ListsTab>('mine');
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [newListOpen, setNewListOpen] = useState(false);
+  // CP12: Import a list (from the New list sheet, or /my-lists?import=1).
+  const [importOpen, setImportOpen] = useState(false);
   // A preset to open the New list sheet on (Explore's "Add a wine" with no Wines list yet).
   const [newListPreset, setNewListPreset] = useState<string | null>(null);
   // Lists -> Discover can open on a search (old Explore -> Lists links, Search's "see all").
@@ -154,6 +157,11 @@ export default function MyLists() {
     // ?create=1 (and the old /my-lists/new link, which redirects here) opens
     // the preset picker. There is no blank list any more (CP2). ?create=<preset key>
     // opens straight on that preset.
+    if (params.has('import')) {
+      setTab('mine');
+      setImportOpen(true);
+      navigate('/my-lists', { replace: true });
+    }
     if (params.has('create')) {
       setTab('mine');
       const key = params.get('create');
@@ -429,7 +437,10 @@ export default function MyLists() {
         initialPresetKey={newListPreset}
         existingNames={lists.map((l) => l.name)}
         onSharedList={() => setCreateSharedOpen(true)}
+        onImport={() => setImportOpen(true)}
       />
+
+      <ImportListSheet open={importOpen} onOpenChange={setImportOpen} />
 
       <CreateListDialog
         open={createOpen}

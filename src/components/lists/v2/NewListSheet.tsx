@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, ChevronLeft, Lock, Users } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronLeft, FileDown, Lock, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -29,6 +29,8 @@ interface NewListSheetProps {
   onSharedList: () => void;
   /** Open straight on this preset's create step (e.g. from Explore's "Add a wine"). */
   initialPresetKey?: string | null;
+  /** CP12: bring a list in from Apple Notes (or a .md/.txt file). */
+  onImport?: () => void;
 }
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(16)}-0000-4000-8000-000000000000`;
@@ -60,7 +62,7 @@ function uniqueName(base: string, taken: string[]): string {
  * name is filled in, so nothing else is required. The keyboard opens only when the person taps the name field; nothing focuses it for them.
  * Everything stays editable from the list afterwards.
  */
-export function NewListSheet({ open, onOpenChange, existingNames, onSharedList, initialPresetKey = null }: NewListSheetProps) {
+export function NewListSheet({ open, onOpenChange, existingNames, onSharedList, initialPresetKey = null, onImport }: NewListSheetProps) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -199,6 +201,16 @@ export function NewListSheet({ open, onOpenChange, existingNames, onSharedList, 
                 <div className="grid grid-cols-2 gap-2.5 p-3 animate-in fade-in-0 slide-in-from-top-1 duration-200">
                   {MORE_PRESETS.map((p) => <PresetTile key={p.key} preset={p} compact onClick={() => choose(p)} />)}
                 </div>
+              )}
+              {onImport && (
+                <button type="button" className="flex w-full items-center gap-3 px-4 py-3.5 text-left active-press" onClick={() => { onOpenChange(false); onImport(); }}>
+                  <FileDown className="h-4 w-4 text-muted-foreground" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">Import a list</span>
+                    <span className="block text-xs text-muted-foreground">Already have a list in Apple Notes? Bring it into Afiyeat.</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </button>
               )}
               <button type="button" className="flex w-full items-center gap-3 px-4 py-3.5 text-left active-press" onClick={() => { onOpenChange(false); onSharedList(); }}>
                 <Users className="h-4 w-4 text-muted-foreground" />

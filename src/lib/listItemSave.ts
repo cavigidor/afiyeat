@@ -73,12 +73,15 @@ export interface RestaurantFields {
   photos?: File[];
   /** Optional Cuisine (CP9), saved owner-only in restaurant_owner_values. */
   cuisine?: string | null;
+  /** Visit date for Been There. Omitted: now (as before). Null: unknown (CP12 imports never invent one). */
+  visitedAt?: string | null;
 }
 
 export async function saveRestaurant(userId: string, item: ItemBasics, fields: RestaurantFields): Promise<SaveResult> {
   try {
     const duplicate = await isDuplicateRestaurant(userId, {
       name: item.name,
+      address: item.picked?.applePlaceId ? null : item.address,
       latitude: item.latitude,
       longitude: item.longitude,
       applePlaceId: item.picked?.applePlaceId,
@@ -105,7 +108,7 @@ export async function saveRestaurant(userId: string, item: ItemBasics, fields: R
         category: fields.category ?? null,
         rating: fields.status === 'to_go' ? null : fields.rating || null,
         price_level: fields.priceLevel || null,
-        visited_at: fields.status === 'went_to' ? new Date().toISOString() : null,
+        visited_at: fields.status === 'went_to' ? (fields.visitedAt !== undefined ? fields.visitedAt : new Date().toISOString()) : null,
       })
       .select()
       .single();
@@ -180,6 +183,7 @@ export async function saveCustomListItem(
   try {
     const duplicate = await isDuplicateCustomListItem(list.id, {
       name: item.name,
+      address: list.show_location && !item.picked?.applePlaceId ? item.address : null,
       latitude: list.show_location ? item.latitude : null,
       longitude: list.show_location ? item.longitude : null,
       applePlaceId: list.show_location ? item.picked?.applePlaceId : null,

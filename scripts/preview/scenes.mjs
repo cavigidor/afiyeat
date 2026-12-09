@@ -28,6 +28,22 @@ const typeInto = (selector, text) => async (page) => {
   await page.keyboard.type(text);
   await new Promise((r) => setTimeout(r, 200));
 };
+// CP12 import scenes: set the textarea like a paste (React-controlled), choose things by role/label.
+const wait = (ms) => async () => new Promise((r) => setTimeout(r, ms));
+const IMPORT_NOTE = 'Movies to watch\n\n- [x] Interstellar\n- [ ] Dune\n- [ ] Arrival\n- Amélie 🎬\n- Spirited Away (千と千尋の神隠し)\n    - with subtitles\n- dune';
+const IMPORT_NOTE_LONG = 'Movies to watch\n\n' + Array.from({ length: 120 }, (_, i) => `- Film number ${i + 1}`).join('\n');
+const setNote = (text) => async (page) => {
+  await page.evaluate((t) => {
+    const el = document.querySelector('textarea[aria-label="Your list"]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(el, t);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }, text);
+  await new Promise((r) => setTimeout(r, 200));
+};
+const clickRadio = (label) => async (page) => { await page.evaluate((l) => [...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent?.includes(l))?.click(), label); };
+const clickLabel = (label) => async (page) => { await page.evaluate((l) => document.querySelector(`[aria-label="${l}"]`)?.click(), label); };
+const clickImport = async (page) => { await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^Import \d+ items?$/.test(b.textContent?.trim() ?? ''))?.click()); };
 /** Sign the demo out (it re-creates its session on load unless told not to), then reload. */
 const signedOut = async (page) => {
   await page.evaluate(() => {
@@ -110,6 +126,12 @@ export const SCENES = [
   { name: 'auth-signup', path: '/auth', settle: 1200, fullPage: true, steps: all(signedOut, tap('Sign Up')) },
   { name: 'profile-sign-in-methods', path: '/profile', settle: 1500, steps: scrollToText('Sign-in methods') },
   { name: 'explore', path: '/explore', settle: 1500 },
+  // CP12: Import a list.
+  { name: 'import-input', path: '/my-lists?import=1', settle: 900, steps: all(wait(900), setNote(IMPORT_NOTE)) },
+  { name: 'import-review', path: '/my-lists?import=1', settle: 900, steps: all(wait(900), setNote(IMPORT_NOTE), tap('Review'), wait(300), clickRadio('Movies'), wait(900), clickLabel('Mark ticked items as done'), wait(300)) },
+  { name: 'import-review-rows', path: '/my-lists?import=1', settle: 600, steps: all(wait(900), setNote(IMPORT_NOTE), tap('Review'), wait(300), clickRadio('Movies'), wait(900), async (page) => { await page.evaluate(() => { const el = document.querySelector('[data-testid="import-review"] .overflow-y-auto'); if (el) el.scrollTop = el.scrollHeight; }); }) },
+  { name: 'import-progress', path: '/my-lists?import=1', settle: 10, steps: all(wait(900), setNote(IMPORT_NOTE_LONG), tap('Review'), wait(300), clickRadio('Movies'), wait(900), clickImport) },
+  { name: 'import-result', path: '/my-lists?import=1', settle: 1500, steps: all(wait(900), setNote(IMPORT_NOTE), tap('Review'), wait(300), clickRadio('Movies'), wait(900), clickImport) },
   // CP11: Afiyeat Picks.
   { name: 'picks-discover', path: '/my-lists?tab=discover', settle: 1500 },
   { name: 'picks-all', path: '/picks', settle: 1200, fullPage: true },
