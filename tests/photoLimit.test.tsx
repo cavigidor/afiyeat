@@ -133,3 +133,16 @@ describe('usePhotoPicker', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 });
+
+describe('items with more than five historical photos (CP9)', () => {
+  it('keeps all of them: adding is refused with an explanation, the picker never opens, nothing is removed', async () => {
+    native.isNative.mockReturnValue(true);
+    expect(photoLimitError(1, 10, 5)).toBe('You can only add 5 images. Remove one to add another.');
+    const { onReady, hook } = setup(10);
+    await act(() => hook.result.current.addFiles(jpegs(1)));
+    expect(onReady).not.toHaveBeenCalled();
+    expect(native.pickGalleryPhotos).not.toHaveBeenCalled();
+    // The hook has no way to delete: it only ever hands new files to onReady.
+    expect(Object.keys(hook.result.current)).not.toEqual(expect.arrayContaining(['remove']));
+  });
+});
