@@ -85,6 +85,11 @@ Apply in this order:
 |---|---|---|
 | 9 | `passport_projection_cp10.sql` (after 3b) | No. Badges are unchanged. Other people's raw stamp records are no longer readable. |
 
+## 9b. Afiyeat Picks (CP11)
+| # | File | Notes |
+|---|---|---|
+| 9b | `official_collections.sql` (after 8) | Adds the official-collection designation and its read functions; publishing is admin-only and checked on the server. **It creates no content.** Publish collections later from an admin account (`docs/release/cp11/AFIYEAT_PICKS.md`). Affects existing users: no (nothing appears until something is published). |
+
 ## 10. Secrets (names only) 🔑
 Enter values in Lovable → Cloud → Secrets. Never paste them into chat, tickets or the repository.
 

@@ -1,3 +1,4 @@
+import { AfiyeatPicksSection } from '@/components/picks/OfficialCollections';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -397,7 +398,13 @@ export default function MyLists() {
         )}
 
         {/* The same browser as Explore -> Lists: one source, one look. */}
-        {tab === 'discover' && <CommunityListsBrowser initialQuery={discoverQuery} excludeOwn />}
+        {tab === 'discover' && (
+          <div className="space-y-5">
+            {/* Official Afiyeat collections first, set apart from what members share. */}
+            <AfiyeatPicksSection />
+            <CommunityListsBrowser initialQuery={discoverQuery} excludeOwn />
+          </div>
+        )}
       </main>
 
       {/* Add to any list without opening it first. Same placement and look

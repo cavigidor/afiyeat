@@ -23,6 +23,7 @@ import Search from "./pages/Search";
 import PublicProfile from "./pages/PublicProfile";
 import PublicListDetail from "./pages/PublicListDetail";
 import DiscoverableListPage from "./pages/DiscoverableList";
+import { AfiyeatPicksPage, OfficialCollectionPage } from "./pages/AfiyeatPicks";
 
 import MyList from "./pages/MyList";
 import CustomListDetail from "./pages/CustomListDetail";
@@ -99,6 +100,8 @@ function AnimatedRoutes() {
         {/* A list shared anonymously: reached by its discovery token, never
             by its id or its owner. Signed-in only. */}
         <Route path="/lists/discover/:token" element={<DiscoverableListPage />} />
+        <Route path="/picks" element={<AfiyeatPicksPage />} />
+        <Route path="/picks/:listId" element={<OfficialCollectionPage />} />
 
         {/* Foodie was the app's first tab and, with News switched off,
             was just Recipes. Recipes now lives in Explore -> Food, and Home

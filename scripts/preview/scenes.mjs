@@ -110,6 +110,13 @@ export const SCENES = [
   { name: 'auth-signup', path: '/auth', settle: 1200, fullPage: true, steps: all(signedOut, tap('Sign Up')) },
   { name: 'profile-sign-in-methods', path: '/profile', settle: 1500, steps: scrollToText('Sign-in methods') },
   { name: 'explore', path: '/explore', settle: 1500 },
+  // CP11: Afiyeat Picks.
+  { name: 'picks-discover', path: '/my-lists?tab=discover', settle: 1500 },
+  { name: 'picks-all', path: '/picks', settle: 1200, fullPage: true },
+  { name: 'picks-collection', path: '/picks/demo-pick-coffee', settle: 1200, fullPage: true, steps: all(async () => new Promise((r) => setTimeout(r, 800)), async (page) => { await page.evaluate(() => [...document.querySelectorAll('button[aria-expanded]')].find((b) => b.textContent?.includes('Sip Coffee Lab'))?.click()); }, async () => new Promise((r) => setTimeout(r, 1500))) },
+  { name: 'picks-movies', path: '/picks/demo-pick-movies', settle: 1200 },
+  { name: 'picks-explore-pill', path: '/explore?f=things_to_do', settle: 1500 },
+  { name: 'picks-explore-books', path: '/explore?f=books', settle: 1500 },
   { name: 'explore-restaurants', path: '/explore?f=restaurants', settle: 1500 },
   { name: 'explore-coffee', path: '/explore?f=coffee_shops', settle: 1500 },
   { name: 'explore-travel', path: '/explore?f=travel', settle: 1500 },

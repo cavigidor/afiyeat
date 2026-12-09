@@ -1,3 +1,4 @@
+import { OfficialCollectionAdminCard } from '@/components/picks/OfficialCollectionAdminCard';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, Link } from 'react-router-dom';
@@ -507,6 +508,8 @@ export default function CustomListDetail() {
             </div>
           )}
         </div>
+        {/* CP11: admins only (the server decides); renders nothing for everyone else. */}
+        <OfficialCollectionAdminCard list={list} />
       </main>
 
       <QuickAddBar list={list} onOpen={() => setQuickAddOpen(true)}>

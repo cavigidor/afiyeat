@@ -1,6 +1,7 @@
 // Demo build only (vite --mode demo): vite.config.ts points "@/integrations/supabase/client" here.
 // Same export as the real client, but every request is answered in the browser by demo/backend.ts
 // from fixture data kept in this browser's storage. Nothing is sent to Supabase or any server.
+import { demoOfficialCollection, demoOfficialCollections } from './officialCollections';
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { createDemoFetch, demoUser, type DemoDb } from './backend';
@@ -40,6 +41,10 @@ const demoFetch = createDemoFetch({
     get_passport_summary: () => ({ countries: 0, cities: 0, places: 0 }),
     // Explore (CP3): what other people on Afiyeat made visible - invented, like everything here.
     get_discovery_places: () => DEMO_COMMUNITY_PLACES,
+    // Afiyeat Picks (CP11): invented sample collections, demo build only.
+    get_official_collections: (args) => demoOfficialCollections(args),
+    get_official_collection: (args) => demoOfficialCollection(args),
+    has_role: () => false,
     get_explore_lists: (args) => {
       const q = String(args.p_query ?? '').trim().toLowerCase();
       return DEMO_COMMUNITY_LISTS.filter((l) => !q || l.list_name.toLowerCase().includes(q));

@@ -7,6 +7,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { ExploreListCard } from './ExploreListCard';
+import { AfiyeatPicksForPreset } from '@/components/picks/OfficialCollections';
 import { fetchCommunityLists, uniqueLists } from '@/lib/communityLists';
 import { presetForIcon } from '@/lib/listPresets';
 import type { ExploreFilter } from '@/lib/exploreFilters';
@@ -99,6 +100,8 @@ export function ListDiscovery({ filter, query, saved, savedLoading, onQuickSave 
   return (
     <div className="space-y-6 pb-4" data-testid="list-discovery">
       {addTypedButton}
+      {/* CP11: official collections for this preset, kept apart from "Yours" and the community. */}
+      {!term && <AfiyeatPicksForPreset preset={preset.key} />}
       {nothing ? (
         <div className="rounded-2xl border bg-card px-6 py-10 text-center">
           <div className="text-4xl" aria-hidden>{preset.icon}</div>

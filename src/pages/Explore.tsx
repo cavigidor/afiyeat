@@ -13,6 +13,7 @@ import { QuickSaveSheet } from '@/components/explore/QuickSaveSheet';
 import { savedKeysFor, type QuickSaveItem } from '@/lib/quickSave';
 import { categoryWords, type ExploreMapItem } from '@/lib/exploreItems';
 import { ListDiscovery } from '@/components/explore/ListDiscovery';
+import { AfiyeatPicksPill } from '@/components/picks/OfficialCollections';
 import { PlaceDetailSheet } from '@/components/explore/PlaceDetailSheet';
 import { AddExplorePlaceDialog } from '@/components/explore/AddExplorePlaceDialog';
 import type { ExplorePlace } from '@/components/explore/ExplorePlaceCard';
@@ -427,6 +428,8 @@ export default function Explore() {
                 <span className="truncate">{isMap ? label ?? 'Search a place or area' : `${filter.label} saved and shared on Afiyeat`}</span>
               </p>
             </div>
+            {/* CP11: a compact way into Afiyeat Picks; hidden when there are none. */}
+            <AfiyeatPicksPill preset={filter.preset?.key ?? null} />
           </div>
           <form role="search" onSubmit={submitSearch} className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
