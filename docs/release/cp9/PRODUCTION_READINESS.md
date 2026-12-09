@@ -51,7 +51,7 @@ Each proposal has a rollback file next to it, and an isolated test in `tests/` (
 Only to an explicitly authorized test account on one authorized device:
 1. Install the TestFlight build on the test iPhone, sign in as the test account, Allow notifications.
 2. P0 §7 shows one more device for that account (count only).
-3. From that account in the app (self test push) or `notify_user('<test account uuid>', ...)` with a **social** type, never `broadcast`.
+3. In the SQL editor: `select public.notify_user('<test account uuid>', 'Test', 'Test push', '{"type":"follow_request"}')` (a **social** type, so it passes consent), never `broadcast`.
 4. Check it arrives, tapping opens the right screen; sign out → send again → nothing arrives; sign in as a second test account on the same phone → nothing of the first account arrives.
 5. For daily pushes: opt the test account in, run `select public.send_morning_explore(now())` only if it's 08:00 in that account's zone (or temporarily set that account's timezone), check one arrives, run again → none.
 Never use the admin broadcast; never target other accounts.
