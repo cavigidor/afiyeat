@@ -28,6 +28,27 @@ const typeInto = (selector, text) => async (page) => {
   await page.keyboard.type(text);
   await new Promise((r) => setTimeout(r, 200));
 };
+/** Sign the demo out (it re-creates its session on load unless told not to), then reload. */
+const signedOut = async (page) => {
+  await page.evaluate(() => {
+    localStorage.setItem('afiyeat-demo-signed-out', '1');
+    for (const k of Object.keys(localStorage)) if (k.startsWith('sb-')) localStorage.removeItem(k);
+  });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await new Promise((r) => setTimeout(r, 800));
+};
+const scrollToText = (text) => async (page) => {
+  await new Promise((r) => setTimeout(r, 1200));
+  const ok = await page.evaluate((t) => {
+    const el = [...document.querySelectorAll('h1, h2, h3, div')].find((e) => e.childElementCount === 0 && e.textContent?.trim() === t);
+    if (!el) return false;
+    el.scrollIntoView({ block: 'start' });
+    window.scrollBy(0, -16);
+    return true;
+  }, text);
+  if (!ok) throw new Error(`no "${text}" on the page`);
+  await new Promise((r) => setTimeout(r, 400));
+};
 const all = (...steps) => async (page) => { for (const s of steps) await s(page); };
 
 
@@ -84,6 +105,10 @@ export const SCENES = [
   { name: 'created-drinks', path: '/my-lists', steps: all(tap('New list'), tap('Drinks'), tap('Create list')), settle: 1500 },
   // CP3: Explore is the landing screen (/ and /home open it).
   { name: 'home', path: '/', settle: 1500 },
+  // CP10: sign-in screens (the demo shows both provider buttons; production hides them until ready).
+  { name: 'auth-signin', path: '/auth', settle: 1200, fullPage: true, steps: signedOut },
+  { name: 'auth-signup', path: '/auth', settle: 1200, fullPage: true, steps: all(signedOut, tap('Sign Up')) },
+  { name: 'profile-sign-in-methods', path: '/profile', settle: 1500, steps: scrollToText('Sign-in methods') },
   { name: 'explore', path: '/explore', settle: 1500 },
   { name: 'explore-restaurants', path: '/explore?f=restaurants', settle: 1500 },
   { name: 'explore-coffee', path: '/explore?f=coffee_shops', settle: 1500 },

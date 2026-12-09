@@ -1,3 +1,4 @@
+import { cardAddress, type AppleFilled } from '@/lib/appleMaps';
 import { memo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +26,7 @@ interface RestaurantCardProps {
     notes?: string | null;
     folders?: { name: string; color: string }[];
     images?: { image_url: string }[];
+    appleFilled?: AppleFilled;
   };
   onEdit?: () => void;
   onDelete?: () => void;
@@ -127,10 +129,10 @@ function RestaurantCardImpl({ restaurant, onEdit, onDelete, onMarkVisited, quick
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
             <h3 className="font-semibold text-lg truncate">{restaurant.name}</h3>
-            {restaurant.address && (
+            {cardAddress(restaurant) && (
               <p className="text-sm text-muted-foreground truncate flex items-center gap-1 mt-1">
                 <MapPin className="h-3 w-3 flex-shrink-0" />
-                {restaurant.address}
+                {cardAddress(restaurant)}
               </p>
             )}
           </div>

@@ -1,3 +1,4 @@
+import { cardAddress } from '@/lib/appleMaps';
 import { memo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -148,10 +149,10 @@ function CustomListItemCardImpl({ item, list, statuses, types = [], onEdit, onDe
                 </Badge>
               ))}
             </div>
-            {list.show_location && item.address && (
+            {list.show_location && cardAddress(item) && (
               <p className="text-sm text-muted-foreground truncate flex items-center gap-1 mt-1">
                 <MapPin className="h-3 w-3 flex-shrink-0" />
-                {item.address}
+                {cardAddress(item)}
               </p>
             )}
           </div>

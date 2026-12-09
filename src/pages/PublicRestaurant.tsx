@@ -10,6 +10,7 @@ import { MapPin, Star, DollarSign, Check, Clock, Plus, UtensilsCrossed } from 'l
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
+import { CompactPlaceMap } from '@/components/maps/CompactPlaceMap';
 import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { ShareButton } from '@/components/sharing/ShareButton';
@@ -265,6 +266,13 @@ export default function PublicRestaurant() {
                     />
                   </div>
                 )}
+                <CompactPlaceMap
+                  id={restaurant.id}
+                  name={restaurant.name}
+                  latitude={restaurant.latitude}
+                  longitude={restaurant.longitude}
+                  address={restaurant.address}
+                />
 
                 <div className="pt-3 border-t">
                   <OwnerByline owner={restaurant.owner} linkToProfile={!!user} />

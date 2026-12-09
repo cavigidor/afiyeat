@@ -303,6 +303,54 @@ revoke execute on function public.send_local_time_push(text, int, text[], text[]
   from anon, authenticated, public;
 
 -- ---------------------------------------------------------------------
+-- CP10: a targeted test of one daily push for ONE named account.
+-- Used for the controlled iPhone test instead of running a sender
+-- (send_morning_explore etc. reach every eligible account whose local hour
+-- matches - never use them as a test). This sends a single, clearly
+-- labelled test message of p_kind to p_user_id only, through the same path
+-- and the same checks (consent for that kind, the account-wide switch, a
+-- registered device); send-push re-checks consent. It doesn't record a
+-- daily send, so the account's real push for the day is unaffected.
+-- Returns what happened: 'sent', 'no_consent', 'push_off', 'no_device' or
+-- 'unknown_kind'. Database owner / service role only.
+-- ---------------------------------------------------------------------
+create or replace function public.send_daily_push_test(p_user_id uuid, p_kind text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_user_id is null then
+    raise exception 'send_daily_push_test: an account id is required';
+  end if;
+  if p_kind not in ('good_morning_fun_fact', 'morning_explore', 'evening_explore') then
+    return 'unknown_kind';
+  end if;
+  if not exists (select 1 from public.notification_consents c
+                 where c.user_id = p_user_id and c.push_kind = p_kind) then
+    return 'no_consent';
+  end if;
+  if exists (select 1 from public.notification_settings ns
+             where ns.user_id = p_user_id and ns.push_enabled = false) then
+    return 'push_off';
+  end if;
+  if not exists (select 1 from public.device_tokens dt where dt.user_id = p_user_id) then
+    return 'no_device';
+  end if;
+  perform public.notify_user(
+    p_user_id,
+    'Afiyeat test',
+    'Test of the ' || replace(p_kind, '_', ' ') || ' notification.',
+    jsonb_build_object('type', p_kind, 'route', '/explore', 'collapse_id', p_kind || ':test')
+  );
+  return 'sent';
+end;
+$$;
+
+revoke execute on function public.send_daily_push_test(uuid, text) from anon, authenticated, public;
+
+-- ---------------------------------------------------------------------
 -- 7am: Good morning + fun fact
 -- ---------------------------------------------------------------------
 
@@ -666,6 +714,6 @@ select cron.schedule('evening-explore',       '*/15 * * * *', $$ select public.s
 --   select cron.schedule('inactivity-reminders', '0 17 * * *',   $$ select public.send_inactivity_reminders(); $$);
 --
 -- 3. The new tables and functions can stay (nothing else uses them). If
---    they must go: drop the three wrappers, send_local_time_push,
+--    they must go: drop the three wrappers, send_daily_push_test, send_local_time_push,
 --    daily_push_sent and notification_consents, which deletes users'
 --    recorded consents; the app's Notifications card then hides itself.

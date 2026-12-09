@@ -71,6 +71,9 @@ export function parseReadiness(status: number, body: unknown): boolean {
 }
 
 export function fetchEnabledProviders(): Promise<EnabledProviders | null> {
+  // The click-through demo build (VITE_DEMO=1, never a production build) has no backend to ask; it shows
+  // both buttons so the screens can be reviewed. Tapping them there does nothing real.
+  if (import.meta.env.VITE_DEMO === '1') return Promise.resolve({ apple: true, google: true });
   if (inflight) return inflight;
   inflight = (async () => {
     const controller = new AbortController();

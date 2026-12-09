@@ -68,11 +68,14 @@ export function warmUpPlaceSearch(): void {
 // Details (resolve)
 // ---------------------------------------------------------------------
 
-// In-memory copy for this session, so the same place isn't asked for twice
-// while the app is open. Place details aren't private, so it isn't tied to
-// the signed-in account; it simply empties on relaunch.
+// Short in-memory copy, so the same place isn't asked for twice while the
+// app is open (CP10: the only client-side copy of Apple-derived details;
+// nothing is persisted). Details are resolved only for places the signed-in
+// person can see, so the copy belongs to that account and is emptied when
+// the account changes, and on relaunch.
 const memory = new Map<string, { place: ApplePlace; until: number }>();
 const MEMORY_TTL_MS = 30 * 60 * 1000;
+let memoryOwner: string | null = null;
 const inFlight = new Map<string, Promise<void>>();
 
 /**
@@ -81,6 +84,18 @@ const inFlight = new Map<string, Promise<void>>();
  * label.
  */
 export async function resolveApplePlaces(ids: readonly (string | null | undefined)[]): Promise<Record<string, ApplePlace>> {
+  // CP10: Apple-derived details are only resolved for signed-in people.
+  // Signed out, callers show the item's own saved label (shared previews get
+  // their details from the preview function instead).
+  const { data: sessionData } = await supabase.auth.getSession();
+  const owner = sessionData.session?.user?.id ?? null;
+  if (owner !== memoryOwner) {
+    memory.clear();
+    inFlight.clear();
+    memoryOwner = owner;
+  }
+  if (!owner) return {};
+
   const now = Date.now();
   const unique = Array.from(new Set(ids.filter((id): id is string => !!id)));
   const out: Record<string, ApplePlace> = {};
@@ -90,32 +105,6 @@ export async function resolveApplePlaces(ids: readonly (string | null | undefine
     const hit = memory.get(id);
     if (hit && hit.until > now) out[id] = hit.place;
     else needed.push(id);
-  }
-
-  // Fast path: details another visitor already fetched are in the shared
-  // short-lived cache, readable directly (expired rows are hidden by RLS).
-  if (needed.length > 0) {
-    const { data: cached } = await supabase
-      .from('place_cache')
-      .select('apple_place_id, name, address, latitude, longitude, category, country_code')
-      .in('apple_place_id', needed);
-    const until = Date.now() + MEMORY_TTL_MS;
-    for (const row of cached ?? []) {
-      const place: ApplePlace = {
-        id: row.apple_place_id,
-        name: row.name,
-        address: row.address,
-        latitude: row.latitude,
-        longitude: row.longitude,
-        category: row.category,
-        countryCode: row.country_code,
-      };
-      memory.set(place.id, { place, until });
-      out[place.id] = place;
-    }
-    for (let i = needed.length - 1; i >= 0; i--) {
-      if (out[needed[i]]) needed.splice(i, 1);
-    }
   }
 
   // Join requests already in flight for the same IDs instead of repeating them.
@@ -197,6 +186,16 @@ export async function withApplePlaceDetails<T extends PlaceFields>(
       appleFilled: { address: fillAddress, pin: fillPin },
     };
   });
+}
+
+/**
+ * The address to show on a list card (CP10, Apple Maps gate D): only what
+ * the person saved themselves. Apple-derived details are shown when a place
+ * is opened, next to a compact Apple map, not on every card in a list.
+ */
+export function cardAddress(row: { address?: string | null; appleFilled?: AppleFilled }): string | null {
+  if (row.appleFilled?.address) return null;
+  return row.address ?? null;
 }
 
 /**

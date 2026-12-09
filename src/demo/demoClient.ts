@@ -51,7 +51,9 @@ const demoFetch = createDemoFetch({
 // The session the app finds on launch: the demo user, never expiring.
 const storageKey = `sb-${new URL(DEMO_BASE_URL).hostname.split('.')[0]}-auth-token`;
 try {
-  if (!localStorage.getItem(storageKey)) {
+  if (new URLSearchParams(location.search).has('reset')) localStorage.removeItem('afiyeat-demo-signed-out');
+  // 'afiyeat-demo-signed-out' = '1' shows the sign-in screens instead (used by the screenshot scenes).
+  if (!localStorage.getItem(storageKey) && localStorage.getItem('afiyeat-demo-signed-out') !== '1') {
     localStorage.setItem(storageKey, JSON.stringify({
       access_token: 'demo-access-token', token_type: 'bearer', expires_in: 315360000,
       expires_at: Math.floor(Date.now() / 1000) + 315360000, refresh_token: 'demo-refresh-token', user: demoUser(DEMO_USER),

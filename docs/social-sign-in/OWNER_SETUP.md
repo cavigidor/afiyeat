@@ -1,5 +1,7 @@
 # Sign in with Apple and Continue with Google: owner setup
 
+> **Short version:** `docs/release/cp10/OWNER_SETUP_CHECKLIST.md` (one page, in order). This page explains each setting.
+
 App PR #26 (`feat/social-sign-in`), with backend PR #27 (`backend/social-sign-in-account-safety`). This page lists every setting the code depends on. It contains no secrets, and none are needed in the repo.
 
 **Never put these in the repo, a chat or a ticket:** the Apple `.p8` key, the Apple client secret (JWT) or the Google client secret. They go only into Lovable Cloud (auth settings and Edge Function secrets).

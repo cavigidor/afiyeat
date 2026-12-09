@@ -1,3 +1,4 @@
+import { cardAddress, type AppleFilled } from '@/lib/appleMaps';
 import { memo } from 'react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -19,6 +20,7 @@ export interface RestaurantRowData {
   price_level?: number | null;
   status: string;
   folders?: { name: string; color: string }[];
+  appleFilled?: AppleFilled;
 }
 
 interface RestaurantListRowProps {
@@ -72,10 +74,10 @@ function RestaurantListRowImpl({
             </Badge>
           ))}
         </div>
-        {restaurant.address && (
+        {cardAddress(restaurant) && (
           <p className="text-xs text-muted-foreground truncate flex items-center gap-1 mt-0.5">
             <MapPin className="h-3 w-3 flex-shrink-0" />
-            {restaurant.address}
+            {cardAddress(restaurant)}
           </p>
         )}
         {addedBy && (

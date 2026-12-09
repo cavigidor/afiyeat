@@ -369,3 +369,46 @@ begin
 end $$;
 reset role;
 \echo 'ok  7  RLS/grants: users see, give and withdraw only their own consent; server-set consent time; no edits; nobody but the scheduler can send'
+
+-- ---------------------------------------------------------------------
+-- 9. CP10: the targeted single-account test reaches only the named account
+-- ---------------------------------------------------------------------
+truncate public.sent_log;
+do $$
+declare
+  before_sent int := (select count(*) from public.daily_push_sent);
+  r text;
+begin
+  r := public.send_daily_push_test(pg_temp.uid(20), 'morning_explore');
+  if r <> 'sent' then raise exception 'test push to an opted-in account returned %', r; end if;
+  if (select count(*) from public.sent_log) <> 1
+     or (select count(*) from public.sent_log where user_id <> pg_temp.uid(20)) <> 0 then
+    raise exception 'test push reached more than the named account';
+  end if;
+  if (select data->>'type' from public.sent_log) <> 'morning_explore' then
+    raise exception 'test push has the wrong type';
+  end if;
+  if (select count(*) from public.daily_push_sent) <> before_sent then
+    raise exception 'test push recorded a daily send';
+  end if;
+  if public.send_daily_push_test(pg_temp.uid(21), 'morning_explore') <> 'no_consent' then raise exception 'sent without consent'; end if;
+  if public.send_daily_push_test(pg_temp.uid(25), 'morning_explore') <> 'no_consent' then raise exception 'sent to an existing account without consent'; end if;
+  if public.send_daily_push_test(pg_temp.uid(24), 'morning_explore') <> 'no_device' then raise exception 'reported a send without a device'; end if;
+  if public.send_daily_push_test(pg_temp.uid(20), 'broadcast') <> 'unknown_kind' then raise exception 'accepted an unknown kind'; end if;
+  begin
+    perform public.send_daily_push_test(null, 'morning_explore');
+    raise exception 'accepted no account id';
+  exception when raise_exception then
+    if sqlerrm not like 'send_daily_push_test:%' then raise; end if;
+  end;
+  if (select count(*) from public.sent_log) <> 1 then raise exception 'a refused test still sent'; end if;
+end $$;
+set role authenticated;
+do $$
+begin
+  perform public.send_daily_push_test('00000000-0000-0000-0000-000000000020', 'morning_explore');
+  raise exception 'signed-in user could send a test push';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+\echo 'ok  9  targeted test push: only the named account, only with its consent and a device, no daily send recorded, scheduler-only'

@@ -354,7 +354,8 @@ export function createDemoFetch(opts: DemoBackendOptions): (input: RequestInfo |
 export function demoUser(u: { id: string; email: string }) {
   return {
     id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email, email_confirmed_at: '2026-01-01T00:00:00Z',
-    app_metadata: { provider: 'email', providers: ['email'] }, user_metadata: {}, identities: [],
+    app_metadata: { provider: 'email', providers: ['email'] }, user_metadata: {},
+    identities: [{ id: u.id, identity_id: `${u.id}-email`, user_id: u.id, provider: 'email', identity_data: { email: u.email, sub: u.id }, created_at: '2026-01-01T00:00:00Z', last_sign_in_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }],
     created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
   };
 }

@@ -1,3 +1,4 @@
+import { cardAddress } from '@/lib/appleMaps';
 import { memo } from 'react';
 import { Star, MapPin } from 'lucide-react';
 import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
@@ -81,9 +82,9 @@ export const ItemCard = memo(function ItemCard({ item, list, types, onOpen }: {
       </span>
       <span className="block p-2.5">
         <span className="block text-sm font-semibold leading-snug line-clamp-2 [overflow-wrap:anywhere]">{item.name}</span>
-        {(cats[0] || (list.show_location && item.address)) && (
+        {(cats[0] || (list.show_location && cardAddress(item))) && (
           <span className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
-            {cats[0] ? cats[0].name : <><MapPin className="h-3 w-3 shrink-0" />{item.address?.split(',')[0]}</>}
+            {cats[0] ? cats[0].name : <><MapPin className="h-3 w-3 shrink-0" />{cardAddress(item)?.split(',')[0]}</>}
           </span>
         )}
       </span>

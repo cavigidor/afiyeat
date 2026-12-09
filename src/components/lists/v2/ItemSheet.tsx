@@ -9,6 +9,7 @@ import type { CustomListItem } from '@/components/lists/AddCustomListItemDialog'
 import type { ManagedListType } from '@/hooks/useListTypeManagement';
 import type { ManagedListStatus } from '@/hooks/useListStatusManagement';
 import { formatPriceOf, formatRatingOf } from '@/lib/customListValues';
+import { CompactPlaceMap } from '@/components/maps/CompactPlaceMap';
 import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
 import { ItemThumb, RatingBadge } from './ListItems';
 import { categoriesOf } from '@/lib/listItemDisplay';
@@ -110,6 +111,9 @@ export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDele
               <GetDirectionsButton latitude={item.latitude} longitude={item.longitude} name={item.name} address={item.address} />
             )}
           </div>
+        )}
+        {list.show_location && (
+          <CompactPlaceMap id={item.id} name={item.name} latitude={item.latitude} longitude={item.longitude} address={item.address} />
         )}
         {list.show_notes && item.notes && (
           <div className="mt-3 flex gap-3 rounded-2xl border bg-card p-3 text-sm">

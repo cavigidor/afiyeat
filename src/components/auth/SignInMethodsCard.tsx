@@ -107,6 +107,12 @@ export function SignInMethodsCard() {
                 )}
               </MethodRow>
             ))}
+            {rows.includes('apple') && !has('apple') && (
+              <p className="pt-1 text-xs text-muted-foreground">
+                Signed in with Apple using Hide My Email and got a new, empty account? On its setup screen choose
+                “Already have an Afiyeat account?”, sign in here with email, then Connect Apple.
+              </p>
+            )}
           </>
         )}
       </CardContent>
@@ -120,16 +126,30 @@ function MethodRow({ icon, name, detail, children }: { icon: React.ReactNode; na
       <span className="flex h-8 w-8 shrink-0 items-center justify-center">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="font-medium leading-tight">{name}</p>
-        {detail && <p className="text-sm text-muted-foreground truncate">{detail}</p>}
+        {/* Wraps rather than truncates: a Hide My Email relay address is long, and people should be able to read it. */}
+        {detail && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{breakAfterAt(detail)}</p>}
       </div>
       {children}
     </div>
   );
 }
 
+/** Lets a long address wrap after the @ before it has to break anywhere else. */
+function breakAfterAt(address: string): React.ReactNode {
+  const at = address.indexOf('@');
+  if (at < 0) return address;
+  return (
+    <>
+      {address.slice(0, at + 1)}
+      <wbr />
+      {address.slice(at + 1)}
+    </>
+  );
+}
+
 function ConnectedMark() {
   return (
-    <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+    <span className="inline-flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
       <Check className="h-4 w-4" aria-hidden="true" /> Connected
     </span>
   );

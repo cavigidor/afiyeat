@@ -1,5 +1,7 @@
 # Afiyeat - production readiness (CP1-CP9, consolidated)
 
+> **Superseded by `docs/release/cp10/PRODUCTION_OPERATIONS.md`.** Kept for history.
+
 Supersedes `docs/release/cp8/PRODUCTION_OPERATIONS.md`. **Nothing here has been run.** Every row needs the
 owner's explicit approval at the time it is done. "Applied?" is from the repository record (main's Drizzle
 journal); production itself has not been read - step P0 confirms it.
@@ -53,7 +55,7 @@ Only to an explicitly authorized test account on one authorized device:
 2. P0 §7 shows one more device for that account (count only).
 3. In the SQL editor: `select public.notify_user('<test account uuid>', 'Test', 'Test push', '{"type":"follow_request"}')` (a **social** type, so it passes consent), never `broadcast`.
 4. Check it arrives, tapping opens the right screen; sign out → send again → nothing arrives; sign in as a second test account on the same phone → nothing of the first account arrives.
-5. For daily pushes: opt the test account in, run `select public.send_morning_explore(now())` only if it's 08:00 in that account's zone (or temporarily set that account's timezone), check one arrives, run again → none.
+5. ~~Daily pushes via `send_morning_explore(now())`~~ **Withdrawn in CP10:** that function is the global sender - it reaches every eligible account whose local hour matches, so it is never a single-device test. Use the targeted procedure in `docs/release/cp10/PRODUCTION_OPERATIONS.md` (T1 step 5).
 Never use the admin broadcast; never target other accounts.
 
 ## Release order and app

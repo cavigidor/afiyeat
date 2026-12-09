@@ -3,11 +3,14 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 
 // Apple Maps for Afiyeat: map tokens, place search and place details.
 //
-// Apple's terms let us keep a place's Apple Place ID permanently, but its
-// name, address, coordinates and category only temporarily. So this
-// function is the only thing that talks to Apple, and the only writer of
-// public.place_cache, where details live for CACHE_TTL_DAYS before they
-// expire and must be fetched again. See migration apple_places_foundation.
+// Apple's terms (Developer Program License Agreement, Attachment 6) let us
+// keep a place's Apple Place ID permanently, but other Apple map data only
+// temporarily. So this function is the only thing that talks to Apple, and
+// the only writer of public.place_cache, where details live for a short,
+// configurable time (CP10: APPLE_PLACE_CACHE_HOURS, default 1 hour, at most
+// 24; 0 = no shared cache) purely so the same place isn't fetched again and
+// again within one browsing session. It replaced a 7-day cache, for which
+// no allowance was established.
 //
 // Secrets: APPLE_MAPS_KEY_ID, APPLE_MAPS_PRIVATE_KEY (.p8 contents) and
 // APNS_TEAM_ID (same Apple developer team as push notifications).
@@ -16,6 +19,7 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 //   mapkit-token  -> { token, expiresAt }      short-lived MapKit JS token
 //   search        -> { results: PlaceResult[] } signed-in users only
 //   resolve       -> { places: Record<id, PlaceDetails>, missing: string[] }
+//                    signed-in only; only places the caller can see on a saved record
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -24,7 +28,10 @@ const corsHeaders = {
 };
 
 const APPLE_API = "https://maps-api.apple.com";
-const CACHE_TTL_DAYS = 7;
+const CACHE_TTL_HOURS = (() => {
+  const v = Number(Deno.env.get("APPLE_PLACE_CACHE_HOURS") ?? "1");
+  return Number.isFinite(v) ? Math.min(Math.max(v, 0), 24) : 1;
+})();
 // Apple's free quota is 25,000 service calls a day, shared with MapKit JS
 // services used in the browser. Stop well short of it so a busy day
 // degrades to "details unavailable" rather than a hard Apple 429.
@@ -276,8 +283,9 @@ async function search(admin: SupabaseClient, body: RequestBody) {
   return { results };
 }
 
-async function resolve(admin: SupabaseClient, body: RequestBody) {
-  const requested: string[] = Array.from(
+async function resolve(admin: SupabaseClient, body: RequestBody, req: Request) {
+  await requireUser(req);
+  let requested: string[] = Array.from(
     new Set(
       (Array.isArray(body?.ids) ? body.ids : [])
         .filter((id: unknown): id is string => typeof id === "string" && ID_PATTERN.test(id)),
@@ -285,15 +293,40 @@ async function resolve(admin: SupabaseClient, body: RequestBody) {
   ).slice(0, MAX_RESOLVE_IDS) as string[];
   if (requested.length === 0) return { places: {}, missing: [] };
 
+  // CP10: only places the caller can see on a saved record (row-level
+  // security decides, through the caller's own session), so signed-in
+  // people can't pull Apple data for arbitrary places in bulk.
+  const asCaller = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: req.headers.get("authorization") ?? "" } },
+    auth: { persistSession: false },
+  });
+  const { data: visible, error: visibleError } = await asCaller.rpc("apple_place_ids_visible", { p_ids: requested });
+  if (visibleError) {
+    // Before db/proposals/apple_maps_cache_access.sql is applied the function
+    // doesn't exist: keep today's rule (places someone saved) below.
+    if (!/apple_place_ids_visible|PGRST202|42883/.test(`${visibleError.code} ${visibleError.message}`)) {
+      console.error("apple_place_ids_visible failed:", visibleError.message);
+      return { places: {}, missing: requested };
+    }
+  } else {
+    const allowed = new Set((visible ?? []).map((r: { apple_place_id: string }) => r.apple_place_id));
+    requested = requested.filter((id) => allowed.has(id));
+    if (requested.length === 0) return { places: {}, missing: [] };
+  }
+
   const places: Record<string, PlaceDetails> = {};
 
-  const { data: cached, error: cacheError } = await admin
-    .from("place_cache")
-    .select("*")
-    .in("apple_place_id", requested)
-    .gt("expires_at", new Date().toISOString());
-  if (cacheError) console.error("place_cache read failed:", cacheError.message);
-  for (const row of cached ?? []) places[row.apple_place_id] = fromCacheRow(row);
+  if (CACHE_TTL_HOURS > 0) {
+    // Only rows fetched within the current retention, whatever expiry older rows carry.
+    const { data: cached, error: cacheError } = await admin
+      .from("place_cache")
+      .select("*")
+      .in("apple_place_id", requested)
+      .gt("expires_at", new Date().toISOString())
+      .gt("fetched_at", new Date(Date.now() - CACHE_TTL_HOURS * 3600_000).toISOString());
+    if (cacheError) console.error("place_cache read failed:", cacheError.message);
+    for (const row of cached ?? []) places[row.apple_place_id] = fromCacheRow(row);
+  }
 
   let toFetch = requested.filter((id) => !places[id]);
   if (toFetch.length > 0) {
@@ -310,7 +343,7 @@ async function resolve(admin: SupabaseClient, body: RequestBody) {
     }
   }
 
-  const expiresAt = new Date(Date.now() + CACHE_TTL_DAYS * 86400_000).toISOString();
+  const expiresAt = new Date(Date.now() + CACHE_TTL_HOURS * 3600_000).toISOString();
   for (let i = 0; i < toFetch.length; i += RESOLVE_BATCH) {
     const batch = toFetch.slice(i, i + RESOLVE_BATCH);
     let data;
@@ -343,7 +376,7 @@ async function resolve(admin: SupabaseClient, body: RequestBody) {
         expires_at: expiresAt,
       });
     }
-    if (rows.length > 0) {
+    if (rows.length > 0 && CACHE_TTL_HOURS > 0) {
       const { error } = await admin.from("place_cache").upsert(rows, { onConflict: "apple_place_id" });
       if (error) console.error("place_cache upsert failed:", error.message);
     }
@@ -367,7 +400,7 @@ serve(async (req) => {
         await requireUser(req);
         return json(await search(admin, body));
       case "resolve":
-        return json(await resolve(admin, body));
+        return json(await resolve(admin, body, req));
       default:
         return json({ error: "Unknown action." }, 400);
     }
