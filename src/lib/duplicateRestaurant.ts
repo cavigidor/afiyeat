@@ -23,9 +23,12 @@ export interface DuplicateCheckInput {
 // location for the same name (e.g. two branches of a chain) is NOT a
 // duplicate.
 function matchesByNameAndLocation(
-  rows: { latitude: number | null; longitude: number | null }[],
+  rows: { latitude: number | null; longitude: number | null; apple_place_id?: string | null }[],
   input: DuplicateCheckInput,
 ): boolean {
+  // Two different Apple places are never the same place, however alike their names (CP4): a saved
+  // Apple place has no stored pin to compare, so without this a second "Starbucks" would be refused.
+  if (input.applePlaceId) rows = rows.filter((r) => !r.apple_place_id || r.apple_place_id === input.applePlaceId);
   if (rows.length === 0) return false;
   if (input.latitude == null || input.longitude == null) return true;
   return rows.some((r) => {
@@ -73,7 +76,7 @@ export async function isDuplicateRestaurant(
 
   const { data: sameName, error } = await supabase
     .from('restaurants')
-    .select('id, latitude, longitude')
+    .select('id, latitude, longitude, apple_place_id')
     .eq('user_id', userId)
     .ilike('name', trimmedName);
 
@@ -106,7 +109,7 @@ export async function isDuplicateSharedItem(
 
   const { data: sameName, error } = await supabase
     .from('shared_list_items')
-    .select('id, latitude, longitude')
+    .select('id, latitude, longitude, apple_place_id')
     .eq('list_id', listId)
     .ilike('name', trimmedName);
 
@@ -136,7 +139,7 @@ export async function isDuplicateCustomListItem(
 
   const { data: sameName, error } = await supabase
     .from('custom_list_items')
-    .select('id, latitude, longitude')
+    .select('id, latitude, longitude, apple_place_id')
     .eq('list_id', listId)
     .ilike('name', trimmedName);
 

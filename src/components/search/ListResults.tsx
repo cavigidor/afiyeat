@@ -16,7 +16,7 @@ export function ListResults({ query }: { query: string }) {
   const { user } = useAuth();
   const term = query.trim();
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['community-lists', 'all', term, 'search-preview'],
+    queryKey: ['community-lists', user?.id, 'all', term, 'search-preview'],
     queryFn: () => fetchCommunityLists({ mode: 'all', query: term, limit: 20 }),
     enabled: !!user && term.length >= 2,
   });

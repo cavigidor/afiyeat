@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Bookmark, Plus, Star } from 'lucide-react';
+import { Bookmark, BookmarkPlus, Plus, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/contexts/AuthContext';
@@ -12,6 +12,7 @@ import { presetForIcon } from '@/lib/listPresets';
 import type { ExploreFilter } from '@/lib/exploreFilters';
 import { savedForFilter, type SavedEntry } from '@/lib/mySaved';
 import { savedPath } from '@/lib/exploreItems';
+import type { QuickSaveItem } from '@/lib/quickSave';
 
 /** How many community lists one search looks through before keeping this preset's. */
 const COMMUNITY_SCAN = 100;
@@ -21,6 +22,8 @@ interface ListDiscoveryProps {
   query: string;
   saved: SavedEntry[];
   savedLoading: boolean;
+  /** Save something into a list without leaving Explore (CP4). */
+  onQuickSave?: (item: QuickSaveItem) => void;
 }
 
 /**
@@ -31,7 +34,7 @@ interface ListDiscoveryProps {
  * owner at all. There is no outside catalogue behind any of these presets yet, and nothing is invented
  * to fill the space: an empty preset says so and offers to add one.
  */
-export function ListDiscovery({ filter, query, saved, savedLoading }: ListDiscoveryProps) {
+export function ListDiscovery({ filter, query, saved, savedLoading, onQuickSave }: ListDiscoveryProps) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const preset = filter.preset!;
@@ -47,10 +50,12 @@ export function ListDiscovery({ filter, query, saved, savedLoading }: ListDiscov
   }, [saved, filter.id, term]);
 
   const community = useQuery({
-    queryKey: ['explore-community-lists', term],
+    // Per viewer (what each person may see differs), and re-checked whenever it's shown: a list made
+    // private or withdrawn since must disappear, not linger from an earlier answer.
+    queryKey: ['explore-community-lists', user?.id, term],
     queryFn: () => fetchCommunityLists({ mode: 'all', query: term, limit: COMMUNITY_SCAN }),
     enabled: !!user,
-    staleTime: 5 * 60_000,
+    staleTime: 0,
   });
   const shared = useMemo(
     () =>
@@ -77,8 +82,23 @@ export function ListDiscovery({ filter, query, saved, savedLoading }: ListDiscov
   const loading = savedLoading || community.isLoading;
   const nothing = !loading && mine.length === 0 && shared.length === 0;
 
+  // Nothing to discover for "Interstellar"? Offer to add exactly what was typed.
+  const typed = query.trim();
+  const exactlyMine = mine.some((e) => e.name.trim().toLowerCase() === typed.toLowerCase());
+  const offerAdd = !!onQuickSave && typed.length >= 2 && !exactlyMine;
+  const addTyped = () =>
+    onQuickSave?.({ name: typed, appleId: null, address: null, latitude: null, longitude: null, category: null, presetKey: preset.key });
+  const addTypedButton = offerAdd && (
+    <Button variant="outline" className="h-11 w-full justify-start rounded-xl" onClick={addTyped}>
+      <Plus className="mr-2 h-4 w-4 text-primary" />
+      <span className="truncate">Add “{typed}”</span>
+      <span className="ml-auto pl-2 text-xs text-muted-foreground">to {preset.label}</span>
+    </Button>
+  );
+
   return (
     <div className="space-y-6 pb-4" data-testid="list-discovery">
+      {addTypedButton}
       {nothing ? (
         <div className="rounded-2xl border bg-card px-6 py-10 text-center">
           <div className="text-4xl" aria-hidden>{preset.icon}</div>
@@ -88,10 +108,12 @@ export function ListDiscovery({ filter, query, saved, savedLoading }: ListDiscov
           <p className="mx-auto mt-1 max-w-xs text-sm text-muted-foreground">
             {preset.label} you save, and lists people share on Afiyeat, will show up here.
           </p>
-          <Button className="mt-4 rounded-full" onClick={() => navigate(addPath)}>
-            <Plus className="mr-1 h-4 w-4" />
-            {addLabel}
-          </Button>
+          {!offerAdd && (
+            <Button className="mt-4 rounded-full" onClick={() => navigate(addPath)}>
+              <Plus className="mr-1 h-4 w-4" />
+              {addLabel}
+            </Button>
+          )}
         </div>
       ) : (
         <>
@@ -109,8 +131,8 @@ export function ListDiscovery({ filter, query, saved, savedLoading }: ListDiscov
             ) : (
               <ul className="divide-y rounded-2xl border bg-card">
                 {mine.slice(0, 50).map((e) => (
-                  <li key={e.key}>
-                    <Link to={savedPath(e)} className="flex items-center gap-3 px-3.5 py-3 active-press">
+                  <li key={e.key} className="flex items-center">
+                    <Link to={savedPath(e)} className="flex min-w-0 flex-1 items-center gap-3 px-3.5 py-3 active-press">
                       <Bookmark className="h-4 w-4 shrink-0 fill-primary/20 text-primary" aria-label="Saved by you" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">{e.name}</span>
@@ -125,6 +147,16 @@ export function ListDiscovery({ filter, query, saved, savedLoading }: ListDiscov
                         </span>
                       )}
                     </Link>
+                    {onQuickSave && (
+                      <button
+                        type="button"
+                        aria-label={`Add ${e.name} to another list`}
+                        className="mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-primary active-press"
+                        onClick={() => onQuickSave({ name: e.name, appleId: e.appleId, address: e.address, latitude: e.latitude, longitude: e.longitude, category: null, presetKey: e.presetKey ?? preset.key })}
+                      >
+                        <BookmarkPlus className="h-5 w-5" />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

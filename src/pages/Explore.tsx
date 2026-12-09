@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Bookmark, List as ListIcon, LocateFixed, Map as MapIcon, MapPin, RotateCw, Search, X } from 'lucide-react';
+import { Bookmark, BookmarkPlus, List as ListIcon, LocateFixed, Map as MapIcon, MapPin, RotateCw, Search, X } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -9,6 +9,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { PlaceMap, type MapController, type MapPoint, type MapViewport } from '@/components/maps/PlaceMap';
 import { FilterChips } from '@/components/explore/FilterChips';
 import { PlacePreview } from '@/components/explore/PlacePreview';
+import { QuickSaveSheet } from '@/components/explore/QuickSaveSheet';
+import { savedKeysFor, type QuickSaveItem } from '@/lib/quickSave';
 import { categoryWords, type ExploreMapItem } from '@/lib/exploreItems';
 import { ListDiscovery } from '@/components/explore/ListDiscovery';
 import { PlaceDetailSheet } from '@/components/explore/PlaceDetailSheet';
@@ -60,6 +62,30 @@ function boundsOf(items: { latitude: number; longitude: number }[]): MapRegion |
   };
 }
 
+const quickItemFrom = (i: ExploreMapItem): QuickSaveItem => ({
+  name: i.name,
+  appleId: i.appleId,
+  address: i.address,
+  latitude: i.latitude,
+  longitude: i.longitude,
+  category: i.category,
+  presetKey: i.saved.length && !i.fromApple && !i.community ? i.saved[0].presetKey : null,
+});
+
+const detailsPlace = (q: QuickSaveItem): ExplorePlace => ({
+  place_id: q.appleId ?? `${q.name}:${q.latitude},${q.longitude}`,
+  apple_place_id: q.appleId,
+  name: q.name,
+  address: q.address,
+  latitude: q.latitude,
+  longitude: q.longitude,
+  category: q.category,
+  price_level: null,
+  avg_rating: null,
+  rating_count: 0,
+  contributor_count: 0,
+});
+
 const toExplorePlace = (i: ExploreMapItem): ExplorePlace =>
   i.community ?? {
     place_id: i.appleId ?? i.id,
@@ -89,6 +115,8 @@ export default function Explore() {
   const location = useLocation();
   const [filterId, setFilterId] = useState<ExploreFilterId>('all');
   const filter = filterById(filterId) ?? ALL_PLACES;
+  const filterIdRef = useRef(filterId);
+  filterIdRef.current = filterId;
   const isMap = filter.view === 'map';
 
   const [query, setQuery] = useState('');
@@ -101,6 +129,10 @@ export default function Explore() {
   const [resultsView, setResultsView] = useState<'map' | 'list'>('map');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [addTarget, setAddTarget] = useState<ExplorePlace | null>(null);
+  const [quickItem, setQuickItem] = useState<QuickSaveItem | null>(null);
+  // Every map search gets a number; a response for an older one (after a chip change, a clear or a newer
+  // search) is dropped, so it can never overwrite what's on screen now.
+  const searchSeq = useRef(0);
   const [communityTarget, setCommunityTarget] = useState<ExplorePlace | null>(null);
   const [locationDeniedOpen, setLocationDeniedOpen] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -133,6 +165,7 @@ export default function Explore() {
   }, [location.pathname, location.search, navigate]);
 
   const chooseFilter = (id: ExploreFilterId) => {
+    searchSeq.current += 1;
     setSelectedId(null);
     setTextResults(null);
     setSearchState({ busy: false, message: null });
@@ -146,7 +179,7 @@ export default function Explore() {
   const saved = useQuery({ queryKey: ['explore-my-saved', user?.id], queryFn: () => fetchMySaved(user!.id), enabled: !!user, staleTime: 60_000 });
   const savedEntries = useMemo(() => saved.data ?? [], [saved.data]);
   const community = useQuery({
-    queryKey: exploreKeys.places('all'),
+    queryKey: exploreKeys.places('all', user?.id),
     queryFn: () => fetchDiscoveryPlaces('all'),
     enabled: !!user && isMap,
     staleTime: 5 * 60_000,
@@ -171,6 +204,7 @@ export default function Explore() {
 
   // ------------------------------------------------------------- start
   const goTo = useCallback((region: MapRegion, label: string | null) => {
+    searchSeq.current += 1;
     mapRef.current?.setRegion(region, true);
     setSearched(region);
     setViewport(region);
@@ -284,6 +318,7 @@ export default function Explore() {
   const searchThisArea = () => {
     const r = mapRef.current?.getRegion() ?? viewport;
     if (!r) return;
+    searchSeq.current += 1;
     setSearched(r);
     setAreaLabel(null);
     setTextResults(null);
@@ -292,6 +327,7 @@ export default function Explore() {
   };
 
   const locateMe = async () => {
+    searchSeq.current += 1;
     setLocating(true);
     const { coords, wasDenied } = await requestLocation();
     setLocating(false);
@@ -307,9 +343,12 @@ export default function Explore() {
     setSavedOnly(false);
     setSelectedId(null);
     setSearchState({ busy: true, message: null });
+    const seq = ++searchSeq.current;
+    const forFilter = filter.id;
     try {
       const around = mapRef.current?.getRegion() ?? viewport ?? NOWHERE;
       const result = await searchMap(q, filter.poiCategories, around);
+      if (seq !== searchSeq.current || forFilter !== filterIdRef.current) return;
       if (result.kind === 'area') {
         goTo(result.region, result.label);
         setQuery('');
@@ -327,11 +366,13 @@ export default function Explore() {
         setSearchState({ busy: false, message: `Nothing in ${filter.label} matches “${q}”.` });
       }
     } catch {
+      if (seq !== searchSeq.current) return;
       setSearchState({ busy: false, message: "Couldn't search right now. Check your connection and try again." });
     }
   };
 
   const clearSearch = () => {
+    searchSeq.current += 1;
     setQuery('');
     if (textResults) {
       setTextResults(null);
@@ -477,7 +518,7 @@ export default function Explore() {
                   <PlacePreview
                     item={selected}
                     onClose={() => setSelectedId(null)}
-                    onSave={() => setAddTarget(toExplorePlace(selected))}
+                    onSave={() => setQuickItem(quickItemFrom(selected))}
                     onMore={() => selected.community && setCommunityTarget(selected.community)}
                   />
                 )}
@@ -499,10 +540,10 @@ export default function Explore() {
                 </div>
                 <ul className="divide-y rounded-2xl border bg-card">
                   {items.map((i) => (
-                    <li key={i.id}>
+                    <li key={i.id} className="flex items-center">
                       <button
                         type="button"
-                        className="flex w-full items-center gap-3 px-3.5 py-3 text-left active-press"
+                        className="flex min-w-0 flex-1 items-center gap-3 px-3.5 py-3 text-left active-press"
                         onClick={() => { setSelectedId(i.id); setResultsView('map'); }}
                       >
                         <span className="min-w-0 flex-1">
@@ -512,6 +553,14 @@ export default function Explore() {
                           </span>
                         </span>
                         {i.saved.length > 0 && <Bookmark className="h-4 w-4 shrink-0 fill-primary/20 text-primary" aria-label="Saved by you" />}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Save ${i.name}`}
+                        className="mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-primary active-press"
+                        onClick={() => setQuickItem(quickItemFrom(i))}
+                      >
+                        <BookmarkPlus className="h-5 w-5" />
                       </button>
                     </li>
                   ))}
@@ -523,7 +572,7 @@ export default function Explore() {
           {!isMap && (
             <div className="absolute inset-0 overflow-y-auto">
               <div className="container px-4 pt-1 sm:px-6 lg:px-8">
-                <ListDiscovery filter={filter} query={query} saved={savedEntries} savedLoading={saved.isLoading} />
+                <ListDiscovery filter={filter} query={query} saved={savedEntries} savedLoading={saved.isLoading} onQuickSave={setQuickItem} />
               </div>
             </div>
           )}
@@ -548,6 +597,13 @@ export default function Explore() {
           void queryClient.invalidateQueries({ queryKey: ['explore-my-saved'] });
         }}
         place={addTarget}
+      />
+      <QuickSaveSheet
+        item={quickItem}
+        filterId={filter.id}
+        savedKeys={quickItem ? savedKeysFor(savedEntries, quickItem) : []}
+        onClose={() => setQuickItem(null)}
+        onDetails={(q) => setAddTarget(detailsPlace(q))}
       />
       <LocationDeniedDialog open={locationDeniedOpen} onOpenChange={setLocationDeniedOpen} />
     </div>

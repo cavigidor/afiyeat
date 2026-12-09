@@ -17,6 +17,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { withApplePlaceDetails } from '@/lib/appleMaps';
 import { Search, ArrowLeft, Lock } from 'lucide-react';
+import { QuickSaveSheet } from '@/components/explore/QuickSaveSheet';
+import type { QuickSaveItem } from '@/lib/quickSave';
+import { SaveItemButton } from '@/components/lists/SaveItemButton';
 import { useViewMode } from '@/hooks/useViewMode';
 import { useMapCenter } from '@/hooks/useMapCenter';
 import { PlaceMap, type MapPoint } from '@/components/maps/PlaceMap';
@@ -136,9 +139,11 @@ export default function PublicListDetail() {
   // get SharedListPreview instead (see the early return below), and these
   // queries only run for signed-in viewers, where RLS governs access.
   const isOwnList = user?.id === userId;
+  // CP4: save one of someone else's items to your own lists.
+  const [saving, setSaving] = useState<QuickSaveItem | null>(null);
 
   const { data: ownerProfile, isLoading: loadingProfile } = useQuery({
-    queryKey: ['public-list-owner', userId],
+    queryKey: ['public-list-owner', user?.id, userId],
     queryFn: () => fetchOwnerProfile(userId!),
     enabled: !!userId && !!user,
   });
@@ -152,25 +157,29 @@ export default function PublicListDetail() {
   const canView = isOwnList || !ownerProfile?.is_private || followStatus === 'accepted';
 
   const { data: list, isLoading: loadingList } = useQuery({
-    queryKey: ['public-list', listId, userId],
+    // Per viewer, and re-checked on every visit: what may be seen depends on who asks (row-level
+    // security), and the owner can make the list private at any time.
+    queryKey: ['public-list', user?.id, listId, userId],
     queryFn: () => fetchList(listId!, userId!),
     enabled: !!listId && !!userId && !!user && canView,
+    staleTime: 0,
   });
 
   const { data: items = [], isLoading: loadingItems } = useQuery({
-    queryKey: ['public-list-items', listId],
+    queryKey: ['public-list-items', user?.id, listId],
     queryFn: () => fetchItems(listId!),
     enabled: !!listId && !!list,
+    staleTime: 0,
   });
 
   const { data: types = [] } = useQuery({
-    queryKey: ['public-list-types', listId],
+    queryKey: ['public-list-types', user?.id, listId],
     queryFn: () => fetchTypes(listId!),
     enabled: !!listId && !!list,
   });
 
   const { data: statuses = [] } = useQuery({
-    queryKey: ['public-list-statuses', listId],
+    queryKey: ['public-list-statuses', user?.id, listId],
     queryFn: () => fetchStatuses(listId!),
     enabled: !!listId && !!list,
   });
@@ -397,20 +406,25 @@ export default function PublicListDetail() {
                 ) : viewMode === 'list' ? (
                   <div className="space-y-2">
                     {currentItems.map((item) => (
-                      <CustomListItemRow
-                        key={item.id}
-                        item={item}
-                        list={list}
-                        statuses={sortedStatuses}
-                        types={types}
-                        onOpenDetail={() => {}}
-                      />
+                      <div key={item.id} className="flex items-center gap-1">
+                        <div className="min-w-0 flex-1">
+                          <CustomListItemRow item={item} list={list} statuses={sortedStatuses} types={types} onOpenDetail={() => {}} />
+                        </div>
+                        {!isOwnList && <SaveItemButton item={item} list={list} onSave={setSaving} />}
+                      </div>
                     ))}
                   </div>
                 ) : (
                   <div className="grid gap-3 sm:gap-4 grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
                     {currentItems.map((item) => (
-                      <CustomListItemCard key={item.id} item={item} list={list} statuses={sortedStatuses} types={types} />
+                      <div key={item.id} className="relative">
+                        <CustomListItemCard item={item} list={list} statuses={sortedStatuses} types={types} />
+                        {!isOwnList && (
+                          <div className="absolute right-2 top-2 rounded-full bg-card/90 shadow-sm">
+                            <SaveItemButton item={item} list={list} onSave={setSaving} />
+                          </div>
+                        )}
+                      </div>
                     ))}
                   </div>
                 )}
@@ -435,6 +449,7 @@ export default function PublicListDetail() {
           </Card>
         )}
       </main>
+      <QuickSaveSheet item={saving} onClose={() => setSaving(null)} />
     </div>
   );
 }

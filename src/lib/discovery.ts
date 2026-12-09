@@ -123,8 +123,9 @@ export async function fetchExploreLists(mode: ExploreMode): Promise<ExploreList[
 
 /** Query keys shared by Home and Explore so both read one cache entry. */
 export const exploreKeys = {
-  places: (mode: ExploreMode) => ['discovery-places', mode] as const,
-  lists: (mode: ExploreMode) => ['explore-lists', mode] as const,
+  // Scoped to the viewer: what each person may see differs (follows, private accounts, blocks).
+  places: (mode: ExploreMode, viewerId: string | null | undefined) => ['discovery-places', viewerId ?? null, mode] as const,
+  lists: (mode: ExploreMode, viewerId: string | null | undefined) => ['explore-lists', viewerId ?? null, mode] as const,
 };
 
 // ---------------------------------------------------------------------------

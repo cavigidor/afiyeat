@@ -32,6 +32,8 @@ const h = vi.hoisted(() => ({
   props: null as MapProps | null,
   region: null as MapRegion | null,
   added: null as unknown,
+  userId: 'me',
+  quick: null as null | { item: unknown; filterId: unknown; savedKeys: string[] },
   rpc: vi.fn(),
   invoke: vi.fn(),
   eqCalls: [] as unknown[][],
@@ -48,13 +50,19 @@ vi.mock('@/lib/mySaved', async (orig) => ({ ...(await orig<typeof import('@/lib/
 vi.mock('@/lib/discovery', async (orig) => ({ ...(await orig<typeof import('@/lib/discovery')>()), fetchDiscoveryPlaces: async () => h.community }));
 vi.mock('@/hooks/useGrantedLocation', () => ({ useGrantedLocation: () => ({ data: h.granted, isFetched: true }) }));
 vi.mock('@/hooks/useLocationPermission', () => ({ useLocationPermission: () => ({ requestLocation: h.requestLocation }) }));
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' }, loading: false }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: h.userId }, loading: false }) }));
 vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }));
 vi.mock('@/components/explore/PlaceDetailSheet', () => ({ PlaceDetailSheet: () => null }));
 vi.mock('@/components/explore/AddExplorePlaceDialog', () => ({
   AddExplorePlaceDialog: ({ open, place }: { open: boolean; place: unknown }) => {
     if (open) h.added = place;
     return open ? <div>add-to-list-dialog</div> : null;
+  },
+}));
+vi.mock('@/components/explore/QuickSaveSheet', () => ({
+  QuickSaveSheet: ({ item, filterId, savedKeys }: { item: unknown; filterId: unknown; savedKeys: string[] }) => {
+    h.quick = item ? { item, filterId, savedKeys } : null;
+    return item ? <div>quick-save-sheet</div> : null;
   },
 }));
 vi.mock('@/components/shared/LocationDeniedDialog', () => ({
@@ -125,19 +133,22 @@ function Where() {
   return <div data-testid="where">{l.pathname + l.search}</div>;
 }
 
-function renderExplore(path = '/explore') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+function tree(client: QueryClient, path: string, key = 'a') {
+  return (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/explore" element={<Explore />} />
+          <Route path="/explore" element={<Explore key={key} />} />
           <Route path="*" element={null} />
         </Routes>
         <Where />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function renderExplore(path = '/explore', client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  return { ...render(tree(client, path)), client };
 }
 
 const CHICAGO = { lat: 41.9, lng: -87.63 };
@@ -150,6 +161,8 @@ beforeEach(() => {
   h.mapMounts = 0;
   h.region = null;
   h.added = null;
+  h.quick = null;
+  h.userId = 'me';
   h.eqCalls = [];
   h.ownLists = [];
   h.pois.mockResolvedValue([place('R1', 'Osteria Lumen', 'Restaurant'), place('C1', 'Sip Coffee', 'Cafe', 41.901)]);
@@ -309,9 +322,10 @@ describe('preview and save', () => {
     expect(within(preview).getByText('8.5/10')).toBeTruthy();
     expect(within(preview).getByText(/3 ratings on Afiyeat/)).toBeTruthy();
     expect(within(preview).getByText(/Saved in My Restaurants · Been There · your rating 8\/10/)).toBeTruthy();
+    // CP4: Save opens the quick save, which knows where it's already saved.
     fireEvent.click(within(preview).getByRole('button', { name: /Add to another list/ }));
-    expect(screen.getByText('add-to-list-dialog')).toBeTruthy();
-    expect(h.added).toMatchObject({ apple_place_id: 'R1', name: 'Osteria Lumen' });
+    expect(screen.getByText('quick-save-sheet')).toBeTruthy();
+    expect(h.quick).toMatchObject({ item: { appleId: 'R1', name: 'Osteria Lumen' }, filterId: 'restaurants', savedKeys: ['restaurants'] });
   });
 
   it('an Apple result is labelled as Apple Maps data and saves by its Apple ID', async () => {
@@ -321,7 +335,7 @@ describe('preview and save', () => {
     expect(within(preview).getByText('Place details from Apple Maps')).toBeTruthy();
     expect(within(preview).queryByText(/on Afiyeat/)).toBeNull();
     fireEvent.click(within(preview).getByRole('button', { name: /Save to a list/ }));
-    expect(h.added).toMatchObject({ apple_place_id: 'C1', place_id: 'C1', name: 'Sip Coffee', category: 'Cafe' });
+    expect(h.quick).toMatchObject({ item: { appleId: 'C1', name: 'Sip Coffee', category: 'Cafe', address: 'Sip Coffee St, Chicago' }, filterId: 'coffee_shops', savedKeys: [] });
   });
 
   it('Saved shows only the person\'s own places, from anywhere, with no new search', async () => {
@@ -409,5 +423,102 @@ describe('CP1 and CP2 stay intact', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/explore/ListDiscovery.tsx'), 'utf8');
     expect(src).toContain('/my-lists?create=${preset.key}');
     expect(src).not.toMatch(/blank/i);
+  });
+});
+
+describe('CP4: quick save from Explore', () => {
+  it('a results-list row saves without opening the preview', async () => {
+    renderExplore('/explore?f=restaurants');
+    fireEvent.click(await screen.findByRole('button', { name: '2 results' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Sip Coffee' }));
+    expect(h.quick).toMatchObject({ item: { name: 'Sip Coffee', appleId: 'C1', category: 'Cafe' }, filterId: 'restaurants' });
+  });
+
+  it('a search with no match offers to add exactly what was typed, to that preset', async () => {
+    h.saved = [savedEntry({ key: 'm1', presetKey: 'movies', listName: 'Movies', name: 'Dune' })];
+    renderExplore('/explore?f=movies');
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search Movies' }), { target: { value: 'Interstellar' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Add “Interstellar”/ }));
+    expect(h.quick).toMatchObject({ item: { name: 'Interstellar', presetKey: 'movies', appleId: null }, filterId: 'movies' });
+  });
+
+  it('no "Add" for something already in your list; your own item can go to another list', async () => {
+    h.saved = [savedEntry({ key: 'm1', presetKey: 'movies', listName: 'Movies', name: 'Dune' })];
+    renderExplore('/explore?f=movies');
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search Movies' }), { target: { value: 'dune' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Add “dune”/ })).toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Dune to another list' }));
+    expect(h.quick).toMatchObject({ item: { name: 'Dune', presetKey: 'movies' }, savedKeys: ['custom:list-1'] });
+  });
+});
+
+describe('CP4 fix A: a late map-search answer never overwrites the current one', () => {
+  it('ignores a search answer that arrives after the chip changed', async () => {
+    let answer!: (v: unknown) => void;
+    h.searchMap.mockReturnValue(new Promise((r) => { answer = r; }));
+    renderExplore('/explore?f=restaurants');
+    await waitFor(() => expect(h.pois).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Lisbon' } });
+    fireEvent.submit(screen.getByRole('search'));
+    fireEvent.click(screen.getByRole('tab', { name: /Coffee Shops/ }));
+    await waitFor(() => expect(h.pois).toHaveBeenLastCalledWith(['Cafe'], expect.objectContaining({ lat: 41.9 })));
+    await act(async () => answer({ kind: 'area', label: 'Lisbon', region: { lat: 38.72, lng: -9.14, latDelta: 0.1, lngDelta: 0.1 } }));
+    expect(h.region?.lat).not.toBe(38.72);
+    expect(h.pois).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ lat: 38.72 }));
+    expect(screen.queryByText('Lisbon')).toBeNull();
+  });
+
+  it('an older search finishing after a newer one is dropped', async () => {
+    let first!: (v: unknown) => void;
+    h.searchMap
+      .mockReturnValueOnce(new Promise((r) => { first = r; }))
+      .mockResolvedValueOnce({ kind: 'places', places: [place('C9', 'Blue Bottle', 'Cafe')] });
+    renderExplore('/explore?f=coffee_shops');
+    await waitFor(() => expect(h.pois).toHaveBeenCalledTimes(1));
+    const box = screen.getByRole('searchbox');
+    fireEvent.change(box, { target: { value: 'ritual' } });
+    fireEvent.submit(screen.getByRole('search'));
+    fireEvent.change(box, { target: { value: 'blue bottle' } });
+    fireEvent.submit(screen.getByRole('search'));
+    await waitFor(() => expect(screen.getAllByTestId('pin').map((p) => p.textContent)).toEqual(['Blue Bottle']));
+    await act(async () => first({ kind: 'places', places: [place('K1', 'Ritual Roasters', 'Cafe')] }));
+    expect(screen.getAllByTestId('pin').map((p) => p.textContent)).toEqual(['Blue Bottle']);
+  });
+
+  it('clearing the search drops an answer still on its way', async () => {
+    let answer!: (v: unknown) => void;
+    h.searchMap.mockReturnValue(new Promise((r) => { answer = r; }));
+    renderExplore('/explore?f=coffee_shops');
+    await waitFor(() => expect(h.pois).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ritual' } });
+    fireEvent.submit(screen.getByRole('search'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    await act(async () => answer({ kind: 'places', places: [place('K1', 'Ritual Roasters', 'Cafe')] }));
+    expect(screen.queryByText('Ritual Roasters')).toBeNull();
+  });
+});
+
+describe('CP4 fix B: shared content is per viewer and re-checked', () => {
+  it('another account never sees the previous account\'s cached shared lists', async () => {
+    h.rpc.mockResolvedValue({ data: [communityList({ list_id: 'w-alex', list_name: 'Natural wines' })], error: null });
+    const { client, rerender } = renderExplore('/explore?f=wines');
+    expect(await screen.findByText('Natural wines')).toBeTruthy();
+    const calls = h.rpc.mock.calls.length;
+    // Same app, same cache, a different person (what AccountBoundary normally also clears).
+    h.userId = 'someone-else';
+    h.rpc.mockResolvedValue({ data: [], error: null });
+    rerender(tree(client, '/explore?f=wines', 'b'));
+    await waitFor(() => expect(h.rpc.mock.calls.length).toBeGreaterThan(calls));
+    await waitFor(() => expect(screen.queryByText('Natural wines')).toBeNull());
+    expect(client.getQueryCache().findAll({ queryKey: ['explore-community-lists', 'someone-else'] }).length).toBe(1);
+  });
+
+  it('a list made private or withdrawn disappears the next time it is shown', async () => {
+    h.rpc.mockResolvedValue({ data: [communityList({ list_id: 'w-alex', list_name: 'Natural wines' })], error: null });
+    const { client, rerender } = renderExplore('/explore?f=wines');
+    expect(await screen.findByText('Natural wines')).toBeTruthy();
+    h.rpc.mockResolvedValue({ data: [], error: null });
+    rerender(tree(client, '/explore?f=wines', 'again'));
+    await waitFor(() => expect(screen.queryByText('Natural wines')).toBeNull());
   });
 });

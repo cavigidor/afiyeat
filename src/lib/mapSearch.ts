@@ -118,6 +118,8 @@ export async function searchMap(query: string, categories: string[], near: MapRe
     includeAddresses: true,
     includePointsOfInterest: true,
     includeQueries: false,
+    // Apple-documented SearchConstructorOptions; the results are still checked again below.
+    pointOfInterestFilter: poiFilter(mk, categories),
     language: 'en',
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

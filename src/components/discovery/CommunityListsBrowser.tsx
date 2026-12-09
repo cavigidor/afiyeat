@@ -38,7 +38,8 @@ export function CommunityListsBrowser({ initialQuery = '', excludeOwn = true }: 
   }, [input]);
 
   const { data, isLoading, isError, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } = useInfiniteQuery({
-    queryKey: ['community-lists', mode, query],
+    // Per viewer: the server answers differently for each person (visibility, follows, blocks).
+    queryKey: ['community-lists', user?.id, mode, query],
     queryFn: ({ pageParam }) => fetchCommunityLists({ mode, query, offset: pageParam }),
     initialPageParam: 0,
     getNextPageParam: (last) => last.nextOffset,

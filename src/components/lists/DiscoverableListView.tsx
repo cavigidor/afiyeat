@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { EyeOff, Star } from 'lucide-react';
+import { BookmarkPlus, EyeOff, Star } from 'lucide-react';
 import type { DiscoverableList } from '@/lib/communityLists';
 
 function formatRating(rating: number | null, mode: DiscoverableList['rating_mode']): string | null {
@@ -15,7 +15,11 @@ function formatRating(rating: number | null, mode: DiscoverableList['rating_mode
  * ever returns the list's name and icon, item names, statuses, types and
  * ratings - there is no owner, note, photo or location to show.
  */
-export function DiscoverableListView({ list, compact = false }: { list: DiscoverableList; compact?: boolean }) {
+/**
+ * `onSave`: lets a viewer save one item to their own lists (CP4). Only the item's name is handed over -
+ * this view has no owner, note, photo or location to give, and the owner's rating is never copied.
+ */
+export function DiscoverableListView({ list, compact = false, onSave }: { list: DiscoverableList; compact?: boolean; onSave?: (item: { name: string }) => void }) {
   const typeIcon = useMemo(() => new Map(list.types.map((t) => [t.name, t.icon])), [list.types]);
   // Group by status, in the list's own order; items without one go last.
   const groups = useMemo(() => {
@@ -83,6 +87,16 @@ export function DiscoverableListView({ list, compact = false }: { list: Discover
                         <Star className="h-3.5 w-3.5 fill-accent text-accent" />
                         {rating}
                       </span>
+                    )}
+                    {onSave && (
+                      <button
+                        type="button"
+                        aria-label={`Save ${item.name}`}
+                        onClick={() => onSave({ name: item.name })}
+                        className="-mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-primary active-press"
+                      >
+                        <BookmarkPlus className="h-5 w-5" />
+                      </button>
                     )}
                   </li>
                 );

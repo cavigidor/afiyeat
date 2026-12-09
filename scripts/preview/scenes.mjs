@@ -60,6 +60,22 @@ export const SCENES = [
   { name: 'explore-books', path: '/explore?f=books', settle: 1200 },
   { name: 'explore-concerts', path: '/explore?f=concerts', settle: 1200 },
   { name: 'activity', path: '/activity', settle: 1200 },
+  // CP4: quick save.
+  { name: 'save-one-list', path: '/explore?f=restaurants', settle: 900, steps: all(async () => new Promise((r) => setTimeout(r, 1500)), async (page) => {
+    await page.evaluate(() => [...document.querySelectorAll('div')].find((d) => d.style.width === '32px' && d.style.borderRadius === '9999px')?.click());
+    await new Promise((r) => setTimeout(r, 600));
+  }, tap('Save to a list')) },
+  { name: 'save-other-lists', path: '/explore?f=restaurants', settle: 900, steps: all(async () => new Promise((r) => setTimeout(r, 1500)), async (page) => {
+    await page.evaluate(() => [...document.querySelectorAll('div')].find((d) => d.style.width === '32px' && d.style.borderRadius === '9999px')?.click());
+    await new Promise((r) => setTimeout(r, 600));
+  }, tap('Save to a list'), tap('Another list')) },
+  { name: 'save-confirmed', path: '/explore?f=restaurants', settle: 700, steps: all(async () => new Promise((r) => setTimeout(r, 1500)), async (page) => {
+    await page.evaluate(() => [...document.querySelectorAll('div')].find((d) => d.style.width === '32px' && d.style.borderRadius === '9999px')?.click());
+    await new Promise((r) => setTimeout(r, 600));
+  }, tap('Save to a list'), async (page) => { await new Promise((r) => setTimeout(r, 900)); await page.evaluate(() => document.querySelector('[aria-label="Save to My Restaurants"]')?.click()); }) },
+  { name: 'save-create', path: '/explore?f=concerts', settle: 900, steps: all(async () => new Promise((r) => setTimeout(r, 1200)), typeInto('input[type=search]', 'Phoebe Bridgers'), async () => new Promise((r) => setTimeout(r, 700)), async (page) => {
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Add “'))?.click());
+  }) },
   { name: 'lists', path: '/my-lists' },
   { name: 'lists-full', path: '/my-lists', fullPage: true },
   { name: 'my-restaurants', path: '/my-list' },

@@ -11,6 +11,9 @@ import { useGoBack } from '@/hooks/useGoBack';
 import { fetchDiscoverableList, reportDiscoverableList } from '@/lib/communityLists';
 import { DiscoverableListView } from '@/components/lists/DiscoverableListView';
 import type { SubmitReportResult } from '@/lib/moderation';
+import { QuickSaveSheet } from '@/components/explore/QuickSaveSheet';
+import { presetForIcon } from '@/lib/listPresets';
+import type { QuickSaveItem } from '@/lib/quickSave';
 
 export default function DiscoverableListPage() {
   const { token } = useParams<{ token: string }>();
@@ -18,13 +21,15 @@ export default function DiscoverableListPage() {
   const navigate = useNavigate();
   const goBack = useGoBack('/my-lists?tab=discover');
   const [reportOpen, setReportOpen] = useState(false);
+  const [saving, setSaving] = useState<QuickSaveItem | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) navigate('/auth');
   }, [user, authLoading, navigate]);
 
   const { data: list, isLoading, isError, refetch } = useQuery({
-    queryKey: ['discoverable-list', token],
+    // Per viewer: whether it's "your list" (and so what is shown) depends on who is asking.
+    queryKey: ['discoverable-list', user?.id, token],
     queryFn: () => fetchDiscoverableList(token!),
     enabled: !!user && !!token,
     // Re-check on every visit: the owner can withdraw a list at any time.
@@ -84,10 +89,17 @@ export default function DiscoverableListPage() {
                 This is your list, exactly as other people see it. Change who can see it from the list's settings.
               </p>
             )}
-            <DiscoverableListView list={list} />
+            <DiscoverableListView
+              list={list}
+              onSave={list.is_owner ? undefined : ({ name }) =>
+                // The list's preset (from its icon) is the item's; an icon-less older list asks.
+                setSaving({ name, appleId: null, address: null, latitude: null, longitude: null, category: null, presetKey: presetForIcon(list.icon)?.key ?? null })}
+            />
           </>
         )}
       </main>
+
+      <QuickSaveSheet item={saving} onClose={() => setSaving(null)} />
 
       <ReportDialog
         open={reportOpen}
