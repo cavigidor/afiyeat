@@ -43,6 +43,48 @@
       "when": 1791429030848,
       "tag": "0005_moderation_enforcement",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795218685209,
+      "tag": "0006_custom_list_items_owner_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795219010263,
+      "tag": "0007_list_visibility_and_anonymous_discovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795221248608,
+      "tag": "0008_discovery_places",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795221362935,
+      "tag": "0009_custom_list_images_owner_folder",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795221465942,
+      "tag": "0010_photo_records_owner_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795320171917,
+      "tag": "0011_lists_v2_owner_fields",
+      "breakpoints": true
     }
   ]
 }

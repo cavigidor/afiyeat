@@ -12,6 +12,9 @@ import { replayMigrations } from './fixtures/replayMigrations';
 import { fieldsForPreset, PRESET_FIELDS } from '@/lib/presetFields';
 import { MORE_PRESETS, V2_PRESETS } from '@/lib/listPresets';
 
+// Applied in production on 2026-11-22 (drizzle 0011, supabase/migrations/20261122120000). These tests
+// replay history up to just before it, to keep checking how it was applied and how it rolls back.
+const BEFORE_OWNER_FIELDS = { before: '20261122120000_lists_v2_owner_fields.sql' };
 const SQL = readFileSync(new URL('../db/proposals/lists_v2_owner_fields.sql', import.meta.url), 'utf8');
 const proposal = (f: string) => readFileSync(new URL(`../db/proposals/${f}`, import.meta.url), 'utf8');
 const ROLLBACK = proposal('lists_v2_owner_fields_rollback.sql');
@@ -76,7 +79,7 @@ let precheck: { check_name: string; ok: boolean }[] = [];
 let postcheck: { check_name: string; ok: boolean }[] = [];
 
 beforeAll(async () => {
-  db = await replayMigrations();
+  db = await replayMigrations(BEFORE_OWNER_FIELDS);
   for (const u of [OWNER, FOLLOWER, STRANGER]) {
     await q(`INSERT INTO auth.users (id, email) VALUES ($1, $2)`, [u, `${u}@example.test`]);
     if ((await q(`SELECT 1 FROM public.profiles WHERE user_id = $1`, [u])).length === 0) {
@@ -112,7 +115,7 @@ describe('the production plan\'s read-only checks', () => {
     for (const c of postcheck) expect(c.ok, c.check_name).toBe(true);
   });
   it('the exact-text check catches a copy whose line breaks were changed in transit', async () => {
-    const other = await replayMigrations();
+    const other = await replayMigrations(BEFORE_OWNER_FIELDS);
     try {
       await applyLikeRunner(other, SQL.replace(/\n/g, '\n\n'));
       const r = (await other.query<{ check_name: string; ok: boolean }>(POSTCHECK)).rows;
@@ -161,7 +164,7 @@ describe('one transaction, supplied by the runner (third candidate, 2026-11-21)'
   });
 
   it('a failure after any statement (right after the table grants included) leaves nothing behind', async () => {
-    const fresh = await replayMigrations();
+    const fresh = await replayMigrations(BEFORE_OWNER_FIELDS);
     try {
       expect(await leftovers(fresh)).toEqual(nothing);
       const parts = statements(SQL);
@@ -180,7 +183,7 @@ describe('one transaction, supplied by the runner (third candidate, 2026-11-21)'
   }, 120_000);
 
   it('a real statement error (not an injected one) also rolls back everything before it', async () => {
-    const fresh = await replayMigrations();
+    const fresh = await replayMigrations(BEFORE_OWNER_FIELDS);
     try {
       // The privileges block names a role that does not exist: it fails after both tables were created.
       const broken = SQL.replace('TO authenticated;\n-- Not added to supabase_realtime', 'TO no_such_role;\n-- Not added to supabase_realtime');
@@ -191,7 +194,7 @@ describe('one transaction, supplied by the runner (third candidate, 2026-11-21)'
   }, 60_000);
 
   it('control: with a COMMIT embedded after the grants, a later failure does leave objects behind', async () => {
-    const fresh = await replayMigrations();
+    const fresh = await replayMigrations(BEFORE_OWNER_FIELDS);
     try {
       const parts = statements(SQL);
       const grants = parts.findIndex((p) => p.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON public.custom_list_owner_settings'));

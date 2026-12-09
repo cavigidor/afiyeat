@@ -26,8 +26,11 @@ function repair(sql: string, rules: string[]) {
   return out;
 }
 
-/** Every migration in the repository, in order, on a fresh in-process database. */
-export async function replayMigrations(): Promise<PGlite> {
+/**
+ * Every migration in the repository, in order, on a fresh in-process database.
+ * `before` stops before the named file - for tests of how that migration was applied.
+ */
+export async function replayMigrations(opts: { before?: string } = {}): Promise<PGlite> {
   const { PGlite } = await import('@electric-sql/pglite');
   const { pgcrypto } = await import('@electric-sql/pglite/contrib/pgcrypto');
   const { pg_trgm } = await import('@electric-sql/pglite/contrib/pg_trgm');
@@ -36,6 +39,7 @@ export async function replayMigrations(): Promise<PGlite> {
   const db = new PGlite({ extensions: { pgcrypto, pg_trgm, uuid_ossp, unaccent } });
   await db.exec(STUBS);
   for (const name of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
+    if (opts.before && name >= opts.before) break;
     const raw = readFileSync(new URL(name, MIGRATIONS), 'utf8');
     const sql = (REPAIRS[name] ? repair(raw, REPAIRS[name]) : raw).replace(/CREATE EXTENSION IF NOT EXISTS pg_(cron|net)[^;]*;/gi, '');
     try { await db.exec(sql); } catch (e) { throw new Error(`${name}: ${(e as Error).message}`); }
