@@ -1,8 +1,8 @@
 // Lists V2: reading and saving an item's preset fields (owner-only; see src/lib/presetFields.ts and
 // db/proposals/lists_v2_owner_fields.sql).
 //
-// The two tables don't exist in production yet. Every read here treats "table not found" as "details aren't
-// available": the app then behaves exactly as before, and nothing tries to write them. Values are never put
+// The two tables were applied in production on 2026-11-22 (drizzle 0011). Every read still treats "table not
+// found" as "details aren't available", so a backend without them behaves exactly as before. Values are never put
 // into Notes or any other existing column.
 import { supabase } from '@/integrations/supabase/client';
 import type { FieldDef } from '@/lib/presetFields';

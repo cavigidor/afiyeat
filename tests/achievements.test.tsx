@@ -508,3 +508,45 @@ describe('the unlock queue belongs to one account (CP7)', () => {
     expect(await screen.findByRole('dialog', { name: /Bronze unlocked/ }, { timeout: 4000 })).toBeTruthy();
   }, 12_000);
 });
+
+// ---------------------------------------------------------------------------- CP9: My Restaurants Cuisine
+describe('Around the World with My Restaurants Cuisine (CP9)', () => {
+  const mr = (id: string, name: string, status: 'went_to' | 'to_go', over: Partial<AchievementData['restaurants'][number]> = {}) =>
+    ({ id, name, address: null, latitude: null, longitude: null, apple_place_id: null, place_id: null, category: 'Restaurant', status, ...over });
+
+  it('completed My Restaurants places count their Cuisine; to-go ones and blanks do not', () => {
+    const d = data([], {
+      restaurants: [mr('a', 'Som Tam', 'went_to'), mr('b', 'Luigi', 'went_to'), mr('c', 'Taco Wish', 'to_go'), mr('d', 'No cuisine yet', 'went_to')],
+      restaurantValues: { a: { c_cuisine: 'Thai' }, b: { c_cuisine: 'Italian' }, c: { c_cuisine: 'Mexican' } },
+    });
+    const b = badge(d, 'around_the_world');
+    expect(b.found).toEqual(['Italy', 'Thailand']);
+    expect(b.note).toContain('1 restaurant you’ve been to has no Cuisine yet');
+    expect(b.note ?? '').not.toContain('My Restaurants have no Cuisine field');
+  });
+
+  it('never guesses a cuisine from the name or address', () => {
+    const d = data([], { restaurants: [mr('a', 'Thai Basil', 'went_to', { address: 'Little Italy, NYC' })], restaurantValues: {} });
+    expect(badge(d, 'around_the_world').count).toBe(0);
+  });
+
+  it('a place in both My Restaurants and a Restaurants list counts once, and is "missing" only if neither has a Cuisine', () => {
+    const listCopy = item('rest', 'Som Tam', true, { apple_place_id: 'P1' });
+    const onlyMine = mr('a', 'Som Tam', 'went_to', { apple_place_id: 'P1' });
+    const both = data([listCopy], { restaurants: [onlyMine], restaurantValues: { a: { c_cuisine: 'Thai' } } });
+    both.values = {};
+    expect(badge(both, 'around_the_world')).toMatchObject({ count: 1, found: ['Thailand'] });
+    expect(badge(both, 'around_the_world').note ?? '').not.toContain('no Cuisine yet');
+    expect(badge(both, 'foodie').count).toBe(1);
+    // Different cuisines on the two copies: still one place - the first recognisable one counts.
+    both.values = { [listCopy.id]: { c_cuisine: 'Lao' } };
+    expect(badge(both, 'around_the_world').count).toBe(1);
+  });
+
+  it('where the details table does not exist, behaves as before and explains why', () => {
+    const d = data([], { restaurants: [mr('a', 'Som Tam', 'went_to')], restaurantValues: null });
+    const b = badge(d, 'around_the_world');
+    expect(b.count).toBe(0);
+    expect(b.note).toContain('My Restaurants have no Cuisine field');
+  });
+});

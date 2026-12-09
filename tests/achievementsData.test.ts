@@ -37,8 +37,9 @@ describe('fetchAchievementData', () => {
     expect(eqs).toEqual([
       ['restaurants', 'eq', 'user_id', 'me'], ['custom_lists', 'eq', 'user_id', 'me'], ['custom_list_items', 'eq', 'user_id', 'me'],
       ['custom_list_statuses', 'eq', 'user_id', 'me'], ['custom_list_item_owner_values', 'eq', 'user_id', 'me'],
+      ['restaurant_owner_values', 'eq', 'user_id', 'me'], // CP9: My Restaurants Cuisine
     ]);
-    expect(h.calls.filter((c) => c[1] === 'range')).toHaveLength(5);
+    expect(h.calls.filter((c) => c[1] === 'range')).toHaveLength(6);
   });
 
   it('pages past 1000 rows instead of silently stopping there', async () => {
@@ -65,5 +66,14 @@ describe('fetchAchievementData', () => {
   it('values are keyed by item', async () => {
     h.rows.custom_list_item_owner_values = [{ item_id: 'a', values: { c_cuisine: 'Thai' } }];
     expect((await fetchAchievementData('me')).values).toEqual({ a: { c_cuisine: 'Thai' } });
+  });
+
+  it('CP9: My Restaurants cuisines are keyed by restaurant; a missing table is "not available"', async () => {
+    h.rows.restaurant_owner_values = [{ restaurant_id: 'r1', values: { c_cuisine: 'Thai' } }];
+    expect((await fetchAchievementData('me')).restaurantValues).toEqual({ r1: { c_cuisine: 'Thai' } });
+    h.errors.restaurant_owner_values = { code: 'PGRST205', message: 'Could not find the table' };
+    expect((await fetchAchievementData('me')).restaurantValues).toBeNull();
+    h.errors.restaurant_owner_values = { code: '500', message: 'timeout' };
+    await expect(fetchAchievementData('me')).rejects.toThrow('timeout');
   });
 });

@@ -14,6 +14,11 @@ export const DEMO_SCHEMA: Record<string, { columns: string[]; defaults: Record<s
   "columns": ["user_id", "push_enabled", "updated_at"],
   "defaults": { "push_enabled": true, "updated_at": "__now__" }
  },
+ // My Restaurants Cuisine (db/proposals/my_restaurants_cuisine.sql, not in production yet).
+ "restaurant_owner_values": {
+  "columns": ["restaurant_id", "user_id", "values", "updated_at"],
+  "defaults": { "values": {}, "updated_at": "__now__" }
+ },
  "feedback_submissions": {
   "columns": ["id", "submitter_id", "category", "message", "app_version", "platform", "client_request_id", "created_at"],
   "defaults": { "id": "__uuid__", "created_at": "__now__" }

@@ -23,6 +23,8 @@ export interface AchievementData {
   items: ItemRow[];
   /** item id -> its details (Cuisine, Country, Origin...). Null when item details don't exist on this backend. */
   values: Record<string, ItemValues> | null;
+  /** My Restaurants id -> its details (Cuisine). Null/absent when that table doesn't exist on this backend. */
+  restaurantValues?: Record<string, ItemValues> | null;
 }
 
 /**
@@ -111,7 +113,8 @@ export function experiencesOf(data: AchievementData): Experience[] {
   const listIds = new Set(data.lists.map((l) => l.id));
   return [
     ...data.restaurants.map((r): Experience => ({
-      key: placeKey(r), preset: restaurantPreset(r.category), completed: r.status === 'went_to', values: {}, source: 'restaurants',
+      key: placeKey(r), preset: restaurantPreset(r.category), completed: r.status === 'went_to',
+      values: data.restaurantValues?.[r.id] ?? {}, source: 'restaurants',
     })),
     ...data.items.filter((i) => listIds.has(i.list_id)).map((i): Experience => {
       const preset = listPreset.get(i.list_id) ?? null;
@@ -155,21 +158,33 @@ export function computeAchievements(data: AchievementData) {
   const byPreset = new Map<string, Set<string>>();
   for (const x of doneCounted) if (x.preset) byPreset.set(x.preset, (byPreset.get(x.preset) ?? new Set()).add(x.key));
 
-  const countries = (xs: Experience[], field: string, read: (v: unknown) => string | null) => {
-    const found = new Map<string, string>();
+  /**
+   * Countries from a detail field, once per real thing: a restaurant saved in My Restaurants and in a
+   * Restaurants list is one place - its cuisine counts once, and it's "missing" only if no copy has one.
+   * `sources` limits which records can carry the field (My Restaurants only has Cuisine where its details
+   * table exists).
+   */
+  const countries = (xs: Experience[], field: string, read: (v: unknown) => string | null, sources: Set<Experience['source']>) => {
+    const byKey = new Map<string, unknown[]>();
+    for (const x of xs) {
+      if (!sources.has(x.source)) continue;
+      const list = byKey.get(x.key) ?? [];
+      const raw = x.values[field];
+      if (raw != null && raw !== '') list.push(raw);
+      byKey.set(x.key, list);
+    }
+    const found = new Set<string>();
     let missing = 0;
     let unclear = 0;
-    // One country per real thing, even if it's in two lists.
-    const seen = new Set<string>();
-    for (const x of xs) {
-      if (x.source !== 'list' || seen.has(x.key)) continue;
-      const raw = x.values[field];
-      if (raw == null || raw === '') { missing += 1; continue; }
-      const c = read(raw);
-      if (c) { found.set(c, c); seen.add(x.key); } else unclear += 1;
+    for (const raws of byKey.values()) {
+      if (raws.length === 0) { missing += 1; continue; }
+      const c = raws.map(read).find((v): v is string => !!v);
+      if (c) found.add(c); else unclear += 1;
     }
-    return { found: [...found.keys()].sort(), missing, unclear };
+    return { found: [...found].sort(), missing, unclear };
   };
+  const LIST_ONLY = new Set<Experience['source']>(['list']);
+  const cuisineSources = new Set<Experience['source']>(data.restaurantValues ? ['list', 'restaurants'] : ['list']);
 
   const metric: Record<MetricId, { count: number; note?: string; found?: string[]; needsDetails?: boolean }> = {
     completed: { count: distinct(doneCounted) },
@@ -182,8 +197,9 @@ export function computeAchievements(data: AchievementData) {
     booksRead: { count: distinct(inPreset('books')) },
     activitiesDone: { count: distinct(inPreset('things_to_do')) },
     cuisineCountries: (() => {
-      const r = countries(inPreset('restaurants'), 'c_cuisine', cuisineCountry);
-      const fromMyRestaurants = inPreset('restaurants').filter((x) => x.source === 'restaurants').length;
+      const r = countries(inPreset('restaurants'), 'c_cuisine', cuisineCountry, cuisineSources);
+      // Only where My Restaurants can't hold a Cuisine yet (its details table isn't on this backend).
+      const fromMyRestaurants = data.restaurantValues ? 0 : inPreset('restaurants').filter((x) => x.source === 'restaurants').length;
       const notes = [
         r.missing ? `${plural(r.missing, 'restaurant', 'restaurants')} you’ve been to ${r.missing === 1 ? 'has' : 'have'} no Cuisine yet - add one to count it.` : '',
         r.unclear ? `${plural(r.unclear, 'cuisine', 'cuisines')} couldn’t be matched to one country (e.g. “Asian”, “Fusion”). Use a country’s cuisine, like “Thai”.` : '',
@@ -192,7 +208,7 @@ export function computeAchievements(data: AchievementData) {
       return { count: r.found.length, found: r.found, note: notes.join(' ') || undefined, needsDetails: true };
     })(),
     countriesVisited: (() => {
-      const r = countries(inPreset('travel'), 'c_country', travelCountry);
+      const r = countries(inPreset('travel'), 'c_country', travelCountry, LIST_ONLY);
       const notes = [
         r.missing ? `${plural(r.missing, 'visited place has', 'visited places have')} no Country yet - add one to count it.` : '',
         r.unclear ? `${plural(r.unclear, 'country', 'countries')} weren’t recognised. Write the country’s name, like “Japan”.` : '',
@@ -200,7 +216,7 @@ export function computeAchievements(data: AchievementData) {
       return { count: r.found.length, found: r.found, note: notes.join(' ') || undefined, needsDetails: true };
     })(),
     coffeeOrigins: (() => {
-      const r = countries(inPreset('coffee_beans'), 'c_origin', coffeeOrigin);
+      const r = countries(inPreset('coffee_beans'), 'c_origin', coffeeOrigin, LIST_ONLY);
       const notes = [
         r.missing ? `${plural(r.missing, 'coffee you’ve tried has', 'coffees you’ve tried have')} no Origin yet - add where it was grown.` : '',
         r.unclear ? `${plural(r.unclear, 'origin', 'origins')} couldn’t be matched to one country (blends don’t count).` : '',

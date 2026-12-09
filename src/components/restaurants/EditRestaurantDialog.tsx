@@ -38,6 +38,9 @@ import { blockedByContentFilter } from '@/lib/contentFilter';
 import { placeColumnsForEdit, type AppleFilled } from '@/lib/appleMaps';
 import { Spinner } from '@/components/ui/spinner';
 import { errorMessage } from '@/lib/utils';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CuisineField } from './CuisineField';
+import { CUISINE_QUERY, fetchRestaurantCuisine, saveRestaurantCuisine } from '@/lib/restaurantDetails';
 
 const formSchema = z.object({
   name: z.string().min(1, 'Restaurant name is required'),
@@ -153,6 +156,18 @@ export function EditRestaurantDialog({
 }: EditRestaurantDialogProps) {
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
+  const queryClient = useQueryClient();
+  // Cuisine (CP9): owner-only, separate from the restaurant row; absent where its table doesn't exist.
+  const cuisineQuery = useQuery({
+    queryKey: [CUISINE_QUERY, restaurant?.id],
+    queryFn: () => fetchRestaurantCuisine(restaurant!.id),
+    enabled: open && !!restaurant,
+  });
+  const savedCuisine = cuisineQuery.data?.available ? cuisineQuery.data.cuisine : '';
+  const [cuisine, setCuisine] = useState('');
+  useEffect(() => {
+    if (open) setCuisine(savedCuisine);
+  }, [open, savedCuisine]);
   
   // Emoji index for the rating slider only - price is now a plain 4-box
   // picker with no emoji thumb.
@@ -226,7 +241,15 @@ export function EditRestaurantDialog({
 
       if (error) throw error;
 
-      toast.success('Restaurant updated successfully!');
+      // Only touched when it changed, and only where it exists. The restaurant is saved either way.
+      let cuisineFailed = false;
+      if (cuisineQuery.data?.available && cuisine.trim() !== savedCuisine.trim()) {
+        cuisineFailed = !(await saveRestaurantCuisine(user.id, restaurant.id, cuisine));
+        void queryClient.invalidateQueries({ queryKey: [CUISINE_QUERY] });
+      }
+
+      if (cuisineFailed) toast.warning("Restaurant updated, but the cuisine couldn't be saved. Try again.");
+      else toast.success('Restaurant updated successfully!');
       onOpenChange(false);
       onSuccess();
     } catch (error) {
@@ -351,6 +374,8 @@ export function EditRestaurantDialog({
                 )}
               />
             )}
+
+            {cuisineQuery.data?.available && <CuisineField value={cuisine} onChange={setCuisine} />}
 
             <FormField
               control={form.control}

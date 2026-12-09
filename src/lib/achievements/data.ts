@@ -25,7 +25,11 @@ async function all<T>(query: () => Builder): Promise<T[]> {
 
 export async function fetchAchievementData(userId: string): Promise<AchievementData> {
   const db = supabase as unknown as { from: (t: string) => Builder };
-  const [restaurants, lists, items, statuses, values] = await Promise.all([
+  const optional = <T,>(p: Promise<T>) => p.catch((error) => {
+    if (isMissingTable(error, error?.status)) return null;
+    throw error;
+  });
+  const [restaurants, lists, items, statuses, values, restaurantValues] = await Promise.all([
     all<RestaurantRow>(() => db.from('restaurants').select('id, name, address, latitude, longitude, apple_place_id, place_id, category, status').eq('user_id', userId).order('id')),
     all<ListRow>(() => db.from('custom_lists').select('id, icon').eq('user_id', userId).order('id')),
     all<ItemRow>(() => db.from('custom_list_items').select('id, list_id, name, address, latitude, longitude, apple_place_id, status_id').eq('user_id', userId).order('id')),
@@ -38,6 +42,9 @@ export async function fetchAchievementData(userId: string): Promise<AchievementD
         if (isMissingTable(error, error?.status)) return null;
         throw error;
       }),
+    // My Restaurants Cuisine (CP9, db/proposals/my_restaurants_cuisine.sql): null where the table doesn't exist.
+    optional(all<{ restaurant_id: string; values: ItemValues }>(() => db.from('restaurant_owner_values').select('restaurant_id, values').eq('user_id', userId).order('restaurant_id'))
+      .then((rows) => Object.fromEntries(rows.map((r) => [r.restaurant_id, r.values ?? {}])))),
   ]);
-  return { restaurants, lists, items, statuses, values };
+  return { restaurants, lists, items, statuses, values, restaurantValues };
 }

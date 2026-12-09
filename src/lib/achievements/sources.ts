@@ -6,5 +6,5 @@
  */
 export const ACHIEVEMENT_SOURCES = new Set([
   'custom_list_items', 'custom_list_values', 'custom_lists', 'custom_list_item_counts', 'restaurants', 'restaurant_count', 'explore-my-saved',
-  'custom_list_statuses',
+  'custom_list_statuses', 'restaurant-cuisine',
 ]);

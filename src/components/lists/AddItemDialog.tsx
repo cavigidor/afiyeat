@@ -51,6 +51,8 @@ import {
   rememberDestination,
   type AddDestination,
 } from '@/lib/addDestinations';
+import { CuisineField } from '@/components/restaurants/CuisineField';
+import { cuisineAvailable, CUISINE_QUERY } from '@/lib/restaurantDetails';
 import { photoUploadWarning, saveCustomListItem, saveRestaurant, saveSharedListItem, type SaveResult } from '@/lib/listItemSave';
 
 const PRICE_LABELS = ['<$30', '<$50', '<$100', '$100+'];
@@ -205,6 +207,14 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
   const [startCategory, setStartCategory] = useState<string | null>(null);
   const [legacyPlaceId, setLegacyPlaceId] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
+  const [cuisine, setCuisine] = useState('');
+  // My Restaurants Cuisine (CP9): shown only where its owner-only table exists.
+  const { data: cuisineOk = false } = useQuery({
+    queryKey: [CUISINE_QUERY, 'available'],
+    queryFn: cuisineAvailable,
+    enabled: open && !!user && dest.kind === 'restaurants',
+    staleTime: 10 * 60 * 1000,
+  });
   const [priceLevel, setPriceLevel] = useState<number | null>(null);
   const [priceManual, setPriceManual] = useState('');
   const [rating, setRating] = useState<number | null>(null);
@@ -273,6 +283,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
       start && !start.apple_place_id && start.place_id && !start.place_id.startsWith('nm:') ? start.place_id : null,
     );
     setNotes('');
+    setCuisine('');
     setPriceLevel(null);
     setPriceManual('');
     setRating(null);
@@ -370,6 +381,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
         notes,
         category: picked?.category ?? startCategory,
         photos,
+        cuisine: cuisineOk ? cuisine : null,
       });
     } else if (target.kind === 'custom') {
       result = await saveCustomListItem(user.id, target.list, item, {
@@ -406,7 +418,8 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
     void hapticSuccess();
     rememberDestination(target.key);
     invalidateDestination(target);
-    const warning = photoUploadWarning(result.photos);
+    if (target.kind === 'restaurants') void queryClient.invalidateQueries({ queryKey: [CUISINE_QUERY] });
+    const warning = photoUploadWarning(result.photos) ?? (result.detailsFailed ? `Added to ${target.label}, but the cuisine couldn't be saved. Add it from Edit.` : null);
     const notify = warning ? toast.warning : toast.success;
     notify(warning ?? `Added to ${target.label}`, {
       action: { label: 'View', onClick: () => navigate(destinationPath(target)) },
@@ -616,6 +629,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
               <TagMultiSelect options={folders} value={folderIds} onChange={setFolderIds} />
             </div>
           )}
+          {dest.kind === 'restaurants' && cuisineOk && <CuisineField value={cuisine} onChange={setCuisine} />}
           {dest.kind === 'custom' && types.length > 0 && (
             <div className="space-y-2">
               <Label>Types</Label>

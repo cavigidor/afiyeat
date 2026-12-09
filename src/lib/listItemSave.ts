@@ -1,3 +1,4 @@
+import { saveRestaurantCuisine } from '@/lib/restaurantDetails';
 import { supabase } from '@/integrations/supabase/client';
 import { uploadCustomListPhotos, uploadRestaurantPhotos, type PhotoUploadResult } from '@/lib/photoUpload';
 import {
@@ -22,7 +23,7 @@ import type { CustomList } from '@/components/lists/CreateListDialog';
 // Discriminated on a string (not a boolean) so it narrows without
 // strictNullChecks, which this project doesn't enable.
 export type SaveResult =
-  | { status: 'saved'; id: string; photos: PhotoUploadResult }
+  | { status: 'saved'; id: string; photos: PhotoUploadResult; detailsFailed?: boolean }
   | { status: 'duplicate' }
   | { status: 'error'; error: unknown };
 
@@ -70,6 +71,8 @@ export interface RestaurantFields {
   /** Apple POI category of a searched place. */
   category?: string | null;
   photos?: File[];
+  /** Optional Cuisine (CP9), saved owner-only in restaurant_owner_values. */
+  cuisine?: string | null;
 }
 
 export async function saveRestaurant(userId: string, item: ItemBasics, fields: RestaurantFields): Promise<SaveResult> {
@@ -112,7 +115,9 @@ export async function saveRestaurant(userId: string, item: ItemBasics, fields: R
     // place appears on lists and maps straight away.
     if (restaurant.apple_place_id) void resolveApplePlaces([restaurant.apple_place_id]);
     const photos = await uploadRestaurantPhotos(userId, restaurant.id, fields.photos ?? []);
-    return { status: 'saved', id: restaurant.id, photos };
+    // The place is saved either way; a Cuisine that couldn't be saved is only warned about.
+    const detailsFailed = fields.cuisine?.trim() ? !(await saveRestaurantCuisine(userId, restaurant.id, fields.cuisine)) : false;
+    return { status: 'saved', id: restaurant.id, photos, ...(detailsFailed ? { detailsFailed } : {}) };
   } catch (error) {
     return { status: 'error', error };
   }
