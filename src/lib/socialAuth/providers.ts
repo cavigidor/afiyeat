@@ -12,7 +12,10 @@ import { APPLE_ON_IOS, APPLE_ON_WEB, type SocialProvider } from './config';
 // place shows nothing new and can't strand a new account at setup.
 //
 // The last answer is remembered so the buttons don't pop in late on the
-// next visit; a fresh answer replaces it in the background.
+// next visit; a fresh answer replaces it in the background. CP15: if that
+// fresh check fails, the buttons are hidden (email always stays), and every
+// sign-in or connect asks the backend again before it starts
+// (assertProviderReady), so a remembered answer can never start a flow.
 
 const CACHE_KEY = 'afiyeat-auth-providers';
 const TIMEOUT_MS = 5000;
@@ -39,8 +42,11 @@ export function visibleProviders(
   const list: SocialProvider[] = [];
   // Apple first: App Store guideline 4.8 wants it offered at least as
   // prominently as any other third-party sign-in.
-  if (enabled.apple && (platform.native || platform.appleOnWeb)) list.push('apple');
-  if (enabled.google) list.push('google');
+  const apple = enabled.apple && (platform.native || platform.appleOnWeb);
+  if (apple) list.push('apple');
+  // In the iPhone app, Google is offered only alongside Sign in with Apple
+  // (App Review Guideline 4.8). The website has no such rule.
+  if (enabled.google && (!platform.native || apple)) list.push('google');
   return list;
 }
 
@@ -52,6 +58,14 @@ function readCache(): EnabledProviders | null {
     return { apple: value.apple === true, google: value.google === true };
   } catch {
     return null;
+  }
+}
+
+function clearCache(): void {
+  try {
+    localStorage.removeItem(CACHE_KEY);
+  } catch {
+    /* ignore */
   }
 }
 
@@ -113,7 +127,13 @@ export function useSocialProviders(): SocialProvider[] {
   useEffect(() => {
     let active = true;
     void fetchEnabledProviders().then((value) => {
-      if (active && value) setEnabled(value);
+      if (!active) return;
+      if (value) setEnabled(value);
+      else {
+        // No current answer: hide the buttons rather than trust an old one.
+        clearCache();
+        setEnabled(NONE);
+      }
     });
     return () => {
       active = false;
@@ -121,4 +141,27 @@ export function useSocialProviders(): SocialProvider[] {
   }, []);
 
   return visibleProviders(enabled, { native: isNative(), appleOnWeb: APPLE_ON_WEB, appleOnIos: APPLE_ON_IOS });
+}
+
+export class ProviderNotReadyError extends Error {
+  code = 'provider_not_ready';
+  constructor(provider: SocialProvider) {
+    super(`provider_not_ready: ${provider}`);
+  }
+}
+
+/**
+ * Asks the backend, right now, whether this provider can be used here, and
+ * throws ProviderNotReadyError if not (or if the backend can't be reached).
+ * Every sign-in and connect calls this before starting, so a remembered
+ * answer never starts a flow.
+ */
+export async function assertProviderReady(provider: SocialProvider): Promise<void> {
+  const value = await fetchEnabledProviders();
+  if (!value) {
+    clearCache();
+    throw new ProviderNotReadyError(provider);
+  }
+  const offered = visibleProviders(value, { native: isNative(), appleOnWeb: APPLE_ON_WEB, appleOnIos: APPLE_ON_IOS });
+  if (!offered.includes(provider)) throw new ProviderNotReadyError(provider);
 }

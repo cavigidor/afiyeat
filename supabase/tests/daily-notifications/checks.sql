@@ -379,6 +379,10 @@ declare
   before_sent int := (select count(*) from public.daily_push_sent);
   r text;
 begin
+  -- uid 20 has two phones: refused, nothing sent.
+  if public.send_daily_push_test(pg_temp.uid(20), 'morning_explore') <> 'multiple_devices' then raise exception 'sent to an account with two devices'; end if;
+  if (select count(*) from public.sent_log) <> 0 then raise exception 'a multi-device refusal still sent'; end if;
+  delete from public.device_tokens where token = 'tok-20b';
   r := public.send_daily_push_test(pg_temp.uid(20), 'morning_explore');
   if r <> 'sent' then raise exception 'test push to an opted-in account returned %', r; end if;
   if (select count(*) from public.sent_log) <> 1
@@ -402,6 +406,7 @@ begin
     if sqlerrm not like 'send_daily_push_test:%' then raise; end if;
   end;
   if (select count(*) from public.sent_log) <> 1 then raise exception 'a refused test still sent'; end if;
+  insert into public.device_tokens (user_id, token) values (pg_temp.uid(20), 'tok-20b');
 end $$;
 set role authenticated;
 do $$
@@ -411,4 +416,4 @@ begin
 exception when insufficient_privilege then null;
 end $$;
 reset role;
-\echo 'ok  9  targeted test push: only the named account, only with its consent and a device, no daily send recorded, scheduler-only'
+\echo 'ok  9  targeted test push: only the named account with exactly one device and its consent, no daily send recorded, scheduler-only'

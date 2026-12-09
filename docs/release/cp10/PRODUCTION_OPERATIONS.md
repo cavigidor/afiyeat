@@ -1,5 +1,7 @@
 # Afiyeat production operations (CP1–CP10, consolidated)
 
+> **Superseded by `docs/release/cp15/PRODUCTION_CHECKLIST.md`** (CP15). Kept for history; its T1 procedure is replaced there (exactly-one-device rule, schedules off).
+
 This replaces `docs/release/cp9/PRODUCTION_READINESS.md`. Every CP9 row is still here, and the CP10 rows are
 marked **new**. **Nothing in this file has been run.** Each row needs the owner's explicit approval at the time
 it's done.

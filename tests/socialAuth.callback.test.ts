@@ -103,6 +103,9 @@ describe('provider availability', () => {
     expect(visibleProviders(both, { native: false, appleOnWeb: true, appleOnIos: 'native' })).toEqual(['apple', 'google']);
     expect(visibleProviders(both, { native: false, appleOnWeb: false, appleOnIos: 'native' })).toEqual(['google']);
     expect(visibleProviders({ apple: false, google: false }, { native: true, appleOnWeb: true, appleOnIos: 'native' })).toEqual([]);
+    // CP15: the iPhone app never offers Google without Sign in with Apple; the website may.
+    expect(visibleProviders({ apple: false, google: true }, { native: true, appleOnWeb: true, appleOnIos: 'native' })).toEqual([]);
+    expect(visibleProviders({ apple: false, google: true }, { native: false, appleOnWeb: true, appleOnIos: 'native' })).toEqual(['google']);
   });
 
   it('labels buttons per provider guidelines', () => {

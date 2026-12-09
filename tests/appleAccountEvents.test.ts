@@ -75,8 +75,24 @@ describe('verifying Apple notifications', () => {
     await verifyAppleNotification(await sign(claims()), AUD, fetchKeys, NOW);
     await verifyAppleNotification(await sign(claims()), AUD, fetchKeys, NOW + 10);
     expect(keyFetches).toBe(1);
+    // An unknown key id within a minute of the last fetch doesn't refetch (junk can't hammer Apple) ...
     await verifyAppleNotification(await sign(claims(), { kid: 'rotated' }), AUD, fetchKeys, NOW + 20);
+    expect(keyFetches).toBe(1);
+    // ... after that it does, once.
+    await verifyAppleNotification(await sign(claims(), { kid: 'rotated' }), AUD, fetchKeys, NOW + 120);
     expect(keyFetches).toBe(2);
+  });
+
+  it("Apple's keys unreachable: a retryable failure (503), not a rejection", async () => {
+    const down = async () => { throw new TypeError('fetch failed'); };
+    const r = await verifyAppleNotification(await sign(claims()), AUD, down, NOW);
+    expect(r).toEqual({ ok: false, reason: 'Apple keys unavailable', retry: true });
+    const bad = async () => new Response('oops', { status: 502 });
+    expect(await verifyAppleNotification(await sign(claims()), AUD, bad, NOW)).toMatchObject({ retry: true });
+    const empty = async () => new Response(JSON.stringify({ keys: [] }));
+    expect(await verifyAppleNotification(await sign(claims()), AUD, empty, NOW)).toMatchObject({ retry: true });
+    // A forged notification is still a plain rejection.
+    expect(await verifyAppleNotification(await sign(claims(), { key: otherPriv }), AUD, fetchKeys, NOW)).toEqual({ ok: false, reason: 'bad signature' });
   });
 });
 
@@ -90,9 +106,10 @@ describe('handling an event (handle_apple_account_event)', () => {
   beforeAll(async () => {
     db = await replayMigrations();
     await db.exec(`
-      CREATE TABLE auth.identities (id text PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, provider text NOT NULL, provider_id text, identity_data jsonb);
-      CREATE TABLE auth.sessions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL);
-      CREATE TABLE auth.refresh_tokens (id bigserial PRIMARY KEY, user_id varchar(255), session_id uuid);`);
+      CREATE TABLE auth.identities (id text PRIMARY KEY, user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, provider text NOT NULL, provider_id text, identity_data jsonb,
+        last_sign_in_at timestamptz, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+      CREATE TABLE auth.sessions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, created_at timestamptz DEFAULT now(), not_after timestamptz);
+      CREATE TABLE auth.refresh_tokens (id bigserial PRIMARY KEY, user_id varchar(255), session_id uuid, created_at timestamptz DEFAULT now());`);
     await db.exec(readFileSync(new URL('../db/proposals/social_sign_in/apple_account_events.sql', import.meta.url), 'utf8'));
     await db.exec(readFileSync(new URL('../db/proposals/social_sign_in/apple_account_events.sql', import.meta.url), 'utf8'));
     for (const u of [U, OTHER]) {
@@ -101,7 +118,11 @@ describe('handling an event (handle_apple_account_event)', () => {
       await q(`INSERT INTO auth.refresh_tokens (user_id) VALUES ($1)`, [u]);
       await q(`INSERT INTO device_tokens (user_id, token, platform) VALUES ($1, $2, 'ios')`, [u, `${u.slice(-1)}`.repeat(64)]);
     }
-    await q(`INSERT INTO auth.identities (id, user_id, provider, provider_id, identity_data) VALUES ('a1', $1, 'apple', 'sub-u', '{"sub":"sub-u"}')`, [U]);
+    await q(`INSERT INTO auth.identities (id, user_id, provider, provider_id, identity_data, created_at, last_sign_in_at) VALUES ('a1', $1, 'apple', 'sub-u', '{"sub":"sub-u"}', now() - interval '30 days', now() - interval '2 days')`, [U]);
+    // Everything above existed before "now"; make that explicit for the ordering tests.
+    await q(`UPDATE auth.sessions SET created_at = now() - interval '1 day'`);
+    await q(`UPDATE auth.refresh_tokens SET created_at = now() - interval '1 day'`);
+    await q(`UPDATE device_tokens SET created_at = now() - interval '1 day', updated_at = now() - interval '1 day'`);
   }, 180_000);
   afterAll(async () => { await db?.close(); });
 
@@ -115,6 +136,32 @@ describe('handling an event (handle_apple_account_event)', () => {
     // Nobody else is touched.
     expect((await q(`SELECT 1 FROM auth.sessions WHERE user_id = $1`, [OTHER])).length).toBe(1);
     expect((await q(`SELECT 1 FROM device_tokens WHERE user_id = $1`, [OTHER])).length).toBe(1);
+  });
+
+  it('a late revocation for an older moment ends only what existed then; newer sessions and devices stay', async () => {
+    const at = (offset: string) => q<{ r: Record<string, unknown> }>(`SELECT handle_apple_account_event($1, 'consent-revoked', 'sub-u', now() - $2::interval) AS r`, [`late-${offset}`, offset]).then((r) => r[0].r);
+    // A new session and device after a 1-day-old event (the person signed in again with email, say).
+    await q(`INSERT INTO auth.sessions (user_id, created_at) VALUES ($1, now() - interval '1 hour')`, [U]);
+    await q(`INSERT INTO device_tokens (user_id, token, platform) VALUES ($1, $2, 'ios')`, [U, 'n'.repeat(64)]);
+    // Identity's last Apple sign-in (2 days ago) is before this event (1 day ago): it applies...
+    expect(await at('1 day')).toMatchObject({ action: 'sessions_ended' });
+    // ...but only to what existed a day ago.
+    expect((await q(`SELECT 1 FROM auth.sessions WHERE user_id = $1`, [U])).length).toBe(1);
+    expect((await q(`SELECT 1 FROM device_tokens WHERE user_id = $1`, [U])).length).toBe(1);
+  });
+
+  it('a revocation older than the latest Apple sign-in is ignored (re-authorized since)', async () => {
+    const r = await q<{ r: Record<string, unknown> }>(`SELECT handle_apple_account_event('old-1', 'consent-revoked', 'sub-u', now() - interval '3 days') AS r`).then((x) => x[0].r);
+    expect(r).toMatchObject({ action: 'stale_ignored', linked: true });
+    expect((await q(`SELECT 1 FROM auth.sessions WHERE user_id = $1`, [U])).length).toBe(1);
+    expect((await q(`SELECT 1 FROM device_tokens WHERE user_id = $1`, [U])).length).toBe(1);
+  });
+
+  it('other sign-in methods and data are never touched', async () => {
+    await q(`INSERT INTO auth.identities (id, user_id, provider, provider_id, identity_data) VALUES ('e1', $1::uuid, 'email', $1::text, '{}')`, [U]);
+    await handle('j-acct', 'account-deleted', 'sub-u');
+    expect((await q(`SELECT provider FROM auth.identities WHERE user_id = $1 ORDER BY 1`, [U])).map((r) => r.provider)).toEqual(['apple', 'email']);
+    expect((await q(`SELECT 1 FROM restaurants WHERE user_id = $1`, [U])).length).toBe(1);
   });
 
   it('each notification is processed once; the raw Apple subject is never stored', async () => {

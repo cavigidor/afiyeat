@@ -1,16 +1,16 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { cacheHoursFrom, ID_PATTERN, QuotaError, resolvePlaces, type PlaceDetails } from "./resolve.ts";
 
 // Apple Maps for Afiyeat: map tokens, place search and place details.
 //
 // Apple's terms (Developer Program License Agreement, Attachment 6) let us
 // keep a place's Apple Place ID permanently, but other Apple map data only
 // temporarily. So this function is the only thing that talks to Apple, and
-// the only writer of public.place_cache, where details live for a short,
-// configurable time (CP10: APPLE_PLACE_CACHE_HOURS, default 1 hour, at most
-// 24; 0 = no shared cache) purely so the same place isn't fetched again and
-// again within one browsing session. It replaced a 7-day cache, for which
-// no allowance was established.
+// the only writer of public.place_cache. Release setting (CP15): NO shared
+// server copy - APPLE_PLACE_CACHE_HOURS defaults to 0, and a missing, empty
+// or invalid value also means 0. (It replaced a 7-day cache, for which no
+// allowance was established.) Resolution rules live in ./resolve.ts.
 //
 // Secrets: APPLE_MAPS_KEY_ID, APPLE_MAPS_PRIVATE_KEY (.p8 contents) and
 // APNS_TEAM_ID (same Apple developer team as push notifications).
@@ -19,7 +19,9 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 //   mapkit-token  -> { token, expiresAt }      short-lived MapKit JS token
 //   search        -> { results: PlaceResult[] } signed-in users only
 //   resolve       -> { places: Record<id, PlaceDetails>, missing: string[] }
-//                    signed-in only; only places the caller can see on a saved record
+//                    signed-in only; only places the caller can see in the app;
+//                    { limited: true } when a quota stopped it, { unavailable: true } when
+//                    the visibility check failed (nothing looked up)
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -28,16 +30,11 @@ const corsHeaders = {
 };
 
 const APPLE_API = "https://maps-api.apple.com";
-const CACHE_TTL_HOURS = (() => {
-  const v = Number(Deno.env.get("APPLE_PLACE_CACHE_HOURS") ?? "1");
-  return Number.isFinite(v) ? Math.min(Math.max(v, 0), 24) : 1;
-})();
+const CACHE_TTL_HOURS = cacheHoursFrom(Deno.env.get("APPLE_PLACE_CACHE_HOURS"));
 // Apple's free quota is 25,000 service calls a day, shared with MapKit JS
 // services used in the browser. Stop well short of it so a busy day
 // degrades to "details unavailable" rather than a hard Apple 429.
 const DAILY_CALL_CAP = 20000;
-const RESOLVE_BATCH = 20;
-const MAX_RESOLVE_IDS = 200;
 // Origins MapKit JS maps may load on: the website, Lovable previews, and
 // the iOS app's WebView (capacitor://localhost).
 const MAPKIT_ORIGINS =
@@ -56,7 +53,6 @@ const FOOD_CATEGORIES = [
   "Nightlife",
 ];
 
-const ID_PATTERN = /^[A-Za-z0-9._-]{4,80}$/;
 
 class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -162,7 +158,7 @@ async function spendQuota(admin: SupabaseClient, calls: number): Promise<void> {
     console.error("apple_maps_try_spend failed:", error.message);
     throw new HttpError(503, "Apple Maps is unavailable right now.");
   }
-  if (!data) throw new HttpError(503, "Place search is busy today. Please try again later.");
+  if (!data) throw new QuotaError("Afiyeat's daily Apple Maps cap was reached.");
 }
 
 async function appleGet(admin: SupabaseClient, path: string, params: URLSearchParams) {
@@ -172,7 +168,7 @@ async function appleGet(admin: SupabaseClient, path: string, params: URLSearchPa
   if (resp.status === 401) {
     resp = await fetch(url, { headers: { Authorization: `Bearer ${await getAccessToken(true)}` } });
   }
-  if (resp.status === 429) throw new HttpError(503, "Place search is busy today. Please try again later.");
+  if (resp.status === 429) throw new QuotaError("Apple's rate limit was reached.");
   if (!resp.ok) {
     console.error("Apple Maps error:", path, resp.status, (await resp.text()).slice(0, 300));
     throw new HttpError(502, "Apple Maps is unavailable right now.");
@@ -184,15 +180,6 @@ async function appleGet(admin: SupabaseClient, path: string, params: URLSearchPa
 // Shapes
 // ---------------------------------------------------------------------
 
-interface PlaceDetails {
-  id: string;
-  name: string | null;
-  address: string | null;
-  latitude: number | null;
-  longitude: number | null;
-  category: string | null;
-  countryCode: string | null;
-}
 
 interface ApplePlaceJson {
   id?: unknown;
@@ -285,104 +272,66 @@ async function search(admin: SupabaseClient, body: RequestBody) {
 
 async function resolve(admin: SupabaseClient, body: RequestBody, req: Request) {
   await requireUser(req);
-  let requested: string[] = Array.from(
-    new Set(
-      (Array.isArray(body?.ids) ? body.ids : [])
-        .filter((id: unknown): id is string => typeof id === "string" && ID_PATTERN.test(id)),
-    ),
-  ).slice(0, MAX_RESOLVE_IDS) as string[];
-  if (requested.length === 0) return { places: {}, missing: [] };
-
-  // CP10: only places the caller can see on a saved record (row-level
-  // security decides, through the caller's own session), so signed-in
-  // people can't pull Apple data for arbitrary places in bulk.
+  // The visibility check runs as the caller (their own session), so
+  // row-level security and the caller's Explore rules decide.
   const asCaller = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
     global: { headers: { Authorization: req.headers.get("authorization") ?? "" } },
     auth: { persistSession: false },
   });
-  const { data: visible, error: visibleError } = await asCaller.rpc("apple_place_ids_visible", { p_ids: requested });
-  if (visibleError) {
-    // Before db/proposals/apple_maps_cache_access.sql is applied the function
-    // doesn't exist: keep today's rule (places someone saved) below.
-    if (!/apple_place_ids_visible|PGRST202|42883/.test(`${visibleError.code} ${visibleError.message}`)) {
-      console.error("apple_place_ids_visible failed:", visibleError.message);
-      return { places: {}, missing: requested };
-    }
-  } else {
-    const allowed = new Set((visible ?? []).map((r: { apple_place_id: string }) => r.apple_place_id));
-    requested = requested.filter((id) => allowed.has(id));
-    if (requested.length === 0) return { places: {}, missing: [] };
-  }
-
-  const places: Record<string, PlaceDetails> = {};
-
-  if (CACHE_TTL_HOURS > 0) {
-    // Only rows fetched within the current retention, whatever expiry older rows carry.
-    const { data: cached, error: cacheError } = await admin
-      .from("place_cache")
-      .select("*")
-      .in("apple_place_id", requested)
-      .gt("expires_at", new Date().toISOString())
-      .gt("fetched_at", new Date(Date.now() - CACHE_TTL_HOURS * 3600_000).toISOString());
-    if (cacheError) console.error("place_cache read failed:", cacheError.message);
-    for (const row of cached ?? []) places[row.apple_place_id] = fromCacheRow(row);
-  }
-
-  let toFetch = requested.filter((id) => !places[id]);
-  if (toFetch.length > 0) {
-    // Only look up places someone has actually saved, so this endpoint
-    // can't be used to query arbitrary IDs on Afiyeat's quota.
-    const { data: referenced, error: refError } = await admin.rpc("apple_place_is_referenced", {
-      p_ids: toFetch,
-    });
-    if (refError) {
-      console.error("apple_place_is_referenced failed:", refError.message);
-      toFetch = [];
-    } else {
-      toFetch = (referenced ?? []).map((r: { apple_place_id: string }) => r.apple_place_id);
-    }
-  }
-
-  const expiresAt = new Date(Date.now() + CACHE_TTL_HOURS * 3600_000).toISOString();
-  for (let i = 0; i < toFetch.length; i += RESOLVE_BATCH) {
-    const batch = toFetch.slice(i, i + RESOLVE_BATCH);
-    let data;
-    try {
-      data = await appleGet(admin, "/v1/place", new URLSearchParams({ ids: batch.join(","), lang: "en-US" }));
-    } catch (err) {
-      // Partial results are better than none; the rest stay "missing".
-      console.error("Place lookup batch failed:", err instanceof Error ? err.message : err);
-      break;
-    }
-    const rows = [];
-    for (const raw of Array.isArray(data?.results) ? data.results : []) {
-      const details = toDetails(raw);
-      if (!details) continue;
-      // A place can come back under a newer ID; map it to whichever
-      // requested ID it answers so the caller finds it.
-      const altIds = (raw as ApplePlaceJson).alternateIds;
-      const alternates = Array.isArray(altIds) ? altIds.filter((x): x is string => typeof x === "string") : [];
-      const answers = batch.find((id) => id === details.id || alternates.includes(id)) ?? details.id;
-      places[answers] = { ...details, id: answers };
-      rows.push({
-        apple_place_id: answers,
-        name: details.name,
-        address: details.address,
-        latitude: details.latitude,
-        longitude: details.longitude,
-        category: details.category,
-        country_code: details.countryCode,
-        fetched_at: new Date().toISOString(),
-        expires_at: expiresAt,
-      });
-    }
-    if (rows.length > 0 && CACHE_TTL_HOURS > 0) {
-      const { error } = await admin.from("place_cache").upsert(rows, { onConflict: "apple_place_id" });
-      if (error) console.error("place_cache upsert failed:", error.message);
-    }
-  }
-
-  return { places, missing: requested.filter((id) => !places[id]) };
+  return await resolvePlaces(body?.ids, CACHE_TTL_HOURS, {
+    async visibleIds(ids) {
+      const { data, error } = await asCaller.rpc("apple_place_ids_visible", { p_ids: ids });
+      if (error) throw new Error(error.message);
+      return (data ?? []).map((r: { apple_place_id: string }) => r.apple_place_id);
+    },
+    async readCache(ids, hours) {
+      const { data, error } = await admin
+        .from("place_cache")
+        .select("*")
+        .in("apple_place_id", ids)
+        .gt("expires_at", new Date().toISOString())
+        .gt("fetched_at", new Date(Date.now() - hours * 3600_000).toISOString());
+      if (error) throw new Error(error.message);
+      return (data ?? []).map(fromCacheRow);
+    },
+    async writeCache(rows, hours) {
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + hours * 3600_000).toISOString();
+      const { error } = await admin.from("place_cache").upsert(
+        rows.map((d) => ({
+          apple_place_id: d.id,
+          name: d.name,
+          address: d.address,
+          latitude: d.latitude,
+          longitude: d.longitude,
+          category: d.category,
+          country_code: d.countryCode,
+          fetched_at: now.toISOString(),
+          expires_at: expiresAt,
+        })),
+        { onConflict: "apple_place_id" },
+      );
+      if (error) throw new Error(error.message);
+    },
+    async fetchBatch(ids) {
+      let data;
+      try {
+        data = await appleGet(admin, "/v1/place", new URLSearchParams({ ids: ids.join(","), lang: "en-US" }));
+      } catch (err) {
+        if (err instanceof QuotaError) throw err;
+        throw new QuotaError(err instanceof Error ? err.message : "Apple Maps is unavailable.");
+      }
+      const out = [];
+      for (const raw of Array.isArray(data?.results) ? data.results : []) {
+        const details = toDetails(raw);
+        if (!details) continue;
+        const altIds = (raw as ApplePlaceJson).alternateIds;
+        out.push({ ...details, alternateIds: Array.isArray(altIds) ? altIds.filter((x): x is string => typeof x === "string") : [] });
+      }
+      return out;
+    },
+    log: (m) => console.error("apple-maps resolve:", m),
+  });
 }
 
 serve(async (req) => {
@@ -406,6 +355,7 @@ serve(async (req) => {
     }
   } catch (err) {
     if (err instanceof HttpError) return json({ error: err.message }, err.status);
+    if (err instanceof QuotaError) return json({ error: "Place search is busy today. Please try again later." }, 503);
     console.error("apple-maps error:", err);
     return json({ error: "Something went wrong with maps. Please try again." }, 500);
   }

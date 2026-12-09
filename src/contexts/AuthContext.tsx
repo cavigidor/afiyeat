@@ -3,6 +3,7 @@ import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { releaseThisDevice } from '@/lib/pushPermission';
 import { clearSocialAuthLeftovers } from '@/lib/socialAuth/socialAuth';
+import { clearApplePlaceMemory } from '@/lib/appleMaps';
 
 interface AuthContextType {
   user: User | null;
@@ -72,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await supabase.auth.signOut();
     // Anything a half-finished Apple/Google sign-in left in this tab.
     clearSocialAuthLeftovers();
+    clearApplePlaceMemory();
   };
 
   return (

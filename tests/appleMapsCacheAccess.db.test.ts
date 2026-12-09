@@ -34,7 +34,7 @@ beforeAll(async () => {
     if ((await q(`SELECT 1 FROM profiles WHERE user_id = $1`, [u])).length === 0) await q(`INSERT INTO profiles (user_id, username) VALUES ($1, $2)`, [u, `m${u.slice(-2)}`]);
   }
   await q(`UPDATE profiles SET is_private = (user_id = $1)`, [PRIVATE]);
-  await q(`INSERT INTO restaurants (id, user_id, name, status, apple_place_id) VALUES ($1, $2, 'Mikla', 'went_to', 'I0000000000000A1'), ($3, $4, 'Secret', 'went_to', 'I0000000000000B2')`, [R_OWNER, OWNER, R_PRIVATE, PRIVATE]);
+  await q(`INSERT INTO restaurants (id, user_id, name, status, apple_place_id, rating) VALUES ($1, $2, 'Mikla', 'went_to', 'I0000000000000A1', 9), ($3, $4, 'Secret', 'went_to', 'I0000000000000B2', null)`, [R_OWNER, OWNER, R_PRIVATE, PRIVATE]);
   await q(`INSERT INTO custom_lists (id, user_id, name, icon, visibility) VALUES ($1, $3, 'Public', '🍽️', 'profile'), ($2, $3, 'Mine only', '📚', 'private')`, [L_PUBLIC, L_PRIVATE, OWNER]);
   await q(`INSERT INTO custom_list_items (list_id, user_id, name, apple_place_id) VALUES ($1, $3, 'Public spot', 'I0000000000000C3'), ($2, $3, 'Hidden spot', 'I0000000000000D4')`, [L_PUBLIC, L_PRIVATE, OWNER]);
   await q(`INSERT INTO place_cache (apple_place_id, name, address, latitude, longitude, expires_at) VALUES
@@ -74,13 +74,25 @@ describe('after apple_maps_cache_access.sql', () => {
 
   it('apple_place_ids_visible reports only places the caller can already see', async () => {
     const all = ['I0000000000000A1', 'I0000000000000B2', 'I0000000000000C3', 'I0000000000000D4', 'I00000000000000Z'];
-    expect(await visible(OWNER, all)).toEqual(['I0000000000000A1', 'I0000000000000C3', 'I0000000000000D4']);
+    // B2 is PRIVATE's "went to" visit: on everyone's Explore map, so resolvable (see the next test).
+    expect(await visible(OWNER, all)).toEqual(['I0000000000000A1', 'I0000000000000B2', 'I0000000000000C3', 'I0000000000000D4']);
     const stranger = await visible(STRANGER, all);
     expect(stranger).toContain('I0000000000000C3');          // public list item
     expect(stranger).not.toContain('I0000000000000D4');       // private list item
-    expect(stranger).not.toContain('I0000000000000B2');       // private profile's restaurant
     expect(stranger).not.toContain('I00000000000000Z');       // saved by nobody
     expect(await visible(PRIVATE, all)).toContain('I0000000000000B2');
+  });
+
+  it('places on the caller\'s Explore map count as visible; blocks still apply', async () => {
+    // PRIVATE's "went to" visit appears anonymously on everyone's Explore map, so its pin may be resolved.
+    expect(await visible(STRANGER, ['I0000000000000B2'])).toEqual(['I0000000000000B2']);
+    await q(`INSERT INTO blocked_users (blocker_id, blocked_id) VALUES ($1, $2)`, [PRIVATE, STRANGER]);
+    expect(await visible(STRANGER, ['I0000000000000B2'])).toEqual([]);
+    await q(`DELETE FROM blocked_users WHERE blocker_id = $1`, [PRIVATE]);
+    // A private account's "want to go" save is not on anyone else's map.
+    await q(`UPDATE restaurants SET status = 'to_go' WHERE id = $1`, [R_PRIVATE]);
+    expect(await visible(STRANGER, ['I0000000000000B2'])).toEqual([]);
+    await q(`UPDATE restaurants SET status = 'went_to' WHERE id = $1`, [R_PRIVATE]);
   });
 
   it('signed-out callers cannot use it', async () => {
@@ -104,6 +116,23 @@ describe('after apple_maps_cache_access.sql', () => {
   it('signed-in explore still gets place details through its definer function', async () => {
     const rows = await as(STRANGER, () => q<{ name: string; address: string | null }>(`SELECT * FROM get_explore_places('all')`));
     expect(rows.find((r) => r.name === 'Mikla')?.address).toBe('Meşrutiyet Cd. 15');
+  });
+
+  it('with no cache rows at all (release setting), Explore, ratings and previews still work from saved data', async () => {
+    const saved = (await q<{ n: number }>(`SELECT count(*)::int n FROM place_cache`))[0].n;
+    await q(`UPDATE place_cache SET expires_at = now() - interval '1 second'`); // as if every row had lapsed
+    const rows = await as(STRANGER, () => q<{ name: string; latitude: number | null; avg_rating: number | null; apple_place_id: string | null }>(`SELECT * FROM get_discovery_places('all')`));
+    const mikla = rows.find((r) => r.apple_place_id === 'I0000000000000A1');
+    expect(mikla?.name).toBe('Mikla');          // the saved name
+    expect(mikla?.latitude).toBeNull();         // no pin until the app resolves it on demand
+    expect(mikla?.avg_rating).toBe(9);          // Afiyeat ratings don't depend on the cache
+    expect(await visible(STRANGER, ['I0000000000000A1'])).toEqual(['I0000000000000A1']); // ...which it may
+    const old = await as(STRANGER, () => q<{ name: string }>(`SELECT * FROM get_explore_places('all')`));
+    expect(old.find((r) => r.name === 'Mikla')).toBeTruthy();
+    const preview = (await as(null, () => q<{ p: Record<string, unknown> | null }>(`SELECT get_shared_preview('restaurant', $1) p`, [R_OWNER])))[0].p;
+    expect(preview).toMatchObject({ name: 'Mikla' });
+    await q(`UPDATE place_cache SET expires_at = now() + interval '7 days'`);
+    expect((await q<{ n: number }>(`SELECT count(*)::int n FROM place_cache`))[0].n).toBe(saved);
   });
 
   it('the rollback restores direct reads and removes the function', async () => {

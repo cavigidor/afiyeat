@@ -19,7 +19,7 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 
-import { cardAddress, resolveApplePlaces, withApplePlaceDetails } from '@/lib/appleMaps';
+import { applePlaceMemorySize, APPLE_PLACE_MEMORY_TTL_MS, cardAddress, clearApplePlaceMemory, resolveApplePlaces, withApplePlaceDetails } from '@/lib/appleMaps';
 
 const PLACE = { id: 'I0000000000000A1', name: 'Mikla', address: '15 Apple St', latitude: 41, longitude: 29, category: null, countryCode: 'TR' };
 
@@ -56,6 +56,83 @@ describe('resolveApplePlaces', () => {
     expect(h.invoke).toHaveBeenCalledTimes(1);
     h.session = null;
     expect(await resolveApplePlaces([PLACE.id])).toEqual({});
+  });
+});
+
+describe('account isolation (CP15 fix A)', () => {
+  const deferred = () => {
+    let resolve!: (v: unknown) => void;
+    const promise = new Promise((r) => { resolve = r; });
+    return { promise, resolve };
+  };
+
+  it('a request that finishes after an account switch fills nothing and returns nothing', async () => {
+    clearApplePlaceMemory();
+    h.session = { user: { id: 'old' } };
+    const slow = deferred();
+    h.invoke.mockImplementationOnce(() => slow.promise);
+    const pending = resolveApplePlaces([PLACE.id]);
+    await Promise.resolve(); await Promise.resolve();
+    // Switch account while the old request is in flight.
+    h.session = { user: { id: 'new' } };
+    const fresh = deferred();
+    h.invoke.mockImplementationOnce(() => fresh.promise);
+    const newer = resolveApplePlaces([PLACE.id]);
+    await Promise.resolve(); await Promise.resolve();
+    slow.resolve({ data: { places: { [PLACE.id]: { ...PLACE, name: 'OLD ACCOUNT COPY' } } }, error: null });
+    expect(await pending).toEqual({});               // the caller never sees obsolete results
+    expect(applePlaceMemorySize()).toBe(0);           // and they didn't land in the new account's copy
+    fresh.resolve({ data: { places: { [PLACE.id]: PLACE } }, error: null });
+    expect((await newer)[PLACE.id]?.name).toBe('Mikla');
+    expect(h.invoke).toHaveBeenCalledTimes(2);        // the old completion didn't remove the new request
+  });
+
+  it('an old completion cannot remove a newer in-flight entry for the same place', async () => {
+    clearApplePlaceMemory();
+    h.session = { user: { id: 'a' } };
+    const first = deferred();
+    h.invoke.mockImplementationOnce(() => first.promise);
+    const p1 = resolveApplePlaces([PLACE.id]);
+    await Promise.resolve(); await Promise.resolve();
+    clearApplePlaceMemory(); // sign-out ...
+    h.session = { user: { id: 'a2' } }; // ... and a new sign-in
+    const second = deferred();
+    h.invoke.mockImplementationOnce(() => second.promise);
+    const p2 = resolveApplePlaces([PLACE.id]);
+    await Promise.resolve(); await Promise.resolve();
+    first.resolve({ data: { places: {} }, error: null });
+    await p1;
+    // A third caller for the same account joins the second request instead of starting another.
+    const p3 = resolveApplePlaces([PLACE.id]);
+    second.resolve({ data: { places: { [PLACE.id]: PLACE } }, error: null });
+    expect((await p2)[PLACE.id]).toBeTruthy();
+    expect((await p3)[PLACE.id]).toBeTruthy();
+    expect(h.invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('sign-out empties the copy immediately', async () => {
+    clearApplePlaceMemory();
+    h.session = { user: { id: 'z' } };
+    await resolveApplePlaces([PLACE.id]);
+    expect(applePlaceMemorySize()).toBe(1);
+    clearApplePlaceMemory();
+    expect(applePlaceMemorySize()).toBe(0);
+  });
+
+  it('expired entries are deleted, not just skipped', async () => {
+    vi.useFakeTimers();
+    try {
+      clearApplePlaceMemory();
+      h.session = { user: { id: 't' } };
+      await resolveApplePlaces([PLACE.id]);
+      expect(applePlaceMemorySize()).toBe(1);
+      vi.advanceTimersByTime(APPLE_PLACE_MEMORY_TTL_MS + 1);
+      h.invoke.mockImplementationOnce(async () => ({ data: { places: {} }, error: null }));
+      await resolveApplePlaces(['I00000000000OTHER']);
+      expect(applePlaceMemorySize()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

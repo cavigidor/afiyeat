@@ -106,6 +106,9 @@ export function friendlyAuthError(error: unknown, provider: SocialProvider): str
   const text = `${(error as { message?: unknown } | null)?.message ?? error ?? ''}`.toLowerCase();
   const has = (...needles: string[]) => needles.some((n) => code.includes(n) || text.includes(n));
 
+  if (has('provider_not_ready')) {
+    return `${name} sign-in isn't available right now. Please use email, or try again later.`;
+  }
   if (has('identity_already_exists', 'already linked to another user')) {
     return `That ${name} account is already used by a different Afiyeat account. Sign in with it to use that account instead.`;
   }

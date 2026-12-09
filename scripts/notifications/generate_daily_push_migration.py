@@ -264,6 +264,20 @@ for k, v in subs.items():
 assert "{{" not in sql
 open(sys.argv[2], "w").write(sql)
 
+# CP15: the same file without its final "Scheduler" section, for the release
+# step that must leave the daily schedules OFF (no hand-editing of SQL).
+marker = "-- ---------------------------------------------------------------------\n-- Scheduler\n"
+assert sql.count(marker) == 1, "scheduler section header not found exactly once"
+without = sql[: sql.index(marker)] + (
+    "-- ---------------------------------------------------------------------\n"
+    "-- Scheduler: intentionally NOT included (generated without_schedule file).\n"
+    "-- Nothing here schedules or sends anything. Turning the daily pushes on is a\n"
+    "-- separate, separately approved step (the Scheduler section of\n"
+    "-- daily_notifications.sql).\n"
+)
+assert "cron.schedule(" not in without
+open(sys.argv[2].replace(".sql", "_without_schedule.sql"), "w").write(without)
+
 # Also emit the message lists (in rotation order, with activity tags) as
 # JSON for review and for the checks in supabase/tests/daily-notifications.
 import json

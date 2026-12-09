@@ -12,7 +12,14 @@ import { verifyAppleNotification } from "./events.ts";
 //     records "according to your process", and an Afiyeat account can have other sign-in methods.
 //     The event is recorded for the owner (a deleted Apple Account with no other sign-in method
 //     leaves an account nobody can sign in to; deleting it is an owner decision).
-//   email-disabled / email-enabled -> recorded only (Afiyeat sends no email to relay addresses).
+//     Late or out-of-order revocations only end sessions/devices that existed at the event time, and
+//     are ignored if the person signed in with Apple again after it (CP15).
+//     An access token issued before the event stays valid until it expires (JWT expiry, 1 hour by
+//     default); GoTrue endpoints refuse it, and session_liveness.sql makes device registration and
+//     account setup refuse it too.
+//   email-disabled / email-enabled -> recorded only (Afiyeat sends no marketing email; while forwarding
+//     is off, reset/sign-in emails to the relay address don't arrive, so that person uses Apple).
+// Apple's keys unreachable -> 503 so Apple retries; an invalid notification -> 400 (no retry).
 // Each notification is processed once (by its jti). Nothing from the payload is logged.
 //
 // Secrets: APPLE_CLIENT_IDS (bundle id + web Services ID, comma-separated; same as delete-account).
@@ -32,6 +39,11 @@ serve(async (req: Request) => {
   }
   const verified = await verifyAppleNotification(body?.payload, audiences, fetch).catch(() => ({ ok: false as const, reason: "verification error" }));
   if (!verified.ok) {
+    if ("retry" in verified && verified.retry) {
+      // Our side couldn't check it (Apple's keys unreachable): ask Apple to send it again.
+      console.warn("apple-account-events: Apple keys unavailable, asking Apple to retry");
+      return new Response(JSON.stringify({ error: "retry_later" }), { status: 503 });
+    }
     console.warn(`apple-account-events: refused (${verified.reason})`);
     return new Response(JSON.stringify({ error: "invalid_notification" }), { status: 400 });
   }

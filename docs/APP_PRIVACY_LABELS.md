@@ -12,13 +12,13 @@ Select these data types:
 
 | Category → type | Why it's collected | Purpose to tick | Linked to the user? | Used for tracking? |
 |---|---|---|---|---|
-| Contact Info → **Email Address** | Sign-in, sign-in codes, support | App Functionality | Yes | No |
+| Contact Info → **Email Address** | Sign-in, sign-in codes, support; with Sign in with Apple / Google, the address that provider shares (may be an Apple relay address) | App Functionality | Yes | No |
 | Contact Info → **Name** | Username and display name on the profile | App Functionality | Yes | No |
 | User Content → **Photos or Videos** | Photos added to places, lists and recipes; photos sent for recipe scanning | App Functionality | Yes | No |
 | User Content → **Other User Content** | Places, lists, notes, ratings, recipes, comments, reports | App Functionality | Yes | No |
 | User Content → **Customer Support** | Shape Afiyeat feedback: feature ideas, list-type requests, bug reports (message, app version, platform); readable by admins only | App Functionality | Yes | No |
 | Identifiers → **Device ID** | The device's push token (CP8: the app asks for notification permission once on first launch), kept only while notifications are allowed and released on sign-out | App Functionality | Yes | No |
-| Identifiers → **User ID** | The account ID that owns everything | App Functionality | Yes | No |
+| Identifiers → **User ID** | The account ID that owns everything; the Apple or Google account identifier when that sign-in is connected | App Functionality | Yes | No |
 | Location → **Precise Location** | Centring maps and nearby search, only if allowed; never stored on the account | App Functionality | **No** | No |
 
 For every type: **"Is this data used to track the user?" → No.** For purposes, tick **only App Functionality**. Not Analytics, not Product Personalisation, not Third-Party Advertising, not Developer's Advertising.

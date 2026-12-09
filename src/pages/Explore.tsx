@@ -549,9 +549,11 @@ export default function Explore() {
                       >
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-medium">{i.name}</span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {[categoryWords(i.category), i.address].filter(Boolean).join(' · ')}
-                          </span>
+                          {/* No address here: results come from Apple Maps, and their details are shown with
+                              the map (tap a row to see it on the map). */}
+                          {categoryWords(i.category) && (
+                            <span className="block truncate text-xs text-muted-foreground">{categoryWords(i.category)}</span>
+                          )}
                         </span>
                         {i.saved.length > 0 && <Bookmark className="h-4 w-4 shrink-0 fill-primary/20 text-primary" aria-label="Saved by you" />}
                       </button>

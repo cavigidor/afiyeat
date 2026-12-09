@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
+import { assertProviderReady } from './providers';
 import { supabase } from '@/integrations/supabase/client';
 import { isNative } from '@/lib/native';
 import {
@@ -221,6 +222,7 @@ async function webRedirectFlow(provider: SocialProvider, intent: Intent): Promis
 
 /** Signs in (or up) with Apple or Google. Rejects with SocialAuthCancelled on cancel. */
 export async function signInWithProvider(provider: SocialProvider): Promise<void> {
+  await assertProviderReady(provider);
   if (isNative()) {
     if (provider === 'apple' && APPLE_ON_IOS === 'native') return nativeAppleSignIn();
     return nativeBrowserFlow(provider, 'signin');
@@ -230,6 +232,7 @@ export async function signInWithProvider(provider: SocialProvider): Promise<void
 
 /** Connects Apple or Google to the signed-in account, keeping its id. */
 export async function linkProvider(provider: SocialProvider): Promise<void> {
+  await assertProviderReady(provider);
   if (isNative()) {
     if (provider === 'apple' && APPLE_ON_IOS === 'native') return nativeAppleLink();
     return nativeBrowserFlow(provider, 'link');

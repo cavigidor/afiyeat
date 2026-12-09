@@ -68,15 +68,56 @@ export function warmUpPlaceSearch(): void {
 // Details (resolve)
 // ---------------------------------------------------------------------
 
-// Short in-memory copy, so the same place isn't asked for twice while the
-// app is open (CP10: the only client-side copy of Apple-derived details;
+// Short in-memory copy, so the same place isn't asked for twice while a
+// screen is open (the only client-side copy of Apple-derived details;
 // nothing is persisted). Details are resolved only for places the signed-in
-// person can see, so the copy belongs to that account and is emptied when
-// the account changes, and on relaunch.
+// person can see, so the copy belongs to one account:
+//   * every request is tagged with the account "generation" it was made in;
+//     a request that finishes after sign-out or an account switch is thrown
+//     away and can't fill the next account's copy or remove its requests;
+//   * sign-out and account changes empty it straight away (auth listener),
+//     not only on the next lookup;
+//   * entries are deleted when they expire, and the copy is capped.
 const memory = new Map<string, { place: ApplePlace; until: number }>();
-const MEMORY_TTL_MS = 30 * 60 * 1000;
+export const APPLE_PLACE_MEMORY_TTL_MS = 15 * 60 * 1000;
+const MEMORY_MAX_ENTRIES = 500;
+const RESOLVE_CHUNK = 200;
 let memoryOwner: string | null = null;
+let generation = 0;
 const inFlight = new Map<string, Promise<void>>();
+
+function setOwner(owner: string | null) {
+  if (owner === memoryOwner) return;
+  memory.clear();
+  inFlight.clear();
+  memoryOwner = owner;
+  generation += 1;
+}
+
+/** Empties the copy now (sign-out). */
+export function clearApplePlaceMemory(): void {
+  memory.clear();
+  inFlight.clear();
+  memoryOwner = null;
+  generation += 1;
+}
+
+function pruneMemory(now: number) {
+  for (const [id, entry] of memory) if (entry.until <= now) memory.delete(id);
+  // Oldest first (insertion order) once over the cap.
+  while (memory.size > MEMORY_MAX_ENTRIES) memory.delete(memory.keys().next().value as string);
+}
+
+try {
+  supabase.auth.onAuthStateChange?.((_event, session) => setOwner(session?.user?.id ?? null));
+} catch {
+  // Test doubles without an auth listener: the per-call check below still applies.
+}
+
+/** For tests: how many entries the copy holds. */
+export function applePlaceMemorySize(): number {
+  return memory.size;
+}
 
 /**
  * Details for a set of Apple place IDs. Unknown or unavailable IDs are
@@ -84,26 +125,22 @@ const inFlight = new Map<string, Promise<void>>();
  * label.
  */
 export async function resolveApplePlaces(ids: readonly (string | null | undefined)[]): Promise<Record<string, ApplePlace>> {
-  // CP10: Apple-derived details are only resolved for signed-in people.
-  // Signed out, callers show the item's own saved label (shared previews get
-  // their details from the preview function instead).
+  // Apple-derived details are only resolved for signed-in people. Signed
+  // out, callers show the item's own saved label.
   const { data: sessionData } = await supabase.auth.getSession();
-  const owner = sessionData.session?.user?.id ?? null;
-  if (owner !== memoryOwner) {
-    memory.clear();
-    inFlight.clear();
-    memoryOwner = owner;
-  }
-  if (!owner) return {};
+  setOwner(sessionData.session?.user?.id ?? null);
+  if (!memoryOwner) return {};
+  const myGeneration = generation;
 
   const now = Date.now();
+  pruneMemory(now);
   const unique = Array.from(new Set(ids.filter((id): id is string => !!id)));
   const out: Record<string, ApplePlace> = {};
   const needed: string[] = [];
 
   for (const id of unique) {
     const hit = memory.get(id);
-    if (hit && hit.until > now) out[id] = hit.place;
+    if (hit) out[id] = hit.place;
     else needed.push(id);
   }
 
@@ -116,29 +153,31 @@ export async function resolveApplePlaces(ids: readonly (string | null | undefine
     else toRequest.push(id);
   }
 
-  for (let i = 0; i < toRequest.length; i += 200) {
-    const chunk = toRequest.slice(i, i + 200);
-    const request = invoke<{ places: Record<string, ApplePlace> }>(
+  for (let i = 0; i < toRequest.length; i += RESOLVE_CHUNK) {
+    const chunk = toRequest.slice(i, i + RESOLVE_CHUNK);
+    const request: Promise<void> = invoke<{ places: Record<string, ApplePlace> }>(
       { action: 'resolve', ids: chunk },
       "Couldn't load place details.",
     )
       .then((result) => {
-        const until = Date.now() + MEMORY_TTL_MS;
-        for (const [id, place] of Object.entries(result.places ?? {})) {
-          memory.set(id, { place, until });
-        }
+        if (myGeneration !== generation) return; // another account by now
+        const until = Date.now() + APPLE_PLACE_MEMORY_TTL_MS;
+        for (const [id, place] of Object.entries(result.places ?? {})) memory.set(id, { place, until });
+        pruneMemory(Date.now());
       })
       .catch((err) => {
         console.error('resolveApplePlaces failed:', err);
       })
       .finally(() => {
-        for (const id of chunk) inFlight.delete(id);
+        // Only remove our own entries: a newer request may hold these IDs now.
+        for (const id of chunk) if (inFlight.get(id) === request) inFlight.delete(id);
       });
     for (const id of chunk) inFlight.set(id, request);
     waits.push(request);
   }
 
   await Promise.all(waits);
+  if (myGeneration !== generation) return {}; // signed out or switched while waiting
   for (const id of needed) {
     const hit = memory.get(id);
     if (hit) out[id] = hit.place;

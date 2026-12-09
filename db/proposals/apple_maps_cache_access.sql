@@ -11,14 +11,18 @@
 --      existing SECURITY DEFINER previews/explore functions, which are
 --      unaffected (they run as the table owner).
 --   2. Adds apple_place_ids_visible(ids): which of the given Apple Place IDs
---      the caller can see on a saved record. SECURITY INVOKER, so row-level
---      security decides - it reveals nothing the caller couldn't already
---      read. The Edge Function calls it with the caller's own session.
+--      the caller can see in the app - on a saved record they can read, or
+--      on their Explore map. SECURITY INVOKER, so row-level security and
+--      Explore's own rules decide; it reveals nothing the caller couldn't
+--      already see. The Edge Function calls it with the caller's own session
+--      and, from CP15, looks nothing up if it fails (fail closed) - so apply
+--      this file BEFORE deploying that function version.
 --
--- No row is deleted. The shorter retention (APPLE_PLACE_CACHE_HOURS in the
--- apple-maps function, default 1 hour) applies to rows written from then on;
--- rows already cached keep their old expiry and are hidden/purged by the
--- existing expiry rule and daily purge job, as today.
+-- No row is deleted. The release apple-maps function writes no new cache
+-- rows (APPLE_PLACE_CACHE_HOURS defaults to 0); rows already cached keep
+-- their old expiry (at most 7 days) and are purged by the existing daily
+-- job. Earlier cleanup is a separate, approved step
+-- (docs/release/cp15/APPLE_MAPS_RETENTION_PLAN.md).
 -- No transaction statements: the runner supplies the transaction.
 -- Safe to run twice. Rollback: apple_maps_cache_access_rollback.sql.
 -- =====================================================================
@@ -44,11 +48,18 @@ SECURITY INVOKER
 SET search_path = public
 AS $$
   SELECT DISTINCT x.apple_place_id FROM (
+    -- Saved records the caller can read (row-level security decides).
     SELECT r.apple_place_id FROM public.restaurants r WHERE r.apple_place_id = ANY (p_ids)
     UNION ALL
     SELECT i.apple_place_id FROM public.custom_list_items i WHERE i.apple_place_id = ANY (p_ids)
     UNION ALL
     SELECT s.apple_place_id FROM public.shared_list_items s WHERE s.apple_place_id = ANY (p_ids)
+    UNION ALL
+    -- Places the caller's Explore shows (CP15): community visits are shown
+    -- without saying whose they are, so they aren't readable rows, but their
+    -- pins and ratings are on the caller's Explore map. Same rules as Explore:
+    -- signed in, blocks and moderation applied.
+    SELECT d.apple_place_id FROM public.get_discovery_places('all') d WHERE d.apple_place_id = ANY (p_ids)
   ) x
   WHERE x.apple_place_id IS NOT NULL AND cardinality(p_ids) <= 200;
 $$;

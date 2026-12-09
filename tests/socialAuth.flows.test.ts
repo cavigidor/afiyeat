@@ -42,10 +42,49 @@ import { clearSocialAuthLeftovers, completeWebCallback, forgetAppleName, linkPro
 import { SocialAuthCancelled } from '@/lib/socialAuth/callback';
 import { NATIVE_REDIRECT_URL } from '@/lib/socialAuth/config';
 
+// Every flow first asks the backend whether the provider is ready (CP15).
+const readiness = { apple: true, google: true, backend: true, reachable: true };
+const readyFetch = vi.fn(async (url: string) => {
+  if (!readiness.reachable) throw new TypeError('Failed to fetch');
+  if (String(url).endsWith('/auth/v1/settings')) {
+    return new Response(JSON.stringify({ external: { apple: readiness.apple, google: readiness.google } }), { status: 200 });
+  }
+  return new Response(JSON.stringify(readiness.backend ? 'v1' : null), { status: readiness.backend ? 200 : 404 });
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.native.isNative.mockReturnValue(true);
   window.sessionStorage.clear();
+  Object.assign(readiness, { apple: true, google: true, backend: true, reachable: true });
+  vi.stubGlobal('fetch', readyFetch);
+});
+
+describe('readiness is checked before any flow starts (CP15)', () => {
+  it('backend unreachable: no Apple sheet, no browser, a clear error', async () => {
+    readiness.reachable = false;
+    await expect(signInWithProvider('apple')).rejects.toThrow(/provider_not_ready/);
+    await expect(linkProvider('google')).rejects.toThrow(/provider_not_ready/);
+    expect(mocks.plugin.signInWithApple).not.toHaveBeenCalled();
+    expect(mocks.plugin.openAuthSession).not.toHaveBeenCalled();
+  });
+
+  it('provider switched off since the buttons were drawn: refused', async () => {
+    readiness.google = false;
+    await expect(signInWithProvider('google')).rejects.toThrow(/provider_not_ready/);
+    expect(mocks.helper.signInWithOAuth).not.toHaveBeenCalled();
+  });
+
+  it('backend setup SQL missing: refused even if providers are on', async () => {
+    readiness.backend = false;
+    await expect(signInWithProvider('apple')).rejects.toThrow(/provider_not_ready/);
+  });
+
+  it('iPhone: Google is refused while Sign in with Apple is unavailable (Guideline 4.8)', async () => {
+    readiness.apple = false;
+    await expect(signInWithProvider('google')).rejects.toThrow(/provider_not_ready/);
+    expect(mocks.plugin.openAuthSession).not.toHaveBeenCalled();
+  });
 });
 
 describe('iPhone: Sign in with Apple (native sheet)', () => {

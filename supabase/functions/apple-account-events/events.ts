@@ -45,12 +45,24 @@ const parseJson = (bytes: Uint8Array): Record<string, unknown> | null => {
 
 let keyCache: { keys: Jwk[]; at: number } | null = null;
 
+/** Apple's key list couldn't be fetched: a temporary failure, so Apple should retry. */
+export class AppleKeysUnavailable extends Error {}
+
 async function appleKeys(fetchImpl: Fetch, now: number, refresh = false): Promise<Jwk[]> {
   if (!refresh && keyCache && now - keyCache.at < 3600) return keyCache.keys;
-  const res = await fetchImpl(APPLE_KEYS_URL, { method: 'GET' });
-  if (!res.ok) throw new Error(`Apple keys ${res.status}`);
-  const body = (await res.json()) as { keys?: Jwk[] };
-  keyCache = { keys: Array.isArray(body.keys) ? body.keys : [], at: now };
+  // An unknown key id forces a refresh, but at most once a minute, so junk notifications can't
+  // make this function hammer Apple.
+  if (refresh && keyCache && now - keyCache.at < 60) return keyCache.keys;
+  let body: { keys?: Jwk[] };
+  try {
+    const res = await fetchImpl(APPLE_KEYS_URL, { method: 'GET' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    body = (await res.json()) as { keys?: Jwk[] };
+  } catch (err) {
+    throw new AppleKeysUnavailable(`Apple keys unavailable: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!Array.isArray(body.keys) || body.keys.length === 0) throw new AppleKeysUnavailable('Apple keys unavailable: empty list');
+  keyCache = { keys: body.keys, at: now };
   return keyCache.keys;
 }
 
@@ -67,7 +79,10 @@ const NORMALISE: Record<string, AppleEventType> = {
   'email-enabled': 'email-enabled',
 };
 
-export type VerifyResult = { ok: true; event: AppleAccountEvent } | { ok: false; reason: string };
+export type VerifyResult =
+  | { ok: true; event: AppleAccountEvent }
+  /** retry: the failure was on our side (Apple's keys unreachable); answer 503 so Apple sends it again. */
+  | { ok: false; reason: string; retry?: boolean };
 
 /** Verifies the notification JWS (RS256, Apple's key by kid) and its claims. */
 export async function verifyAppleNotification(
@@ -84,11 +99,17 @@ export async function verifyAppleNotification(
   if (!header || !claims) return { ok: false, reason: 'unreadable JWS' };
   if (header.alg !== 'RS256' || typeof header.kid !== 'string') return { ok: false, reason: 'unexpected algorithm' };
 
-  let keys = await appleKeys(fetchImpl, nowSeconds);
-  let jwk = keys.find((k) => k.kid === header.kid);
-  if (!jwk) {
-    keys = await appleKeys(fetchImpl, nowSeconds, true); // Apple rotated its keys
+  let jwk: Jwk | undefined;
+  try {
+    let keys = await appleKeys(fetchImpl, nowSeconds);
     jwk = keys.find((k) => k.kid === header.kid);
+    if (!jwk) {
+      keys = await appleKeys(fetchImpl, nowSeconds, true); // Apple rotated its keys
+      jwk = keys.find((k) => k.kid === header.kid);
+    }
+  } catch (err) {
+    if (err instanceof AppleKeysUnavailable) return { ok: false, reason: 'Apple keys unavailable', retry: true };
+    throw err;
   }
   if (!jwk) return { ok: false, reason: 'unknown key' };
   const key = await crypto.subtle.importKey(

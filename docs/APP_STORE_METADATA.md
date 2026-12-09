@@ -29,7 +29,7 @@ Rules this text follows:
 | Support URL | `https://afiyeat.com/support` |
 | Marketing URL | `https://afiyeat.com` |
 | Copyright | `2026 <legal name exactly as on your Apple Developer account>` |
-| Version | `1.0` (matches Xcode MARKETING_VERSION) |
+| Version | `1.1` (matches Xcode MARKETING_VERSION; build 2026120901 for the CP15 release candidate) |
 | Keywords (100) | `restaurant,map,places,friends,foodie,wishlist,dining,cafe,coffee,bucket list,brunch,cookbook,tracker` (exactly 100) |
 
 Keywords don't repeat words already in the name ("food", "lists", "recipes"), because Apple already indexes the name.
@@ -87,10 +87,24 @@ YOUR PRIVACY
 Questions or feedback: support@afiyeat.com
 ```
 
-### What's New (first version)
+### What's New
+
+If this is the app's first App Store release, use:
 
 ```
 Welcome to Afiyeat!
+```
+
+If 1.0 is already on the App Store, use this for 1.1:
+
+```
+• Sign in with Apple or Google, or connect them to your existing account
+• A new map-first Explore with community ratings
+• Save any place to any list in one tap, with 14 ready-made list types
+• Achievements and badges
+• Optional notifications you control in Profile
+• Share ideas and report problems with Shape Afiyeat
+• Cuisine for your restaurants, plus many fixes
 ```
 
 ---

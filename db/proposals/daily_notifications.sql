@@ -311,8 +311,10 @@ revoke execute on function public.send_local_time_push(text, int, text[], text[]
 -- and the same checks (consent for that kind, the account-wide switch, a
 -- registered device); send-push re-checks consent. It doesn't record a
 -- daily send, so the account's real push for the day is unaffected.
--- Returns what happened: 'sent', 'no_consent', 'push_off', 'no_device' or
--- 'unknown_kind'. Database owner / service role only.
+-- CP15: it sends only when the account has EXACTLY ONE registered device
+-- (the authorized test phone), so it can't reach a second phone.
+-- Returns what happened: 'sent', 'no_consent', 'push_off', 'no_device',
+-- 'multiple_devices' or 'unknown_kind'. Database owner / service role only.
 -- ---------------------------------------------------------------------
 create or replace function public.send_daily_push_test(p_user_id uuid, p_kind text)
 returns text
@@ -337,6 +339,9 @@ begin
   end if;
   if not exists (select 1 from public.device_tokens dt where dt.user_id = p_user_id) then
     return 'no_device';
+  end if;
+  if (select count(*) from public.device_tokens dt where dt.user_id = p_user_id) <> 1 then
+    return 'multiple_devices';
   end if;
   perform public.notify_user(
     p_user_id,

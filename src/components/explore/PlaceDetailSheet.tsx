@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { MapPin, Star, DollarSign, Plus } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { formatCategory, toNumber, type ExplorePlace } from './ExplorePlaceCard';
+import { CompactPlaceMap } from '@/components/maps/CompactPlaceMap';
 import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/contexts/AuthContext';
@@ -95,6 +96,13 @@ export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: Pla
                 />
               </div>
             )}
+            <CompactPlaceMap
+              id={displayPlace.place_id}
+              name={displayPlace.name}
+              latitude={toNumber(displayPlace.latitude)}
+              longitude={toNumber(displayPlace.longitude)}
+              address={displayPlace.address}
+            />
 
             <div className="flex items-center gap-4 mt-3">
               {notVisited && (
