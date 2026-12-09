@@ -47,6 +47,7 @@ import { useAccountDeletion } from '@/components/auth/useAccountDeletion';
 import { BlockedAccountsCard } from '@/components/moderation/BlockedAccountsCard';
 import { PassportBadge } from '@/components/passport/PassportBadge';
 import { ProfileAchievements } from '@/components/achievements/ProfileAchievements';
+import { ProfilePassport } from '@/components/achievements/ProfilePassport';
 import { toast } from 'sonner';
 import { blockedByContentFilter } from '@/lib/contentFilter';
 import { Spinner } from '@/components/ui/spinner';
@@ -530,6 +531,8 @@ export default function Profile() {
           </CardContent>
         </Card>
 
+        {/* CP13: My Passport - your own experience statistics. Private, like Achievements. */}
+        <ProfilePassport />
         {/* CP6: badges. Private - shown only here, on your own profile. */}
         <ProfileAchievements />
 
@@ -541,9 +544,10 @@ export default function Profile() {
               <Stamp className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="font-medium">Afiyeat Passport</p>
+              {/* The referral programme - not My Passport (your statistics) above. */}
+              <p className="font-medium">Invite friends</p>
               <p className="text-sm text-muted-foreground">
-                Invite friends and collect stamps as they join.
+                Afiyeat Passport: collect a stamp for each friend who joins.
               </p>
             </div>
           </CardContent>

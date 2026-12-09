@@ -149,40 +149,44 @@ const plural = (k: number, one: string, many: string) => `${k} ${k === 1 ? one :
  */
 export const NOT_FOR_COMPLETION_BADGES = new Set(['drinks', 'wines', 'beers', 'bars_nightlife']);
 
+/**
+ * Countries from a detail field, once per real thing: a restaurant saved in My Restaurants and in a
+ * Restaurants list is one place - its cuisine counts once, and it's "missing" only if no copy has one.
+ * `sources` limits which records can carry the field (My Restaurants only has Cuisine where its details
+ * table exists). Shared by Achievements and My Passport (CP13).
+ */
+export function countryStats(xs: Experience[], field: string, read: (v: unknown) => string | null, sources: Set<Experience['source']>) {
+  const byKey = new Map<string, unknown[]>();
+  for (const x of xs) {
+    if (!sources.has(x.source)) continue;
+    const list = byKey.get(x.key) ?? [];
+    const raw = x.values[field];
+    if (raw != null && raw !== '') list.push(raw);
+    byKey.set(x.key, list);
+  }
+  const found = new Set<string>();
+  let missing = 0;
+  let unclear = 0;
+  for (const raws of byKey.values()) {
+    if (raws.length === 0) { missing += 1; continue; }
+    const c = raws.map(read).find((v): v is string => !!v);
+    if (c) found.add(c); else unclear += 1;
+  }
+  return { found: [...found].sort(), missing, unclear };
+}
+
+/** Completions that count for Explorer, Renaissance and My Passport's totals (not drinks, wines, beers, bars). */
+export const qualifiesForCompletion = (x: Pick<Experience, 'completed' | 'preset'>) => x.completed && (!x.preset || !NOT_FOR_COMPLETION_BADGES.has(x.preset));
+
 export function computeAchievements(data: AchievementData) {
   const all = experiencesOf(data);
   const done = all.filter((x) => x.completed);
   const inPreset = (p: string) => done.filter((x) => x.preset === p);
-  const doneCounted = done.filter((x) => !x.preset || !NOT_FOR_COMPLETION_BADGES.has(x.preset));
+  const doneCounted = done.filter(qualifiesForCompletion);
 
   const byPreset = new Map<string, Set<string>>();
   for (const x of doneCounted) if (x.preset) byPreset.set(x.preset, (byPreset.get(x.preset) ?? new Set()).add(x.key));
 
-  /**
-   * Countries from a detail field, once per real thing: a restaurant saved in My Restaurants and in a
-   * Restaurants list is one place - its cuisine counts once, and it's "missing" only if no copy has one.
-   * `sources` limits which records can carry the field (My Restaurants only has Cuisine where its details
-   * table exists).
-   */
-  const countries = (xs: Experience[], field: string, read: (v: unknown) => string | null, sources: Set<Experience['source']>) => {
-    const byKey = new Map<string, unknown[]>();
-    for (const x of xs) {
-      if (!sources.has(x.source)) continue;
-      const list = byKey.get(x.key) ?? [];
-      const raw = x.values[field];
-      if (raw != null && raw !== '') list.push(raw);
-      byKey.set(x.key, list);
-    }
-    const found = new Set<string>();
-    let missing = 0;
-    let unclear = 0;
-    for (const raws of byKey.values()) {
-      if (raws.length === 0) { missing += 1; continue; }
-      const c = raws.map(read).find((v): v is string => !!v);
-      if (c) found.add(c); else unclear += 1;
-    }
-    return { found: [...found].sort(), missing, unclear };
-  };
   const LIST_ONLY = new Set<Experience['source']>(['list']);
   const cuisineSources = new Set<Experience['source']>(data.restaurantValues ? ['list', 'restaurants'] : ['list']);
 
@@ -197,7 +201,7 @@ export function computeAchievements(data: AchievementData) {
     booksRead: { count: distinct(inPreset('books')) },
     activitiesDone: { count: distinct(inPreset('things_to_do')) },
     cuisineCountries: (() => {
-      const r = countries(inPreset('restaurants'), 'c_cuisine', cuisineCountry, cuisineSources);
+      const r = countryStats(inPreset('restaurants'), 'c_cuisine', cuisineCountry, cuisineSources);
       // Only where My Restaurants can't hold a Cuisine yet (its details table isn't on this backend).
       const fromMyRestaurants = data.restaurantValues ? 0 : inPreset('restaurants').filter((x) => x.source === 'restaurants').length;
       const notes = [
@@ -208,7 +212,7 @@ export function computeAchievements(data: AchievementData) {
       return { count: r.found.length, found: r.found, note: notes.join(' ') || undefined, needsDetails: true };
     })(),
     countriesVisited: (() => {
-      const r = countries(inPreset('travel'), 'c_country', travelCountry, LIST_ONLY);
+      const r = countryStats(inPreset('travel'), 'c_country', travelCountry, LIST_ONLY);
       const notes = [
         r.missing ? `${plural(r.missing, 'visited place has', 'visited places have')} no Country yet - add one to count it.` : '',
         r.unclear ? `${plural(r.unclear, 'country', 'countries')} weren’t recognised. Write the country’s name, like “Japan”.` : '',
@@ -216,7 +220,7 @@ export function computeAchievements(data: AchievementData) {
       return { count: r.found.length, found: r.found, note: notes.join(' ') || undefined, needsDetails: true };
     })(),
     coffeeOrigins: (() => {
-      const r = countries(inPreset('coffee_beans'), 'c_origin', coffeeOrigin, LIST_ONLY);
+      const r = countryStats(inPreset('coffee_beans'), 'c_origin', coffeeOrigin, LIST_ONLY);
       const notes = [
         r.missing ? `${plural(r.missing, 'coffee you’ve tried has', 'coffees you’ve tried have')} no Origin yet - add where it was grown.` : '',
         r.unclear ? `${plural(r.unclear, 'origin', 'origins')} couldn’t be matched to one country (blends don’t count).` : '',

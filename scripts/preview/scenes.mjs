@@ -222,6 +222,10 @@ export const SCENES = [
   { name: 'list-wines', path: '/my-lists', steps: openList('Wines') },
   { name: 'list-drinks', path: '/my-lists', steps: openList('Drinks') },
   { name: 'list-drinks-tried', path: '/my-lists', steps: all(openList('Drinks'), tap('Tried, 5')) },
+  // CP13 My Passport: the Profile entry (scrolled into view) and the page, full length.
+  { name: 'profile-my-passport', path: '/profile', steps: all(wait(900), async (page) => { await page.evaluate(() => document.querySelector('[aria-label="My Passport"]')?.scrollIntoView({ block: 'center' })); await new Promise((r) => setTimeout(r, 400)); }) },
+  { name: 'my-passport', path: '/my-passport', steps: wait(900) },
+  { name: 'my-passport-full', path: '/my-passport', steps: wait(900), fullPage: true },
   { name: 'list-beans-cards', path: '/my-lists', steps: all(openList('Coffee Beans'), tap('Tried, 3')) },
   { name: 'list-shops', path: '/my-lists', steps: openList('Shops I love') },
   { name: 'list-travel', path: '/my-lists', steps: all(openList('Travel'), tap('Visited, 4')) },

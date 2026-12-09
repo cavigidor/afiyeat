@@ -38,6 +38,7 @@ import { NativeLinkRouter } from "@/components/shared/NativeLinkRouter";
 import NotFound from "./pages/NotFound";
 import RecipesScreen from "./pages/RecipesScreen";
 import Achievements from "./pages/Achievements";
+import MyPassport from "./pages/MyPassport";
 import ShapeAfiyeat from "./pages/ShapeAfiyeat";
 import { AchievementWatcher } from "@/components/achievements/AchievementWatcher";
 import { RECIPES_PATH } from "@/lib/navigation";
@@ -122,6 +123,7 @@ function AnimatedRoutes() {
         <Route path="/profile" element={<Profile />} />
         <Route path="/passport" element={<Passport />} />
         <Route path="/achievements" element={<Achievements />} />
+        <Route path="/my-passport" element={<MyPassport />} />
         <Route path="/shape-afiyeat" element={<ShapeAfiyeat />} />
         {/* Invite links resolve here, park the code and redirect - see
             Invite.tsx. Kept outside PersistentTabs since it's a

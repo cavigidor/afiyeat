@@ -111,9 +111,11 @@ describe('published', () => {
     const c = (await detailAs(USER)) as { items: Record<string, unknown>[]; description: string };
     expect(c.description).toBe('Curated by Afiyeat.');
     expect(c).not.toHaveProperty('user_id');
-    expect(c.items[0]).toEqual({ id: expect.any(String), name: 'Bean There', note: 'Bright, quiet, great pour-over.', apple_place_id: 'I00000000000COF1', address: null, latitude: null, longitude: null });
+    // Both fixture items are inserted in one transaction (same created_at), so look them up by name.
+    const byName = (n: string) => c.items.find((i) => i.name === n);
+    expect(byName('Bean There')).toEqual({ id: expect.any(String), name: 'Bean There', note: 'Bright, quiet, great pour-over.', apple_place_id: 'I00000000000COF1', address: null, latitude: null, longitude: null });
     // A typed location (no Apple ID) is the editor's own and is kept.
-    expect(c.items[1]).toMatchObject({ name: 'Corner Roast', note: null, address: '22 W Typed Ave', latitude: 41.8 });
+    expect(byName('Corner Roast')).toMatchObject({ name: 'Corner Roast', note: null, address: '22 W Typed Ave', latitude: 41.8 });
     for (const item of c.items) for (const k of ['rating', 'status', 'completed_at', 'price_level', 'user_id']) expect(item).not.toHaveProperty(k);
   });
 

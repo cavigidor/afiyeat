@@ -499,12 +499,12 @@ describe('the unlock queue belongs to one account (CP7)', () => {
     client.setQueryData(['custom_list_statuses', 'movies'], movieStatuses('Want to Watch')); // the open list's statuses
     mount(client);
     await waitFor(() => expect(h.fetches).toHaveLength(1));
-    expect((client.getQueryData(achievementsKey('me')) as ReturnType<typeof computeAchievements>).badges.find((b) => b.badge.id === 'cinephile')!.count).toBe(0);
+    expect(computeAchievements(client.getQueryData(achievementsKey('me')) as never).badges.find((b) => b.badge.id === 'cinephile')!.count).toBe(0);
     // The person renames "Want to Watch" to "Watched": every item in that status is now done.
     (h.data as Record<string, AchievementData>).me = data(many('movies', 10, false), { statuses: movieStatuses('Watched') });
     act(() => { void client.invalidateQueries({ queryKey: ['custom_list_statuses', 'movies'] }); });
     await waitFor(() => expect(h.fetches).toHaveLength(2), { timeout: 4000 });
-    await waitFor(() => expect((client.getQueryData(achievementsKey('me')) as ReturnType<typeof computeAchievements>).badges.find((b) => b.badge.id === 'cinephile')!.count).toBe(10));
+    await waitFor(() => expect(computeAchievements(client.getQueryData(achievementsKey('me')) as never).badges.find((b) => b.badge.id === 'cinephile')!.count).toBe(10));
     expect(await screen.findByRole('dialog', { name: /Bronze unlocked/ }, { timeout: 4000 })).toBeTruthy();
   }, 12_000);
 });

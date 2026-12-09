@@ -46,5 +46,24 @@ export async function fetchAchievementData(userId: string): Promise<AchievementD
     optional(all<{ restaurant_id: string; values: ItemValues }>(() => db.from('restaurant_owner_values').select('restaurant_id, values').eq('user_id', userId).order('restaurant_id'))
       .then((rows) => Object.fromEntries(rows.map((r) => [r.restaurant_id, r.values ?? {}])))),
   ]);
-  return { restaurants, lists, items, statuses, values, restaurantValues };
+  // CP13: lists that are official Afiyeat Picks collections (CP11) are editorial work, not the curator's
+  // own experiences - leave them out. Only an admin can have any; for everyone else the answer contains
+  // only other people's collections, which never match their own lists. Where the function doesn't
+  // exist yet (or can't be reached) nothing is excluded, as before.
+  const editorial = await editorialListIds();
+  const ownLists = editorial.size ? lists.filter((l) => !editorial.has(l.id)) : lists;
+  const ownItems = editorial.size ? items.filter((i) => !editorial.has(i.list_id)) : items;
+  return { restaurants, lists: ownLists, items: ownItems, statuses, values, restaurantValues };
+}
+
+async function editorialListIds(): Promise<Set<string>> {
+  try {
+    const rpc = (supabase as unknown as { rpc?: (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }> }).rpc;
+    if (!rpc) return new Set();
+    const { data, error } = await rpc.call(supabase, 'get_official_collections', { p_preset: null });
+    if (error || !Array.isArray(data)) return new Set();
+    return new Set((data as { list_id: string }[]).map((c) => c.list_id));
+  } catch {
+    return new Set();
+  }
 }

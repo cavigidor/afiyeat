@@ -4,9 +4,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ calls: [] as unknown[][], rows: {} as Record<string, unknown[]>, errors: {} as Record<string, unknown> }));
+const h = vi.hoisted(() => ({ calls: [] as unknown[][], rows: {} as Record<string, unknown[]>, errors: {} as Record<string, unknown>, rpc: null as null | ((f: string, a: unknown) => unknown) }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
+    rpc: async (f: string, a: unknown) => (h.rpc ? h.rpc(f, a) : { data: [], error: null }),
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       q.select = () => q;
@@ -28,6 +29,7 @@ beforeEach(() => {
   h.calls = [];
   h.rows = {};
   h.errors = {};
+  h.rpc = null;
 });
 
 describe('fetchAchievementData', () => {
@@ -75,5 +77,25 @@ describe('fetchAchievementData', () => {
     expect((await fetchAchievementData('me')).restaurantValues).toBeNull();
     h.errors.restaurant_owner_values = { code: '500', message: 'timeout' };
     await expect(fetchAchievementData('me')).rejects.toThrow('timeout');
+  });
+
+  it('CP13: Afiyeat Picks (editorial lists) never count toward an admin\'s own statistics', async () => {
+    h.rows.custom_lists = [{ id: 'mine' }, { id: 'pick' }];
+    h.rows.custom_list_items = [{ id: 'a', list_id: 'mine' }, { id: 'b', list_id: 'pick' }];
+    const seen: unknown[] = [];
+    h.rpc = (f, a) => { seen.push([f, a]); return { data: [{ list_id: 'pick' }], error: null }; };
+    const d = await fetchAchievementData('me');
+    expect(seen).toEqual([['get_official_collections', { p_preset: null }]]);
+    expect(d.lists.map((l) => l.id)).toEqual(['mine']);
+    expect(d.items.map((i) => i.id)).toEqual(['a']);
+  });
+
+  it('CP13: if the Picks lookup is unavailable or fails, nothing is hidden and nothing breaks', async () => {
+    h.rows.custom_lists = [{ id: 'mine' }];
+    h.rows.custom_list_items = [{ id: 'a', list_id: 'mine' }];
+    h.rpc = () => ({ data: null, error: { code: 'PGRST202', message: 'no function' } });
+    expect((await fetchAchievementData('me')).items).toHaveLength(1);
+    h.rpc = () => { throw new Error('network'); };
+    expect((await fetchAchievementData('me')).items).toHaveLength(1);
   });
 });
