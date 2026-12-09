@@ -30,6 +30,50 @@ const typeInto = (selector, text) => async (page) => {
 };
 const all = (...steps) => async (page) => { for (const s of steps) await s(page); };
 
+
+/**
+ * CP6: fills the demo account with enough finished things to show every badge tier, then reloads. `seen`
+ * decides which unlocks were already shown on this device (all of them, unless a scene wants one).
+ */
+const seedAchievements = (seen = 'all') => async (page) => {
+  await page.evaluate((seenMode) => {
+    const KEY = 'afiyeat-demo-db-v1';
+    const db = JSON.parse(localStorage.getItem(KEY));
+    const uid = db.custom_lists[0].user_id;
+    const now = new Date().toISOString();
+    let n = 0;
+    const id = (p) => `${p}-seed-${++n}`;
+    const list = (name, icon, statuses, items) => {
+      const lid = id('list');
+      db.custom_lists.push({ id: lid, user_id: uid, name, icon, color: '#555', show_location: false, show_price: false, price_mode: 'dollar', show_rating: true, rating_mode: 'stars_5', show_notes: true, show_photos: false, visibility: 'profile', status_todo_label: '', status_done_label: '', created_at: now, updated_at: now });
+      const sids = statuses.map((name, i) => { const sid = id('st'); db.custom_list_statuses.push({ id: sid, list_id: lid, user_id: uid, name, sort_order: i, created_at: now }); return sid; });
+      for (const it of items) {
+        const iid = id('it');
+        db.custom_list_items.push({ id: iid, list_id: lid, user_id: uid, name: it.name, status_id: sids[it.done ? statuses.length - 1 : 0], status: 'to_do', type_ids: [], address: null, latitude: null, longitude: null, apple_place_id: null, notes: null, rating: null, rating_manual: null, price_level: null, price_manual: null, completed_at: null, type_id: null, created_at: now, updated_at: now });
+        if (it.values) (db.custom_list_item_owner_values ??= []).push({ item_id: iid, list_id: lid, user_id: uid, values: it.values, updated_at: now });
+      }
+    };
+    const range = (k, f) => Array.from({ length: k }, (_, i) => f(i));
+    list('All the movies', '🎬', ['Want to Watch', 'Watched'], range(520, (i) => ({ name: `Film no. ${i + 1}`, done: true })));
+    list('Reading', '📚', ['Want to Read', 'Reading', 'Read'], range(60, (i) => ({ name: `Book no. ${i + 1}`, done: true })));
+    list('Series', '📺', ['Want to Watch', 'Watching', 'Finished'], range(16, (i) => ({ name: `Show no. ${i + 1}`, done: true })));
+    list('Weekend plans', '🎟️', ['Want to Do', 'Done'], range(6, (i) => ({ name: `Activity ${i + 1}`, done: true })));
+    const cuisines = ['Italian', 'Turkish', 'Japanese', 'Mexican', 'Thai', 'Ethiopian', 'Asian', ''];
+    list('Chicago restaurants', '🍽️', ['Want to Go', 'Been'], range(14, (i) => ({ name: `Restaurant ${i + 1}`, done: i < 12, values: cuisines[i % cuisines.length] ? { c_cuisine: cuisines[i % cuisines.length] } : undefined })));
+    // The existing Travel list: give two visited places their country.
+    const travel = db.custom_lists.find((l) => l.name === 'Travel');
+    const visited = db.custom_list_items.filter((i) => i.list_id === travel.id).slice(0, 2);
+    visited.forEach((i, k) => (db.custom_list_item_owner_values ??= []).push({ item_id: i.id, list_id: travel.id, user_id: uid, values: { c_country: ['Japan', 'Portugal'][k] }, updated_at: now }));
+    localStorage.setItem(KEY, JSON.stringify(db));
+    const ids = ['explorer', 'collector', 'renaissance', 'foodie', 'around_the_world', 'cafe_hopper', 'bean_explorer', 'globetrotter', 'cinephile', 'series_master', 'bookworm', 'adventurer'];
+    const tiers = Object.fromEntries(ids.map((b) => [b, 4]));
+    if (seenMode === 'unlock') tiers.bookworm = 2;
+    localStorage.setItem(`afiyeat:achievements:seen:v1:${uid}`, JSON.stringify({ tiers, earnedAt: seenMode === 'unlock' ? {} : { cinephile: Date.now() - 1000, bookworm: Date.now() - 2000, series_master: Date.now() - 3000 } }));
+  }, seen);
+  await page.reload({ waitUntil: 'networkidle0' });
+  await new Promise((r) => setTimeout(r, 1500));
+};
+
 export const SCENES = [
   { name: 'new-list', path: '/my-lists', steps: tap('New list') },
   { name: 'new-list-more', path: '/my-lists', steps: all(tap('New list'), tap('More presets')), fullPage: false },
@@ -60,6 +104,14 @@ export const SCENES = [
   { name: 'explore-books', path: '/explore?f=books', settle: 1200 },
   { name: 'explore-concerts', path: '/explore?f=concerts', settle: 1200 },
   { name: 'activity', path: '/activity', settle: 1200 },
+  // CP6: achievements.
+  { name: 'ach-profile', path: '/profile', steps: all(seedAchievements(), async (page) => { await page.evaluate(() => document.querySelector('[aria-label="Achievements"]')?.scrollIntoView({ block: 'center' })); await new Promise((r) => setTimeout(r, 400)); }) },
+  { name: 'ach-screen', path: '/achievements', steps: seedAchievements(), fullPage: true },
+  { name: 'ach-detail-master', path: '/achievements?badge=cinephile', steps: seedAchievements() },
+  { name: 'ach-detail-world', path: '/achievements?badge=around_the_world', steps: seedAchievements() },
+  { name: 'ach-detail-locked', path: '/achievements?badge=globetrotter', steps: seedAchievements() },
+  { name: 'ach-unlock', path: '/achievements', steps: seedAchievements('unlock'), settle: 1200 },
+  { name: 'ach-empty', path: '/achievements', settle: 1500 },
   // CP5: two new presets.
   { name: 'new-list-bars', path: '/my-lists', steps: all(tap('New list'), tap('More presets'), tap('Bars & Nightlife')) },
   { name: 'new-list-things', path: '/my-lists', steps: all(tap('New list'), tap('More presets'), tap('Things to Do')) },

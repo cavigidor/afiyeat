@@ -31,6 +31,8 @@ import { ReferralCapture } from "@/components/sharing/ReferralCapture";
 import { NativeLinkRouter } from "@/components/shared/NativeLinkRouter";
 import NotFound from "./pages/NotFound";
 import RecipesScreen from "./pages/RecipesScreen";
+import Achievements from "./pages/Achievements";
+import { AchievementWatcher } from "@/components/achievements/AchievementWatcher";
 import { RECIPES_PATH } from "@/lib/navigation";
 import Terms from "./pages/Terms";
 import Privacy from "./pages/Privacy";
@@ -107,6 +109,7 @@ function AnimatedRoutes() {
         <Route path="/my-lists/:listId" element={<CustomListDetail />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/passport" element={<Passport />} />
+        <Route path="/achievements" element={<Achievements />} />
         {/* Invite links resolve here, park the code and redirect - see
             Invite.tsx. Kept outside PersistentTabs since it's a
             pass-through, not a screen. */}
@@ -214,6 +217,8 @@ const App = () => {
                 render nothing so react-router still matches them instead of
                 falling through to the catch-all NotFound. */}
             <PersistentTabs />
+            {/* Achievements (CP6): recalculates after list changes and celebrates new tiers once. */}
+            <AchievementWatcher />
             <AnimatedRoutes />
           </AccountBoundary>
         </Router>

@@ -23,7 +23,8 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { withApplePlaceDetails } from '@/lib/appleMaps';
-import { ChevronLeft, Search, MoreHorizontal, Link2, Users, Lock, Globe, EyeOff, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { ChevronLeft, Search, MoreHorizontal, Link2, Users, Lock, Globe, EyeOff, SlidersHorizontal, Trash2, X, Trophy } from 'lucide-react';
+import { BADGES } from '@/lib/achievements/definitions';
 import { sharedListPath } from '@/lib/navigation';
 import { toast } from 'sonner';
 import { useMapCenter } from '@/hooks/useMapCenter';
@@ -325,6 +326,7 @@ export default function CustomListDetail() {
   }
 
   const layout = layoutOf(list);
+  const listBadge = BADGES.find((b) => b.presetKey && b.presetKey === presetForIcon(list.icon)?.key) ?? null;
   const noun = nounOf(list);
   const viewOptions = viewsFor(list, {
     categories: types.length,
@@ -400,6 +402,12 @@ export default function CustomListDetail() {
                 <DropdownMenuItem onClick={() => setConvertOpen(true)}>
                   <Users className="mr-2 h-4 w-4" />Make a shared list with a friend
                 </DropdownMenuItem>
+                {/* CP6: this list type's badge progress, tucked away here rather than on the list. */}
+                {listBadge && (
+                  <DropdownMenuItem onClick={() => navigate(`/achievements?badge=${listBadge.id}`)}>
+                    <Trophy className="mr-2 h-4 w-4" />{listBadge.name} badge progress
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setDeleteListOpen(true)} className="text-destructive focus:text-destructive">
                   <Trash2 className="mr-2 h-4 w-4" />Delete list

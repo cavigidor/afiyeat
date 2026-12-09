@@ -43,6 +43,7 @@ import { Pencil, Save, LogOut, Lock, Check, X, UserPlus, Trash2, Stamp, LifeBuoy
 import { buildLabel } from '@/lib/buildInfo';
 import { BlockedAccountsCard } from '@/components/moderation/BlockedAccountsCard';
 import { PassportBadge } from '@/components/passport/PassportBadge';
+import { ProfileAchievements } from '@/components/achievements/ProfileAchievements';
 import { toast } from 'sonner';
 import { blockedByContentFilter } from '@/lib/contentFilter';
 import { Spinner } from '@/components/ui/spinner';
@@ -528,6 +529,9 @@ export default function Profile() {
             </Form>
           </CardContent>
         </Card>
+
+        {/* CP6: badges. Private - shown only here, on your own profile. */}
+        <ProfileAchievements />
 
         {/* Passport entry point. Sits above the block/danger sections so
             the invite flow is discoverable without hunting for it. */}
