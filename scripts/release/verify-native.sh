@@ -37,6 +37,14 @@ plutil -lint "$ENT" "$PLIST" ios/App/App/PrivacyInfo.xcprivacy >/dev/null || fai
 ok "entitlements: Sign in with Apple, push (aps-environment), applinks:afiyeat.com"
 grep -q 'customClass="AfiyeatBridgeViewController"' ios/App/App/Base.lproj/Main.storyboard || fail "storyboard doesn't use AfiyeatBridgeViewController (the bridge wouldn't register)."
 ok "storyboard uses AfiyeatBridgeViewController (registers the sign-in plugin)"
+# CP15 final: every Capacitor plugin the app uses is registered with the native bridge.
+CAPCFG=ios/App/App/capacitor.config.json
+[ -f "$CAPCFG" ] || fail "ios/App/App/capacitor.config.json missing (run npx cap sync ios)."
+for p in AppPlugin CAPBrowserPlugin CAPCameraPlugin GeolocationPlugin HapticsPlugin PushNotificationsPlugin SplashScreenPlugin StatusBarPlugin; do
+  grep -q "\"$p\"" "$CAPCFG" || fail "Capacitor plugin $p isn't registered (packageClassList)."
+done
+grep -q '"appId": "com.afiyeat.app"' "$CAPCFG" && grep -q '"appName": "Afiyeat"' "$CAPCFG" || fail "capacitor.config.json isn't the real app (com.afiyeat.app / Afiyeat)."
+ok "Capacitor: 8 plugins registered; app id com.afiyeat.app, name Afiyeat"
 [ -f ios/App/App/public/index.html ] || fail "web build missing from ios/App/App/public."
 grep -rq 'dmlkjpjubneqhbqoxlct' ios/App/App/public || fail "the web build doesn't point at the production backend."
 grep -rq 'demo.afiyeat.invalid' ios/App/App/public && fail "the web build is the demo build."

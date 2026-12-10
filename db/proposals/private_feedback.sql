@@ -16,7 +16,7 @@
 --
 -- No transaction statements: the migration runner supplies the transaction.
 
-CREATE TABLE public.feedback_submissions (
+CREATE TABLE IF NOT EXISTS public.feedback_submissions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   submitter_id UUID NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
   category TEXT NOT NULL CHECK (category IN ('feature', 'list_type', 'bug')),
@@ -30,8 +30,8 @@ CREATE TABLE public.feedback_submissions (
   CONSTRAINT feedback_submissions_one_per_request UNIQUE (submitter_id, client_request_id)
 );
 
-CREATE INDEX feedback_submissions_created_at_idx ON public.feedback_submissions (created_at);
-CREATE INDEX feedback_submissions_submitter_recent_idx ON public.feedback_submissions (submitter_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS feedback_submissions_created_at_idx ON public.feedback_submissions (created_at);
+CREATE INDEX IF NOT EXISTS feedback_submissions_submitter_recent_idx ON public.feedback_submissions (submitter_id, created_at DESC);
 
 -- Table privileges first: the API roles may only insert the columns a person writes. No SELECT,
 -- UPDATE or DELETE for anyone but the table owner.
@@ -40,8 +40,8 @@ GRANT INSERT (category, message, app_version, platform, client_request_id) ON pu
 
 ALTER TABLE public.feedback_submissions ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "People send feedback as themselves"
-  ON public.feedback_submissions FOR INSERT TO authenticated
+DROP POLICY IF EXISTS "People send feedback as themselves" ON public.feedback_submissions;
+CREATE POLICY "People send feedback as themselves" ON public.feedback_submissions FOR INSERT TO authenticated
   WITH CHECK (submitter_id = auth.uid());
 
 -- Server-side checks the app cannot skip: who and when come from the server, the message is trimmed,
@@ -90,6 +90,7 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION public.feedback_submissions_before_insert() FROM PUBLIC, anon, authenticated;
 
+DROP TRIGGER IF EXISTS feedback_submissions_before_insert ON public.feedback_submissions;
 CREATE TRIGGER feedback_submissions_before_insert
   BEFORE INSERT ON public.feedback_submissions
   FOR EACH ROW EXECUTE FUNCTION public.feedback_submissions_before_insert();

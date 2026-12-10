@@ -35,8 +35,10 @@ describe('CP1: Ticketmaster removed', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('the search-events function is no longer configured in the repo', () => {
-    expect(readFileSync(join(process.cwd(), 'supabase/config.toml'), 'utf8')).not.toContain('search-events');
+  it('CP15: the search-events function is retained unchanged for older clients until retirement (not called by this app)', () => {
+    // Keeping its source and config means no repo-driven deploy can remove it from older builds and the website.
+    expect(readFileSync(join(process.cwd(), 'supabase/config.toml'), 'utf8')).toContain('[functions.search-events]');
+    expect(readFileSync(join(process.cwd(), 'supabase/functions/search-events/index.ts'), 'utf8').length).toBeGreaterThan(0);
   });
 });
 

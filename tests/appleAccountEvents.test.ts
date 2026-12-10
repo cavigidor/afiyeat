@@ -53,7 +53,7 @@ describe('verifying Apple notifications', () => {
   it('refuses forged, altered, foreign or stale notifications', async () => {
     const reason = async (jws: string) => {
       const r = await verifyAppleNotification(jws, AUD, fetchKeys, NOW);
-      return r.ok ? 'ok' : r.reason;
+      return 'reason' in r ? r.reason : 'ok';
     };
     expect(await reason(await sign(claims(), { key: otherPriv }))).toBe('bad signature');
     const good = await sign(claims());

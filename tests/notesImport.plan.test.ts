@@ -10,6 +10,12 @@ const h = vi.hoisted(() => ({
   statuses: {} as Record<string, { id: string; name: string }[]>,
   lists: {} as Record<string, unknown>,
   rows: [] as Record<string, unknown>[],
+  /** CP15: what the destination holds (read in pages before writing), by table. */
+  existing: { custom_list_items: [] as Record<string, unknown>[], restaurants: [] as Record<string, unknown>[] },
+  /** Server response limit (0 = none). */
+  limit: 0,
+  readFails: false,
+  ranges: [] as [number, number][],
 }));
 vi.mock('@/lib/listItemSave', () => ({ saveCustomListItem: h.saveCustom, saveRestaurant: h.saveRestaurant }));
 vi.mock('@/lib/listCreate', () => ({ createListFromPreset: h.create }));
@@ -17,19 +23,33 @@ vi.mock('@/lib/addDestinations', async (orig) => ({
   ...(await orig<typeof import('@/lib/addDestinations')>()),
   fetchListStatuses: async (id: string) => h.statuses[id] ?? [],
 }));
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
-    from: () => ({
-      select: () => ({
-        eq: (_c: string, id: string) => ({
-          eq: () => ({ single: async () => ({ data: h.lists[id] ?? null, error: h.lists[id] ? null : new Error('missing') }) }),
-          ilike: async () => ({ data: h.rows, error: null }),
-          limit: async () => ({ data: [], error: null }),
-        }),
-      }),
-    }),
-  },
-}));
+vi.mock('@/integrations/supabase/client', () => {
+  // A small chainable stand-in for the few reads the import makes.
+  const from = (table: string) => {
+    const filters: [string, unknown][] = [];
+    const rowsOf = () => ((h.existing as Record<string, Record<string, unknown>[]>)[table] ?? [])
+      .filter((r) => filters.every(([c, v]) => c === 'user_id' || c === 'list_id' || r[c] === v))
+      .slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const q: Record<string, unknown> = {};
+    q.select = () => q;
+    q.eq = (c: string, v: unknown) => { filters.push([c, v]); return q; };
+    q.order = () => q;
+    q.single = async () => {
+      const id = filters.find(([c]) => c === 'id')?.[1] as string;
+      return { data: h.lists[id] ?? null, error: h.lists[id] ? null : new Error('missing') };
+    };
+    q.ilike = async () => ({ data: h.rows, error: null });
+    q.limit = async () => (h.readFails ? { data: null, error: { message: 'offline' } } : { data: rowsOf().slice(0, 1), error: null });
+    q.range = async (a: number, b: number) => {
+      h.ranges.push([a, b]);
+      if (h.readFails) return { data: null, error: { message: 'Load failed' } };
+      const end = h.limit ? Math.min(b + 1, a + h.limit) : b + 1;
+      return { data: rowsOf().slice(a, end), error: null };
+    };
+    return q;
+  };
+  return { supabase: { from } };
+});
 
 import { MORE_PRESETS, V2_PRESETS } from '@/lib/listPresets';
 import { presetByKey } from '@/lib/quickSave';
@@ -44,12 +64,13 @@ const list = (id: string, icon = '🎬'): CustomList => ({
   id, name: 'Movies', icon, color: '#000', show_location: false, show_price: false, price_mode: 'dollar', show_rating: true, rating_mode: 'stars_5',
   show_notes: true, show_photos: false, status_todo_label: '', status_done_label: '',
 });
-const job = (n: number, statusId = 'want', over: Partial<ImportJob> = {}): ImportJob => ({ key: `k${n}`, name: `Item ${n}`, address: null, statusId, outcome: 'pending', ...over });
+const job = (n: number, statusId = 'want', over: Partial<ImportJob> = {}): ImportJob => ({ key: `k${n}`, name: `Item ${n}`, address: null, statusId, outcome: 'pending', rowId: `row-${String(n).padStart(4, '0')}`, ...over });
 const state = (jobs: ImportJob[], createdListId: string | null = null): ImportRunState => ({ createdListId, jobs });
 
 beforeEach(() => {
   vi.clearAllMocks();
   h.statuses = {}; h.lists = {}; h.rows = [];
+  h.existing = { custom_list_items: [], restaurants: [] }; h.limit = 0; h.readFails = false; h.ranges = [];
   h.saveCustom.mockResolvedValue({ status: 'saved', id: 'x', photos: { uploaded: 0, failed: 0 } });
   h.saveRestaurant.mockResolvedValue({ status: 'saved', id: 'r', photos: { uploaded: 0, failed: 0 } });
 });
@@ -165,19 +186,105 @@ describe('running the import', () => {
     expect(summarize(second.state.jobs)).toEqual({ imported: 4, duplicates: 0, failed: 0, pending: 0 });
   });
 
-  it('a lost answer: the retry finds the item already there and counts it as imported (not a duplicate)', async () => {
-    h.saveCustom.mockResolvedValueOnce({ status: 'error', error: new Error('timeout') });
+  it('a lost answer: on retry, finding the row\'s own id confirms it was imported - nothing is written again', async () => {
+    h.saveCustom.mockResolvedValueOnce({ status: 'error', error: new Error('TypeError: Load failed') });
     const first = await runImport(state([job(1)]), { userId: 'me', dest, newListId: 'n' });
-    expect(first.state.jobs[0].outcome).toBe('failed');
-    h.saveCustom.mockResolvedValueOnce({ status: 'duplicate' });
+    expect(first.state.jobs[0]).toMatchObject({ outcome: 'failed', uncertain: true });
+    h.existing.custom_list_items = [{ id: 'row-0001', name: 'Item 1', address: null }]; // our write did land
+    h.saveCustom.mockClear();
     const second = await runImport(first.state, { userId: 'me', dest, newListId: 'n' });
-    expect(second.state.jobs[0].outcome).toBe('imported');
+    expect(second.state.jobs[0]).toMatchObject({ outcome: 'imported', uncertain: false });
+    expect(h.saveCustom).not.toHaveBeenCalled();
   });
 
-  it('a genuine existing match is reported as skipped, and nothing existing is touched', async () => {
+  it('CP15: after a lost answer, a same-named item with ANOTHER id is "already present", not proof of import', async () => {
+    h.saveCustom.mockResolvedValueOnce({ status: 'error', error: new Error('TypeError: Load failed') });
+    const first = await runImport(state([job(1)]), { userId: 'me', dest, newListId: 'n' });
+    h.existing.custom_list_items = [{ id: 'someone-else', name: 'item 1', address: null }];
+    const second = await runImport(first.state, { userId: 'me', dest, newListId: 'n' });
+    expect(second.state.jobs[0].outcome).toBe('duplicate');
+  });
+
+  it('CP15: our own id refused as already existing (the earlier write landed meanwhile) counts as imported', async () => {
+    h.saveCustom.mockResolvedValueOnce({ status: 'error', error: { code: '23505', message: 'duplicate key value violates unique constraint "custom_list_items_pkey"' } });
+    const res = await runImport(state([job(1)]), { userId: 'me', dest, newListId: 'n' });
+    expect(res.state.jobs[0].outcome).toBe('imported');
+  });
+
+  it('CP15: a refusal from the server is a certain failure; a dropped connection is uncertain', async () => {
+    h.saveCustom.mockResolvedValueOnce({ status: 'error', error: { code: '42501', message: 'permission denied' } });
+    h.saveCustom.mockResolvedValueOnce({ status: 'error', error: new Error('TypeError: Load failed') });
+    const res = await runImport(state([job(1), job(2)]), { userId: 'me', dest, newListId: 'n', concurrency: 1 });
+    expect(res.state.jobs.map((j) => [j.outcome, !!j.uncertain])).toEqual([['failed', false], ['failed', true]]);
+  });
+
+  it('CP15: an uncertain row that meets a duplicate at save time asks by id before deciding', async () => {
+    const jobs = [job(1, 'want', { outcome: 'failed', uncertain: true })];
     h.saveCustom.mockResolvedValueOnce({ status: 'duplicate' });
+    // Not there at the pre-check, but there when asked by id (landed in between).
+    let calls = 0;
+    const realExisting = h.existing;
+    Object.defineProperty(h, 'existing', { configurable: true, get: () => (calls++ < 1 ? { custom_list_items: [], restaurants: [] } : { custom_list_items: [{ id: 'row-0001', name: 'Item 1' }], restaurants: [] }), set: () => {} });
+    const res = await runImport(state(jobs), { userId: 'me', dest, newListId: 'n' });
+    Object.defineProperty(h, 'existing', { configurable: true, writable: true, value: realExisting });
+    expect(res.state.jobs[0].outcome).toBe('imported');
+  });
+
+  it('CP15: if what\'s already in the list can\'t be read, nothing is written this time', async () => {
+    h.readFails = true;
+    const res = await runImport(state([job(1), job(2)]), { userId: 'me', dest, newListId: 'n' });
+    expect(res.status).toBe('check-failed');
+    expect(h.saveCustom).not.toHaveBeenCalled();
+    expect(summarize(res.state.jobs).pending).toBe(2);
+  });
+
+  it('a genuine existing match is reported as already present, and nothing existing is touched', async () => {
+    h.existing.custom_list_items = [{ id: 'old', name: 'Item 1', address: null }];
     const res = await runImport(state([job(1)]), { userId: 'me', dest, newListId: 'n' });
     expect(res.state.jobs[0].outcome).toBe('duplicate');
+    expect(h.saveCustom).not.toHaveBeenCalled();
+    // A save-time match found by the save path (added elsewhere meanwhile) is also "already present".
+    h.existing.custom_list_items = [];
+    h.saveCustom.mockResolvedValueOnce({ status: 'duplicate' });
+    const again = await runImport(state([job(2)]), { userId: 'me', dest, newListId: 'n' });
+    expect(again.state.jobs[0].outcome).toBe('duplicate');
+  });
+
+  it('CP15: Unicode-normalized names and spacing count as the same item; other addresses are other branches', async () => {
+    h.existing.custom_list_items = [
+      { id: 'e1', name: 'Ame\u0301lie', address: null }, // decomposed é
+      { id: 'e2', name: 'Starbucks', address: '1 N  State St' },
+    ];
+    const res = await runImport(state([
+      job(1, 'want', { name: 'Amélie' }), job(2, 'want', { name: 'starbucks', address: '1 n state st' }), job(3, 'want', { name: 'Starbucks', address: '900 W Randolph St' }),
+    ]), { userId: 'me', dest, newListId: 'n' });
+    expect(res.state.jobs.map((j) => j.outcome)).toEqual(['duplicate', 'duplicate', 'imported']);
+  });
+
+  it('CP15: lists with more than 1,000 items are checked in full, even with a smaller server limit', async () => {
+    h.limit = 500;
+    h.existing.custom_list_items = Array.from({ length: 2300 }, (_, i) => ({ id: `e${String(i).padStart(5, '0')}`, name: `Old ${i}`, address: null }));
+    const res = await runImport(state([job(1, 'want', { name: 'Old 2299' }), job(2)]), { userId: 'me', dest, newListId: 'n' });
+    expect(res.state.jobs.map((j) => j.outcome)).toEqual(['duplicate', 'imported']);
+    expect(h.ranges.map((r) => r[0])).toEqual([0, 500, 1000, 1500, 2000, 2300]);
+  });
+
+  it('CP15: the same thing twice in one import is never saved twice at the same moment', async () => {
+    const saved = new Set<string>();
+    let overlap = 0; const active = new Set<string>();
+    h.saveCustom.mockImplementation(async (_u: string, _l: unknown, b: { name: string }) => {
+      const k = b.name.toLowerCase();
+      if (active.has(k)) overlap++;
+      active.add(k);
+      await new Promise((r) => setTimeout(r, 3));
+      active.delete(k);
+      if (saved.has(k)) return { status: 'duplicate' };
+      saved.add(k);
+      return { status: 'saved', id: k, photos: { uploaded: 0, failed: 0 } };
+    });
+    const res = await runImport(state([job(1, 'want', { name: 'Dune' }), job(2, 'want', { name: 'dune' }), job(3)]), { userId: 'me', dest, newListId: 'n', concurrency: 3 });
+    expect(overlap).toBe(0);
+    expect(res.state.jobs.map((j) => j.outcome)).toEqual(['imported', 'duplicate', 'imported']);
   });
 
   it('a new list is created once, private, and reused on retry', async () => {
@@ -211,8 +318,16 @@ describe('running the import', () => {
     expect(summarize(res.state.jobs).pending).toBe(1);
   });
 
+  it('CP15: stopped before anything starts: no list is created and nothing is written', async () => {
+    const preset = presetByKey('movies')!;
+    const res = await runImport(state([job(1, 'preset:Want to Watch')]), { userId: 'me', dest: { kind: 'new', preset, name: 'M' }, newListId: 'N', shouldContinue: () => false });
+    expect(res.status).toBe('stopped');
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.saveCustom).not.toHaveBeenCalled();
+  });
+
   it('stops before the next row when the account changes (or the sheet closes)', async () => {
-    let allowed = 2;
+    let allowed = 3; // one check before starting, then one per row
     const res = await runImport(state(Array.from({ length: 6 }, (_, i) => job(i))), {
       userId: 'me', dest, newListId: 'n', concurrency: 1, shouldContinue: () => allowed-- > 0,
     });
@@ -227,6 +342,7 @@ describe('running the import', () => {
       { status: 'went_to', folderIds: [], visitedAt: null },
     ]);
     // Only name and typed address are sent: no notes, ratings or photos.
-    expect(Object.keys(h.saveRestaurant.mock.calls[0][1]).sort()).toEqual(['address', 'name']);
+    expect(Object.keys(h.saveRestaurant.mock.calls[0][1]).sort()).toEqual(['address', 'id', 'name']);
+    expect(h.saveRestaurant.mock.calls[0][1].id).toBe('row-0001'); // CP15: the row's own id
   });
 });

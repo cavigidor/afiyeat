@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
-import { MapPin, Plus, SearchX } from 'lucide-react';
+import { Plus, SearchX } from 'lucide-react';
 import { usePlaceAutocomplete, type PlaceResult } from '@/hooks/usePlaceAutocomplete';
 import type { ExplorePlace } from '@/components/explore/ExplorePlaceCard';
 import { emojiForPlace } from '@/lib/discovery';
-import { formatCategory } from '@/components/explore/ExplorePlaceCard';
 
 function toExplorePlace(p: PlaceResult): ExplorePlace {
   return {
@@ -77,12 +76,10 @@ export function PlaceResults({ query, onSave }: { query: string; onSave: (place:
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-xl" aria-hidden>
               {emojiForPlace(p.category, p.name)}
             </span>
+            {/* CP15: a text-only list, so no Apple address or category here; the place's details are shown
+                with its map once it's opened or saved. */}
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{p.name}</span>
-              <span className="flex items-center gap-1 truncate text-sm text-muted-foreground">
-                <MapPin className="h-3 w-3 shrink-0" />
-                <span className="truncate">{[formatCategory(p.category), p.address].filter(Boolean).join(' · ')}</span>
-              </span>
             </span>
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
               <Plus className="h-4 w-4" />
@@ -91,6 +88,7 @@ export function PlaceResults({ query, onSave }: { query: string; onSave: (place:
           </button>
         </li>
       ))}
+      <li className="px-1 text-[11px] text-muted-foreground" data-testid="apple-maps-attribution">Results from Apple Maps</li>
     </ul>
   );
 }

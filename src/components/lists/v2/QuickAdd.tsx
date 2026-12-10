@@ -188,6 +188,7 @@ export function QuickAddSheet({ open, onOpenChange, list, types, statuses, statu
                   </button>
                 );
               })}
+              {places.searchResults.length > 0 && <p className="px-3.5 py-2 text-[11px] text-muted-foreground" data-testid="apple-maps-attribution">Results from Apple Maps</p>}
               {places.noResults && query.trim() && <p className="px-3.5 py-3 text-sm text-muted-foreground">No places found for “{query.trim()}”.</p>}
               {query.trim() && (
                 <button type="button" disabled={busy} onClick={() => void saveTyped('close')} className="flex w-full items-center gap-3 px-3.5 py-3 text-left hover:bg-muted/50 disabled:opacity-60 active-press">

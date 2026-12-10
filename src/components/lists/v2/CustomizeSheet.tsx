@@ -7,6 +7,7 @@ import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { supabase } from '@/integrations/supabase/client';
+import { officialPrivacyMessage } from '@/lib/officialCollections';
 import type { TablesUpdate } from '@/integrations/supabase/types';
 import type { CustomList, PriceMode, RatingMode } from '@/components/lists/CreateListDialog';
 import type { ManagedListType } from '@/hooks/useListTypeManagement';
@@ -239,7 +240,7 @@ function VisibilityPage({ list, isPrivateAccount, onSaved }: { list: CustomList;
     setSaving(true);
     const { error } = await supabase.from('custom_lists').update({ visibility: value } as TablesUpdate<'custom_lists'>).eq('id', list.id);
     setSaving(false);
-    if (error) { toast.error('Couldn’t change who can see it. Nothing was changed.'); return; }
+    if (error) { toast.error(officialPrivacyMessage(error) ?? 'Couldn’t change who can see it. Nothing was changed.'); return; }
     toast.success('Updated who can see this list');
     onSaved();
   };

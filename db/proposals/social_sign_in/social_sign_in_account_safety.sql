@@ -21,7 +21,7 @@
 -- account nor the time can be chosen by the client. Accounts can read their own rows and
 -- nothing else; no one but service_role can change or remove a row. Deleting the account
 -- deletes its rows with it (ON DELETE CASCADE), like the rest of its data.
-CREATE TABLE public.terms_acceptances (
+CREATE TABLE IF NOT EXISTS public.terms_acceptances (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   terms_version text NOT NULL CHECK (terms_version ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
@@ -42,8 +42,8 @@ REVOKE ALL ON public.terms_acceptances FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.terms_acceptances TO authenticated;
 GRANT ALL ON public.terms_acceptances TO service_role;
 
-CREATE POLICY "Accounts read their own terms acceptances"
-  ON public.terms_acceptances
+DROP POLICY IF EXISTS "Accounts read their own terms acceptances" ON public.terms_acceptances;
+CREATE POLICY "Accounts read their own terms acceptances" ON public.terms_acceptances
   FOR SELECT
   TO authenticated
   USING (user_id = auth.uid());

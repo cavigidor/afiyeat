@@ -25,7 +25,7 @@
 2. Create a list from the matching preset (for example, Coffee Shops). Add items with the normal editor, and write each item's **note** as its editorial blurb. Use only content you've verified and are allowed to publish: no copied third-party lists and no scraped content.
 3. At the bottom of that list, the **Afiyeat Picks (admins only)** card lets you:
    - enter the title, a short description, the preset, the city and the cover, then choose **Make official (draft)**. This makes the list private, so it appears only as Afiyeat Picks.
-   - check it at `/picks/<list id>`, where drafts are visible to admins only.
+   - check it at `/picks/<list id>`, where a draft is visible only to you, its editorial owner (CP15: not to other admins, and not after your admin role is removed).
    - **Publish**. A collection can't be published while it's empty. You can **Unpublish** or **Remove official status** at any time.
 4. To update a collection later, edit the list's items. Changes show to everyone straight away.
 
@@ -33,7 +33,9 @@
 - The server enforces everything.
 - Only accounts with `user_roles.role = 'admin'` can designate or publish a collection, and only for lists they own. Nobody can grant themselves that role, and user metadata is never used.
 - The `official_collections` table has no grants for app roles.
-- Readers return **published** collections only (admins also see their drafts). Signed-out callers get nothing.
+- Readers return **published** collections only; a draft only to its editorial owner (an admin who owns the list). Signed-out callers get nothing.
+- CP15: an official list **stays private** — changing its visibility is refused until the designation is removed. Item notes are published as the editorial note, so write them for the public; owner-only details (hidden notes) are never published.
+- CP15: your own Achievements and My Passport leave your official lists out (`my_official_list_ids`), and refresh when you designate, publish or unpublish.
 - Items never expose ratings, statuses, completion dates, prices, photos or the curator's identity.
 
 Not done in CP11: no official account, no collections in production, no scheduled posting.
@@ -52,4 +54,4 @@ The demo items are seen in the demo build. Production needs the proposal applied
 - [ ] Opening a place shows its address with a small Apple map. With no connection, it says details aren't available, and Save still works.
 - [ ] Save goes into an existing compatible list as "Want to …". With no such list, "Create … & Save" makes one. Nothing is marked done, and no rating is copied.
 - [ ] A non-admin account sees no admin card and can't make a list official.
-- [ ] An admin account can make a draft, sees it at `/picks/<id>`, and can publish and unpublish. Other accounts never see the draft.
+- [ ] An admin account can make a draft, sees it at `/picks/<id>`, and can publish and unpublish. Other accounts — including a second admin — never see the draft.

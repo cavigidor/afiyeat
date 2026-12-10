@@ -21,6 +21,10 @@ $$;
 REVOKE ALL ON FUNCTION public.apple_place_ids_visible(text[]) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.apple_place_ids_visible(text[]) TO authenticated, service_role;
 
+-- CP15 additions first (the trigger lives on custom_lists; the lists themselves are untouched).
+DROP TRIGGER IF EXISTS official_list_stays_private ON public.custom_lists;
+DROP FUNCTION IF EXISTS public.official_list_stays_private();
+DROP FUNCTION IF EXISTS public.my_official_list_ids();
 DROP FUNCTION IF EXISTS public.official_collection_place_ids(text[]);
 DROP FUNCTION IF EXISTS public.get_official_collection(uuid);
 DROP FUNCTION IF EXISTS public.get_official_collections(text);

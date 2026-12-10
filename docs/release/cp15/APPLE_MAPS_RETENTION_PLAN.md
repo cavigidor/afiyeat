@@ -1,4 +1,4 @@
-# Apple Maps: release configuration, zero-cache verification and retention plan (CP15)
+# Apple Maps: release configuration, zero-cache verification, surface audit and retention plan (CP15 final)
 
 **PM decision:** launch without a persistent shared Apple Maps cache. MapKit JS stays the map provider, and
 Apple Place IDs stay permanent.
@@ -62,38 +62,65 @@ Tested ("quota reached part-way").
 No bulk prefetching: lookups happen only for the screen being shown. Explore is the one bulk case, because the
 map has to know where community places are. Its limits are the 200-ID cap per request and the 15-minute memory.
 
-## Where Apple-derived information is shown with an Apple map
-- The Explore map and its place preview sit on the map itself.
-- The Explore place sheet, list item sheet and public restaurant page each have a compact map (`CompactPlaceMap`, 144 px high, full width). This also holds at 320 px.
-- List cards (My Restaurants, custom lists, Lists V2, Friends, public profiles, shared lists) show only addresses the person typed.
-- **Still open:**
-  - Place-search pickers while adding a place, and Search results, show Apple's address so people can tell same-named places apart.
-  - Home tiles show an area name taken from the address.
+## Surface audit (CP15 final): where Apple-derived information appears
 
-  These are pickers or short summaries, not Apple data being displayed on its own, but whether that's acceptable is a licence judgement. Adding a compact map to the pickers is a small change if the PM wants it.
+"Apple-derived" includes names, addresses, categories and pins that came from Apple Maps — **also when copied
+into a saved row**. Saving a copy doesn't make it the person's own text.
 
-## Historical data
-- `restaurants`, `custom_list_items` and `shared_list_items` (`address`, `latitude`, `longitude`, `category`): no reliable record of whether a value came from Apple or the person. **Left as they are.** Rows the person edited and copies made from Apple can't be told apart, so nothing is cleared.
-- All user-created names, notes, ratings, photos, categories and history are untouched.
+| Surface | What's shown | With a map / attribution | CP15 change | Evidence |
+|---|---|---|---|---|
+| Explore map + place preview | Name, category, address, pin | On the Apple map ("Place details from Apple Maps") | — | `PlacePreview.tsx` |
+| Explore list view | Name, category | Row opens the place on the map; no address | — (CP15 prelim) | `Explore.tsx` |
+| Explore place sheet, list item sheet, public restaurant page, Afiyeat Picks item | Address and details | Compact Apple map (`CompactPlaceMap`) | Picks: details per viewer; offline told apart | `picksCp15.test.tsx` |
+| **Search tab → places (text-only list)** | **Name only** (+ emoji) | "Results from Apple Maps"; tap → save | **Address and category removed** | `appleMapsPresentation.test.tsx` |
+| Add-place pickers (Add item, Quick add, shared-list add, My Restaurants add) | Name + address while choosing | "Results from Apple Maps" | Attribution added; address kept (see uncertainty 1) | same |
+| Quick Save sheet | The place's name | Opened from a map/search result | — | `QuickSaveSheet.tsx` |
+| Item editors | Fields the person typed; an Apple-picked place stores only its Apple ID | Details appear in the item sheet with a map | — | `placeColumnsForSave` |
+| List cards (all lists, profiles, shared lists) | Only addresses the person typed | — | — (CP10) | `appleMapsClient` tests |
+| Official Afiyeat Picks | Name, editorial note; Apple details only when an item is opened | Compact map | Details cached per viewer | `picksCp15.test.tsx` |
+| My Passport | Counts; countries/cuisines/origins from details the person entered | — | — | not Apple-derived |
+| **Surprise Me** | Name, list, status, details the person entered | View item → item sheet with map | **Saved address removed** | `surprise.test.tsx` |
+| Signed-out shared previews | Sharer's own text; no Apple address for Apple-only places | — | — (CP10) | DB test |
+| Saved place markers | Own saves; Apple pins resolved on demand | On the map | — | `mySaved.ts` |
+| Home-area label (Profile/Activity) | Area name derived from an address | — | — | uncertainty 2 |
 
-## Retention and clean-up plan (each step needs separate approval)
-Run the counts first (read only):
-```sql
-begin read only;
-select 'apple_place_cache rows' k, count(*) from public.apple_place_cache   -- skip if step 1 shows it's gone
-union all select 'apple_place_cache oldest', extract(epoch from now() - min(fetched_at))::bigint from public.apple_place_cache
-union all select 'place_cache rows', count(*) from public.place_cache
-union all select 'place_cache already expired', count(*) from public.place_cache where expires_at <= now()
-union all select 'restaurants: apple id + stored pin', count(*) from public.restaurants where apple_place_id is not null and latitude is not null
-union all select 'list items: apple id + stored pin', count(*) from public.custom_list_items where apple_place_id is not null and latitude is not null
-union all select 'shared items: apple id + stored pin', count(*) from public.shared_list_items where apple_place_id is not null and latitude is not null;
-rollback;
-```
-1. **`place_cache`:** nothing to do. After `apple-maps` is redeployed it gets no new rows, and the existing daily purge empties it within 7 days.
-   - Optional (approval needed): `update public.place_cache set expires_at = now()` makes the next purge remove the rows straight away. That is a data change, so it isn't in any release file.
-2. **`apple_place_cache`** (legacy, never expires, unused since migration 0003): access is closed by `apple_maps_cache_access.sql`.
-   - Proposed clean-up (approval needed): after a backup, `drop table public.apple_place_cache;`.
-   - Every row in it is Apple-derived and none of it is user content; it is confirmed unused (no code path reads or writes it since 0003).
-3. **Item-row copies:** no action without provenance.
-   - Possible later rule (needs approval): for a row with an Apple ID whose stored address **exactly** matches what Apple returns today, and that wasn't edited after saving, clear the copy and keep the ID.
-   - It needs an edit timestamp per field, which we don't have today, so it isn't proposed for launch.
+## Account isolation, server checks, discovery (re-reviewed in CP15)
+- **Temporary in-memory caching is still needed:** without it, Explore would re-request every Apple-only
+  community place on each pan (quota). Kept at 15 minutes, 500 places, per account, deleted on expiry, emptied on
+  sign-out / account switch; late answers for another account are discarded (`appleMapsClient.test.ts`).
+- **Query caches keyed per viewer:** Picks place details now include the viewer (`['official-item-place', uid, id]`).
+- **Server-side visibility:** `apple_place_ids_visible` (signed-in only; own rows, RLS-visible rows, Explore places,
+  published Picks); fails closed (`appleMapsResolve.test.ts`, `officialCollections.db.test.ts`).
+- **Shared-list previews / community discovery:** unchanged, through definer functions; no Apple address for
+  Apple-only places signed out.
+- **Quota / network failure:** partial results with `limited: true`; saved names shown without those pins; no retry storm.
+
+## Licensing uncertainties (explicit — PM / owner decision)
+1. **Pickers show Apple addresses as plain text while choosing a place.** Needed to tell branches apart; attributed
+   "Results from Apple Maps". Whether a picker list without a map is acceptable under the Apple Maps terms is not
+   confirmed. Option if not: show a compact map of the highlighted result inside the picker (small UI change).
+2. **Home-area label** (an area name taken from a saved address) appears without a map.
+3. **Historical copies:** item rows saved before CP10 may hold Apple-derived addresses/pins/categories without a
+   record of where they came from; they're shown only in places that already show the person's typed addresses
+   (list cards). Whether those legacy copies may be kept and shown is not confirmed (plan below).
+4. **Apple category names** used to choose a preset (never shown as text in lists) — believed fine, not confirmed.
+5. **Saved place names** copied from Apple are shown in the person's own lists (as their entry's title) away from a
+   map. This is how every list app works and was accepted in earlier checkpoints; still worth confirming.
+
+**Real MapKit search on the iPhone remains a mandatory acceptance test** (acceptance section 2): the demo build
+uses a fake MapKit and proves nothing about the real service.
+
+## Provenance-aware historical retention plan (proposal — nothing is deleted)
+Read-only counts: preflight section 12 (`PREFLIGHT_READONLY.sql`) splits rows into *Apple ID present*, *Apple ID +
+stored address*, *Apple ID + stored pin*, and *typed address without an Apple ID*.
+
+| Class | Provenance | Proposed handling | Needs |
+|---|---|---|---|
+| Apple Place IDs | Permitted permanent identifiers | **Keep** | — |
+| `place_cache` rows | Apple-derived, temporary | No action: no new rows at `APPLE_PLACE_CACHE_HOURS=0`; the existing daily purge removes them within 7 days of `apple-maps` redeploy. | — |
+| Legacy `apple_place_cache` | Apple-derived, never expires, unused since migration 0003 | Access closed (step 8). Later: drop **after** a verified backup. | Separate approval |
+| Rows **without** an Apple ID (typed name/address) | The person's own content | **Keep, untouched** | — |
+| Rows **with** an Apple ID **and** a stored address/pin | Unknown: could be Apple's copy or the person's later edit | **Keep, untouched for launch.** Not shown on list cards (CP10). Later option: when an item is next edited, record whether the address was typed (a provenance flag on save), and only then consider clearing copies that exactly match Apple's current answer and were never edited. | Schema change + approval; not for 1.1 |
+| User-created names, notes, ratings, photos, statuses, dates | The person's own | **Never touched** | — |
+
+No production records or cache data are deleted by this release.

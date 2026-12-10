@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/select';
 import { MapPin, DollarSign, Star, StickyNote, ImageIcon } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { officialPrivacyMessage } from '@/lib/officialCollections';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { blockedByContentFilter } from '@/lib/contentFilter';
@@ -146,7 +147,7 @@ export function CreateListDialog({ open, onOpenChange, onSuccess, editList }: Cr
       .eq('id', editList.id);
     setLoading(false);
     if (error) {
-      toast.error('Failed to update list');
+      toast.error(officialPrivacyMessage(error) ?? 'Failed to update list');
       console.error(error);
       return;
     }

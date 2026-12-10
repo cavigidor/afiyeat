@@ -41,6 +41,11 @@ export interface ItemBasics {
    * Ignored when the place has an Apple ID.
    */
   placeId?: string | null;
+  /**
+   * CP15: a client-made id for the new row (Apple Notes imports). After an uncertain failure, a retry can
+   * then tell for certain whether the earlier write landed (that exact row exists) or not.
+   */
+  id?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -92,6 +97,7 @@ export async function saveRestaurant(userId: string, item: ItemBasics, fields: R
     const { data: restaurant, error } = await supabase
       .from('restaurants')
       .insert({
+        ...(item.id ? { id: item.id } : {}),
         user_id: userId,
         name: item.name.trim(),
         // Only the Apple place ID is stored for a place picked from search;
@@ -198,7 +204,7 @@ export async function saveCustomListItem(
     const payload = customListItemPayload(list, location, item.name, fields);
     const { data, error } = await supabase
       .from('custom_list_items')
-      .insert({ ...payload, list_id: list.id, user_id: userId })
+      .insert({ ...payload, ...(item.id ? { id: item.id } : {}), list_id: list.id, user_id: userId })
       .select()
       .single();
     if (error) throw error;

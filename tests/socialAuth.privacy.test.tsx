@@ -11,9 +11,9 @@ const m = vi.hoisted(() => ({
   credentialState: vi.fn(async (_options?: unknown) => ({ state: 'authorized' })),
   resume: [] as Array<() => void>,
   native: true,
-  ask: vi.fn(async () => 'granted'),
-  sync: vi.fn(async () => 'granted'),
-  release: vi.fn(async () => undefined),
+  ask: vi.fn(async (..._a: unknown[]) => 'granted'),
+  sync: vi.fn(async (..._a: unknown[]) => 'granted'),
+  release: vi.fn(async (..._a: unknown[]) => undefined),
 }));
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: m.user, signOut: m.signOut }) }));

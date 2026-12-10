@@ -87,6 +87,40 @@ describe('drafts stay private', () => {
     expect(await detailAs(ADMIN)).toMatchObject({ status: 'draft' });
   });
 
+  it('CP15: another admin can\'t read someone else\'s draft; a removed admin can\'t read their own', async () => {
+    expect(await as(OTHER_ADMIN, () => q(`SELECT * FROM get_official_collections(NULL)`))).toEqual([]);
+    expect(await detailAs(OTHER_ADMIN)).toBeNull();
+    await q(`DELETE FROM user_roles WHERE user_id = $1 AND role = 'admin'`, [ADMIN]);
+    try {
+      expect(await listAs(ADMIN)).toEqual([]);
+      expect(await detailAs(ADMIN)).toBeNull();
+      expect(await err(status(ADMIN, PICKS, 'published'))).toMatch(/not_authorized/);
+      // Still their editorial list, so still left out of their personal statistics.
+      expect(await as(ADMIN, () => q(`SELECT * FROM my_official_list_ids()`))).toEqual([{ my_official_list_ids: PICKS }]);
+    } finally {
+      await q(`INSERT INTO user_roles (user_id, role) VALUES ($1, 'admin')`, [ADMIN]);
+    }
+    expect((await listAs(ADMIN)).map((c) => c.status)).toEqual(['draft']);
+  });
+
+  it('CP15: my_official_list_ids is owner-specific; signed out can\'t call it', async () => {
+    expect(await as(ADMIN, () => q(`SELECT * FROM my_official_list_ids()`))).toEqual([{ my_official_list_ids: PICKS }]);
+    expect(await as(USER, () => q(`SELECT * FROM my_official_list_ids()`))).toEqual([]);
+    expect(await as(OTHER_ADMIN, () => q(`SELECT * FROM my_official_list_ids()`))).toEqual([]);
+    expect(await err(as(null, () => q(`SELECT * FROM my_official_list_ids()`)))).toMatch(/permission denied/);
+  });
+
+  it('CP15: the list can\'t be made visible again through ordinary list settings; other edits still work', async () => {
+    expect(await err(as(ADMIN, () => q(`UPDATE custom_lists SET visibility = 'profile' WHERE id = $1`, [PICKS])))).toMatch(/stays private/);
+    expect(await err(as(ADMIN, () => q(`UPDATE custom_lists SET visibility = 'link' WHERE id = $1`, [PICKS])))).toMatch(/stays private/);
+    await as(ADMIN, () => q(`UPDATE custom_lists SET name = 'Coffee picks (edited)' WHERE id = $1`, [PICKS]));
+    expect((await q<{ visibility: string; name: string }>(`SELECT visibility, name FROM custom_lists WHERE id = $1`, [PICKS]))[0]).toEqual({ visibility: 'private', name: 'Coffee picks (edited)' });
+    await as(ADMIN, () => q(`UPDATE custom_lists SET name = 'Coffee picks' WHERE id = $1`, [PICKS]));
+    // Ordinary lists are unaffected.
+    await as(USER, () => q(`UPDATE custom_lists SET visibility = 'private' WHERE id = $1`, [USER_LIST]));
+    await as(USER, () => q(`UPDATE custom_lists SET visibility = 'profile' WHERE id = $1`, [USER_LIST]));
+  });
+
   it('signed-out callers can use neither reader', async () => {
     expect(await err(listAs(null))).toMatch(/permission denied/);
     expect(await err(detailAs(null))).toMatch(/permission denied/);
@@ -119,6 +153,15 @@ describe('published', () => {
     for (const item of c.items) for (const k of ['rating', 'status', 'completed_at', 'price_level', 'user_id']) expect(item).not.toHaveProperty(k);
   });
 
+  it('CP15: owner-only details (hidden notes etc.) are never part of a published collection', async () => {
+    const item = (await q<{ id: string }>(`SELECT id FROM custom_list_items WHERE list_id = $1 AND name = 'Bean There'`, [PICKS]))[0];
+    await q(`INSERT INTO custom_list_owner_settings (list_id, user_id, fields) VALUES ($1, $2, $3)`, [PICKS, ADMIN, JSON.stringify([{ key: 'c_private', label: 'Private note', type: 'text' }])]);
+    await q(`INSERT INTO custom_list_item_owner_values (item_id, list_id, user_id, values) VALUES ($1, $2, $3, '{"c_private": "door code 4321"}')`, [item.id, PICKS, ADMIN]);
+    expect(JSON.stringify(await detailAs(USER))).not.toContain('4321');
+    await q(`DELETE FROM custom_list_item_owner_values WHERE item_id = $1`, [item.id]);
+    await q(`DELETE FROM custom_list_owner_settings WHERE list_id = $1`, [PICKS]);
+  });
+
   it('the underlying private list and items still can\'t be read directly by others', async () => {
     expect(await as(USER, () => q(`SELECT 1 FROM custom_lists WHERE id = $1`, [PICKS]))).toEqual([]);
     expect(await as(USER, () => q(`SELECT 1 FROM custom_list_items WHERE list_id = $1`, [PICKS]))).toEqual([]);
@@ -136,11 +179,18 @@ describe('published', () => {
     await as(ADMIN, () => q(`SELECT remove_official_collection($1)`, [PICKS]));
     expect(await listAs(ADMIN)).toEqual([]);
     expect((await q(`SELECT 1 FROM custom_lists WHERE id = $1`, [PICKS])).length).toBe(1);
+    // CP15: once it's no longer official, its owner can share it again like any list.
+    await as(ADMIN, () => q(`UPDATE custom_lists SET visibility = 'profile' WHERE id = $1`, [PICKS]));
+    await as(ADMIN, () => q(`UPDATE custom_lists SET visibility = 'private' WHERE id = $1`, [PICKS]));
+    expect(await as(ADMIN, () => q(`SELECT * FROM my_official_list_ids()`))).toEqual([]);
   });
 
   it('rolls back cleanly', async () => {
     await db.exec(read('official_collections_rollback.sql'));
     expect(await err(listAs(USER))).toMatch(/does not exist/);
+    expect(await err(as(ADMIN, () => q(`SELECT * FROM my_official_list_ids()`)))).toMatch(/does not exist/);
+    await as(ADMIN, () => q(`UPDATE custom_lists SET visibility = 'profile' WHERE id = $1`, [PICKS])); // no trigger left
+    await q(`UPDATE custom_lists SET visibility = 'private' WHERE id = $1`, [PICKS]);
     expect((await q(`SELECT count(*)::int n FROM custom_list_items WHERE list_id = $1`, [PICKS]))[0]).toEqual({ n: 2 });
     await db.exec(SQL);
   });

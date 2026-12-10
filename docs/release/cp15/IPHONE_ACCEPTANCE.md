@@ -1,79 +1,123 @@
-# Afiyeat 1.1 RC: consolidated iPhone acceptance checklist
+# Afiyeat 1.1 — consolidated iPhone acceptance (CP1–CP14, CP15 final RC)
 
-This is one installation of the release candidate (`~/AfiyeatTrial/cp15-rc-<commit>`, version 1.1, build
-2026120901). It runs on the **production backend**, so use your own account and the test accounts only.
+**One installation, one pass.** Build: `~/AfiyeatTrial/cp15-final-rc-<commit>` (version 1.1, build **2026120902**),
+prepared by `scripts/release/prepare-rc.sh <commit>`. It uses the **production backend** and installs over the
+Afiyeat app already on the phone (same bundle id `com.afiyeat.app`); your data stays on the server.
 
-Each line says when it can be tested:
-- **A**: now, on the locally installed build
-- **B**: after the approved backend steps (`PRODUCTION_CHECKLIST.md` 3–11)
-- **C**: after Apple and Google sign-in are configured (checklist 13)
-- **D**: needs a distribution-signed TestFlight build (production APNs, Apple's review sandbox)
+**Nothing here has been performed yet. Don't mark a line passed until it has actually been done on the phone.**
+Demo-mode screenshots are not evidence for real sign-in, Apple Maps, photo uploads or push.
 
-Write a result next to each line: ✅, ❌ (what happened) or "skipped".
+Each test is tagged with what it needs:
+- **[Now]** works with the existing production backend and this build.
+- **[DB]** needs the approved database / Edge Function steps (`PRODUCTION_CHECKLIST.md` 3–11).
+- **[Auth]** needs Apple and Google sign-in configured (checklist 13).
+- **[Push/TF]** needs the controlled push test (checklist 14) or a distribution-signed TestFlight build.
 
-## Launch and existing account (do this first)
-- **A:** The app opens and you're still signed in to your existing email account. Your account, restaurants, lists, photos, notes, ratings, followers, Passport and achievements are all still there.
-- **A:** Sign out, then sign back in with email and password. Forgot password still sends a code.
-- **A:** Legacy lists (made before Lists V2), shared lists, friends, recipes and invite links all open and work.
+Write ✅, ❌ (what happened) or "skipped" next to each line. Use **dedicated test accounts** for anything
+destructive (account deletion, sign-in method changes). The PM/owner may add revisions as testing goes.
 
-## CP1: Ticketmaster removed
-- **A:** No events rail, no Events chip, and no "Search events" row in Search.
-- **A:** Existing concert or event lists keep their items.
+---
 
-## CP2 and CP5: preset-only list creation, all 14 presets
-- **A:** New List shows presets only. Create one list from each of the 14 presets and toggle a few chips: the list is created with exactly what was left on.
-- **A:** "At least one status" is enforced.
+## 1. Installation and existing-account continuity (do first)
+- [Now] Install from Xcode: the app opens, named "Afiyeat", and you're still signed in to your existing account.
+- [Now] Your restaurants, lists (Lists V2 and legacy), photos, notes, ratings, visit dates, followers, Passport stamps, recipes and achievements are all still there.
+- [Now] Sign out, sign back in with email and password; Forgot password sends a code.
+- [Now] Turn the phone to airplane mode, open the app: it shows an error/retry, not empty lists. Back online: data returns.
 
-## CP3: map-first Explore
-- **A:** Explore opens on the map and centres on your location (if you allowed it), your saves, or the community.
-- **A:** Category chips work. "Search this area" works. Afiyeat ratings show on community places.
-- **A:** Switch between map and list: the list rows show names and categories but no address; tapping a row opens it on the map.
-- **A:** At 320-wide (an iPhone SE, if you have one) the map, chips and sheets fit.
-- **B:** Places saved by Apple ID only get their pins on demand (after the new `apple-maps` and step 8).
+## 2. Navigation and Explore (CP1, CP3)
+- [Now] Tabs: Explore, Lists, Activity, Profile; Explore is the landing screen. No events rail, Events chip or "Search events" row (CP1).
+- [Now] Explore opens on the map; chips work; "Search this area" works after moving the map; Afiyeat ratings show on community places.
+- [Now] **Real MapKit search (mandatory):** search "coffee" and a place name near you — real Apple results appear on the real map.
+- [Now] Map ↔ list: list rows show names (no Apple addresses); tapping opens the place on the map.
+- [Now] An iPhone list preset (e.g. Movies): your items, community lists; if Afiyeat Picks exist above, the empty message says "Nothing else to explore yet".
+- [Now] At the bottom of long screens, content scrolls clear of the tab bar and the home-indicator safe area (Explore list, Lists, My Passport, Profile).
 
-## CP4: universal quick save
-- **A:** From Explore (map pin, list row, search result) save to any list. The save shows straight away as a Saved pin.
+## 3. Lists, presets and item management (CP2, CP5, CP9)
+- [Now] New List shows the 14 presets. Create one from several presets, toggling chips: each is created with exactly what was left on; "at least one status" enforced.
+- [Now] Customize a list (fields, statuses, categories); existing custom and legacy lists open and edit normally.
+- [Now] Owner-only details (e.g. Roaster, Cuisine) show only to you; another account viewing a shared list doesn't see them.
+- [DB 3a] Hide a field on a list, edit an item, show the field again: the old value is still there (hidden notes preserved).
+- [Now] Mark a My Restaurants place Been There with a visit date; edit it: the date stays.
+- [Now] Change an item's status, delete it, Undo: it comes back with its details.
 
-## CP6: achievements and badges
-- **A:** Achievements show progress that matches your history. Earning one (for example, adding a restaurant) updates it.
+## 4. Apple Maps, search and Quick Save (CP3, CP4, CP15)
+- [Now] Search tab → places: names only plus "Results from Apple Maps"; tap → save sheet.
+- [Now] Add place pickers show name and address (to tell branches apart) with "Results from Apple Maps".
+- [Now] Quick Save from a map pin, a list row and a search result: one tap saves to the suggested list as a wish ("Want to …"), never as done; Saved marker appears; Undo removes only that item.
+- [Now] Saving the same place twice says it's already there; two branches of a chain (different places) both save.
+- [DB 8+11e] Open a saved Apple-only place in a list: address appears **with** a compact Apple map. List cards show only addresses you typed.
+- [Now] Signed-out shared link in Safari: the preview shows (possibly without an Apple address).
 
-## CP7: Shape Afiyeat feedback
-- **B:** Send an idea, a list-type request and a bug report. Each sends once, and you can see your own.
-- **B:** As admin (step 5b) you can read all of them; another account can't.
+## 5. Photos and data preservation (CP9)
+- [Now] Add photos to an item up to the five-photo picker limit; an item that already has more than five keeps all of them.
+- [Now] Turn airplane mode on mid-upload: the failure is reported and retry works; nothing already saved is lost.
 
-## CP8: notifications
-- **A:** On first launch on a fresh install, the system notification question appears once.
-- **A:** Profile > Notifications shows the switches.
-- **B:** Turning a daily push on and off saves; existing accounts start with it off.
-- **B, D:** The controlled push test only (checklist 14): one account, exactly one device. Social push arrives and tapping it opens the right screen. After sign-out, nothing arrives. After switching accounts, nothing for the old account arrives.
-- **Not in this release:** daily schedules (they stay off).
+## 6. Achievements and My Passport (CP6, CP13)
+- [Now] Achievements show progress matching your history; earning one shows a celebration once.
+- [Now] Switch to another account and back: no celebration replays, and each account sees only its own progress.
+- [Now] Profile → My Passport (above Achievements) shows a preview; "Invite friends" (the referral Afiyeat Passport) is a separate card and still opens `/passport`.
+- [Now] My Passport: items saved, experiences completed, list types explored, countries visited; breakdown bars open the right lists; drinks/wines/beers/bars marked * and not in totals.
+- [Now] Change an item to done, then Undo: numbers update both ways.
+- [Now] A list status called "Seen" or "Went" counts as done in Achievements and My Passport (CP15 shared vocabulary); "Seen it" or "Loved it" does not.
 
-## CP9: data integrity, photos, security and cuisine
-- **A:** An item with five photos keeps all five, and adding photos works. The visit date saves.
-- **A:** Hiding a field on a list (for example, Location), then editing an item and showing the field again: the old value is still there. This **needs B (3a) before older app versions are used.**
-- **B:** Cuisine on My Restaurants saves and shows only to you.
-- **B:** Blocking someone hides their content both ways. Reporting works.
+## 7. Apple Notes import (CP12, CP15)
+- [Now] Lists → New list → Import a list: paste a Notes list (with a title line, checkboxes, an indented line and a very long line). Review: title suggested as the list name, with "Import it as an item too"; indented/long lines kept for review and saying why; nothing saved yet.
+- [Now] Import into a new list, then the same paste into the same list again: second time, items are "already there".
+- [Now] Ticked items go to the done status only after you confirm the mapping; no visit/completion dates are invented.
+- [Now] During a long import tap Stop: the result says what was imported, what wasn't attempted, and that nothing was removed.
+- [Now] Turn airplane mode on mid-import, then retry: the result distinguishes imported / already there / failed; no duplicates appear.
 
-## CP10 and CP15: Apple and Google sign-in
-- **A:** With providers not yet configured: Sign In and Sign Up show email only, with no Apple or Google buttons.
-- **C:** Sign In and Sign Up show "Sign in with Apple" and "Continue with Google". At 320 nothing is cut off.
-- **C:** Apple (native sheet), new account: setup, then Terms. Before setup, check that no push registration, timezone sync or invite claim happens (Profile > Notifications shows nothing registered).
-- **C:** Apple with **Hide My Email**: same as above. The relay address shows in full in Sign-in methods.
-- **C:** Google (secure browser), new account: same as above. Cancel partway: you're back on Sign In with no error.
-- **C:** Existing email account > Profile > Sign-in methods > Connect Apple, then Connect Google. It's the same account and all data stays. Sign out, then sign in with Apple: it's the same account.
-- **C:** Apple sign-in that created an empty second account: "Already have an Afiyeat account?" discards it safely, then connect Apple from the email account.
-- **C:** Turn a provider off in Lovable while the app is open: tapping its button gives "isn't available right now" and nothing opens.
-- **C:** Settings > Apple Account > Sign in with Apple > Afiyeat > Stop Using. Within a minute or so the app is signed out (the access token can last up to its expiry). The account and data remain, and email sign-in still works.
-- **C:** Delete an Apple-only test account: Apple asks to confirm, then the account is deleted. Repeat while offline from Apple (for example, cancel the confirmation): deletion still completes with the "stop using Apple ID" instructions.
-- **C:** Delete an email-only test account: same as before CP10.
+## 8. Surprise Me (CP14, CP15)
+- [Now] Lists → Surprise me: only types and lists with wishlist items appear; Anything never picks a drink, wine, beer or bar; choosing Wines does.
+- [Now] A thing saved in both a Bars list and a Restaurants list can still come up under Anything (from the Restaurants list).
+- [Now] Surprise me again never repeats the previous pick (with 2+ choices); one choice says it's the only one.
+- [Now] View item opens the item in its list (preset list, legacy list, My Restaurants) on its own status; nothing duplicated or marked done.
+- [Now] Mark the picked item done or delete it, reopen Surprise me: it's no longer offered.
+- [Now] Settings → Accessibility → Motion → Reduce Motion on: no shuffle.
+- [Now] From a list's … menu → Surprise me: only that list.
 
-## Apple Maps (CP15 zero cache)
-- **A:** Open a saved place in a list: the address appears with a small Apple map, and list cards show no Apple addresses.
-- **A:** Open a public restaurant page: it has a compact map.
-- **A:** Signed-out shared link (open it in Safari while signed out): the preview shows, possibly without an address.
-- **B:** After the new `apple-maps`: everything above still works with `APPLE_PLACE_CACHE_HOURS` unset.
+## 9. Official Afiyeat Picks (CP11, CP15)
+- [DB 9b] With nothing published: no Picks anywhere, nothing broken.
+- [DB 9b + 5b] As the owner admin, on one of your lists: Make official (it becomes private), Publish (needs items). Another account sees it; a second admin account does **not** see your drafts.
+- [DB 9b] Try to change that list's visibility: you're told it stays private until the designation is removed.
+- [DB 9b] Save an item from a Pick: it lands as a wish, never as done. Offline, the item says details and saving need a connection.
+- [DB 9b] Your own Achievements / My Passport don't count your editorial list.
+- Don't publish test or demo content to real users.
 
-## Distribution build only (D)
-- **D:** TestFlight install: push uses production APNs (`APNS_ENV=production`).
-- **D:** Universal links (afiyeat.com/…) open the app.
-- **D:** Sign in with Apple works with the distribution entitlement.
+## 10. Friends, shared lists and referrals
+- [Now] Follow/unfollow, private-profile requests, Activity feed.
+- [Now] Two-person shared lists: open, add, mark visited, both people see it.
+- [Now] Invite link and referral stamps; another profile shows a referral count, not your stamp records [DB 9].
+- [Now] Recipes: open, save, scan a recipe photo.
+
+## 11. Feedback (CP7)
+- [DB 5a] Profile → Shape Afiyeat: send an idea, a list-type request and a bug; each sends once (double-tap safe).
+- [DB 5a+5b] As the owner admin, read them; an ordinary account can't read any (including its own — insert-only by design).
+
+## 12. Notification consent and delivery (CP8)
+- [Now] Fresh install: the native permission dialog appears once on first launch.
+- [DB 6a] Profile → Notifications: explicit engagement consent off by default; individual switches and the global push switch save.
+- [Push/TF] Controlled test only (checklist 14): one test account, exactly one device: social push arrives and opens the right screen; targeted daily test arrives; switch off → nothing; sign out → nothing; other account signed in → nothing for the first.
+- [Push/TF] TestFlight build: push uses production APNs.
+- Not in this release: the daily 7 AM / 8 AM / 5 PM schedules (stay off) and the deferred Snapchat-style reminder.
+
+## 13. Apple and Google sign-in (CP10, CP15)
+- [Now] Before configuration: email only, no Apple/Google buttons.
+- [Auth] "Sign in with Apple" and "Continue with Google" appear; never Google without Apple; nothing cut off at small widths.
+- [Auth] New Apple account (also with Hide My Email): setup and Terms first; no push registration, timezone sync or invite claim before setup.
+- [Auth] Google new account; cancel halfway returns to Sign In without an error.
+- [Auth] Existing email account → Sign-in methods → connect Apple and Google: same account, all data kept; sign in with Apple later → same account.
+- [Auth] Accidental empty second account: "Already have an Afiyeat account?" discards it safely.
+- [Auth+DB 11c] Settings → Sign in with Apple → Afiyeat → Stop Using: the app signs out within about the token lifetime (up to an hour — tokens aren't revoked instantly); email sign-in still works.
+
+## 14. Privacy, account deletion and error recovery (dedicated test accounts)
+- [DB 11b] Delete an email-only test account: data gone; sign-in fails.
+- [Auth+DB 11b] Delete an Apple-only test account: Apple confirmation, token revoked; with Apple unreachable, deletion still completes with instructions.
+- [Now] Block/report a user: content hidden both ways; report confirmation shown.
+- [Now] Switch accounts on one phone: no previous account's lists, Surprise pick, Passport numbers, Picks place details or import review remain.
+- [Now] Kill and relaunch during a save: nothing half-saved shows as saved.
+
+---
+
+**Recording:** keep this file with results filled in under `~/AfiyeatTrial/cp15-final-rc-<commit>/ACCEPTANCE-RESULTS.md`.
+Physical acceptance is complete only when every non-skipped line is ✅ on a real iPhone.

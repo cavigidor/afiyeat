@@ -149,3 +149,13 @@ export async function removeOfficialCollection(listId: string): Promise<string |
   const { error } = await rpc('remove_official_collection', { p_list_id: listId });
   return error ? adminError(error) : null;
 }
+
+/**
+ * CP15: an official list stays private (database trigger official_list_stays_private). When a visibility
+ * change is refused for that reason, say why instead of a generic failure.
+ */
+export function officialPrivacyMessage(error: { message?: string } | null | undefined): string | null {
+  return error && /stays private/i.test(error.message ?? '')
+    ? `This list is an ${OFFICIAL_NAME} collection, so it stays private. Remove the official designation first.`
+    : null;
+}

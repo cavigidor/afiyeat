@@ -10,7 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSurpriseRecords } from '@/hooks/useAchievements';
 import { cn } from '@/lib/utils';
 import {
-  ANYTHING, listChoices, prefersReducedMotion, pickSurprise, presetChoices, sameScope, scopeCandidates, surpriseCandidates,
+  ANYTHING, eligibleCopies, listChoices, prefersReducedMotion, pickSurprise, presetChoices, sameScope, scopeCandidates,
   type SurpriseCandidate, type SurpriseScope,
 } from '@/lib/surprise';
 
@@ -43,29 +43,43 @@ export function SurpriseSheet({ open, onOpenChange, listId, listName }: Props) {
 function SurpriseBody({ listId, listName, onClose }: { listId?: string; listName?: string; onClose: () => void }) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { data, isError, isFetching, refetch } = useSurpriseRecords();
+  const uid = user?.id ?? null;
+  const { data, isError, isFetching, dataUpdatedAt, refetch } = useSurpriseRecords();
   const fixed = useMemo<SurpriseScope | null>(() => (listId ? { kind: 'list', listId } : null), [listId]);
   const [scope, setScope] = useState<SurpriseScope>(fixed ?? ANYTHING);
-  const [resultKey, setResultKey] = useState<string | null>(null);
+  // The pick belongs to the account it was made for: shown only while that account is signed in.
+  const [pick, setPick] = useState<{ uid: string | null; key: string } | null>(null);
   const [rolling, setRolling] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const uidRef = useRef(uid);
+  uidRef.current = uid;
 
   const stop = () => { if (timer.current) clearInterval(timer.current); timer.current = null; };
   useEffect(() => stop, []);
-  // Another account, or another choice: the previous pick goes.
-  useEffect(() => { stop(); setRolling(null); setResultKey(null); }, [user?.id]);
-  const choose = (s: SurpriseScope) => { stop(); setRolling(null); setResultKey(null); setScope(s); };
+  const clear = () => { stop(); setRolling(null); setPick(null); };
 
-  // Ready only once the read made on opening is in: nothing deleted or completed since can be offered.
-  // Later refreshes (after an edit) update in place.
-  const [fresh, setFresh] = useState(false);
-  useEffect(() => { if (data && !isFetching) setFresh(true); }, [data, isFetching]);
-  const ready = fresh && !!data && !isError;
-  const all = useMemo(() => (data ? surpriseCandidates(data) : []), [data]);
-  const types = useMemo(() => presetChoices(all), [all]);
-  const lists = useMemo(() => (data && !fixed ? listChoices(data) : []), [data, fixed]);
-  const choices = useMemo(() => (data ? scopeCandidates(data, scope) : []), [data, scope]);
-  // The pick is read back from the current records: if it's deleted or completed meanwhile, it's gone.
+  // Fresh means: read for this account since the sheet opened (or since the account changed). Until then,
+  // cached records - possibly from before something was deleted or completed - are not used.
+  const [since, setSince] = useState(() => Date.now());
+  const firstUid = useRef(uid);
+  useEffect(() => {
+    if (firstUid.current === uid) return;
+    firstUid.current = uid;
+    clear();
+    setSince(Date.now());
+    if (uid) void refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid]);
+  const choose = (s: SurpriseScope) => { clear(); setScope(s); };
+
+  // A failed read is never used, even when older records are still cached.
+  const ready = !!uid && !!data && !isError && dataUpdatedAt >= since;
+  const copies = useMemo(() => (ready && data ? eligibleCopies(data) : []), [ready, data]);
+  const types = useMemo(() => presetChoices(copies), [copies]);
+  const lists = useMemo(() => (data && ready && !fixed ? listChoices(data, copies) : []), [data, ready, fixed, copies]);
+  const choices = useMemo(() => (data && ready ? scopeCandidates(data, scope, copies) : []), [data, ready, scope, copies]);
+  // Read back from the current records: a pick that's since been deleted or completed is gone.
+  const resultKey = pick && pick.uid === uid ? pick.key : null;
   const result: SurpriseCandidate | null = choices.find((c) => c.key === resultKey) ?? null;
   const resultRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -73,21 +87,24 @@ function SurpriseBody({ listId, listName, onClose }: { listId?: string; listName
   }, [result]);
 
   const surprise = () => {
-    const pick = pickSurprise(choices, resultKey);
-    if (!pick) return;
+    const next = pickSurprise(choices, resultKey);
+    if (!next) return;
     stop();
+    const owner = uid;
     if (prefersReducedMotion() || choices.length === 1) {
       setRolling(null);
-      setResultKey(pick.key);
+      setPick({ uid: owner, key: next.key });
       return;
     }
-    const started = Date.now();
-    setResultKey(null);
+    let steps = 0;
+    setPick(null);
     timer.current = setInterval(() => {
-      if (Date.now() - started >= SHUFFLE_MS) {
+      // Signed out or switched account meanwhile: this shuffle is abandoned.
+      if (uidRef.current !== owner) { stop(); setRolling(null); return; }
+      if (++steps * SHUFFLE_STEP_MS >= SHUFFLE_MS) {
         stop();
         setRolling(null);
-        setResultKey(pick.key);
+        setPick({ uid: owner, key: next.key });
         return;
       }
       setRolling(choices[Math.floor(Math.random() * choices.length)].name);
@@ -110,7 +127,7 @@ function SurpriseBody({ listId, listName, onClose }: { listId?: string; listName
         </div>
       ) : !ready ? (
         <div className="flex justify-center py-10" data-testid="surprise-loading"><Spinner className="h-6 w-6 animate-spin text-primary" /></div>
-      ) : (fixed ? choices.length === 0 : all.length === 0) ? (
+      ) : (fixed ? choices.length === 0 : copies.length === 0) ? (
         <div className="mt-6 rounded-2xl border border-dashed p-5 text-center" data-testid="surprise-empty">
           <p className="text-3xl" aria-hidden>🎲</p>
           <p className="mt-2 font-medium">{fixed ? 'Nothing left to pick here' : 'Nothing on your wishlist yet'}</p>

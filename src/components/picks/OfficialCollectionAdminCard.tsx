@@ -69,6 +69,8 @@ export function OfficialCollectionAdminCard({ list }: { list: { id: string; name
       toast.success(ok);
       await refresh();
       await queryClient.invalidateQueries({ queryKey: ['custom_lists'] });
+      // CP15: designation decides whether this list counts in the curator's own statistics.
+      await queryClient.invalidateQueries({ queryKey: ['achievements'] });
     }
   };
   const c = current.data;

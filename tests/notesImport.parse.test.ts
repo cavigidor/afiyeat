@@ -138,9 +138,27 @@ describe('empty, malformed and large input', () => {
     expect(r.truncated).toBe(true);
   });
 
-  it('very long names are shortened and flagged', () => {
+  it('CP15: an over-long line is never shortened silently: it\'s kept for review and says so', () => {
     const r = parseNotes(`- ${'a'.repeat(300)}`);
+    expect(r.rows[0]).toMatchObject({ kind: 'long' });
     expect(r.rows[0].name).toHaveLength(200);
-    expect(r.rows[0].note).toMatch(/Shortened/);
+    expect(r.rows[0].note).toMatch(/Over 200 characters: only the first 200 would be imported/);
+    // Indented and sentence-like lines keep their own reason and add the length note.
+    const d = parseNotes(`- Dune\n    ${'b '.repeat(150)}`);
+    expect(d.rows[1]).toMatchObject({ kind: 'detail' });
+    expect(d.rows[1].note).toMatch(/Indented under the item above · Over 200 characters/);
+  });
+});
+
+describe('CP15: the title line can be put back as an item', () => {
+  it('a first line taken as the title is offered back as an importable row', () => {
+    const r = parseNotes('Interstellar\n- Dune\n- Arrival');
+    expect(r.title).toBe('Interstellar');
+    expect(r.rows.map((x) => x.name)).toEqual(['Dune', 'Arrival']);
+    expect(r.titleRow).toMatchObject({ kind: 'item', name: 'Interstellar', line: 1, note: 'Was used as the list name' });
+  });
+  it('a Markdown heading too; no title, no titleRow', () => {
+    expect(parseNotes('# Movies to watch\n\n- Dune').titleRow).toMatchObject({ name: 'Movies to watch' });
+    expect(parseNotes('- Dune\n- Arrival').titleRow).toBeNull();
   });
 });

@@ -28,12 +28,13 @@ export interface AchievementData {
 }
 
 /**
- * Status names that unmistakably mean "done": each preset's own completed status, plus the classic "Done"
- * of older lists. Matched exactly, ignoring case. A renamed status ("Loved it", "Seen") isn't assumed to
- * mean done - so it's never counted by mistake.
+ * "Done" comes from the shared status vocabulary (CP15, src/lib/statusMeaning.ts): each preset's own
+ * completed status, the classic "Done", and plain words like "Seen" and "Went". A status the person named
+ * themselves ("Loved it", "Seen it") isn't assumed to mean done - so it's never counted by mistake. The
+ * same rule is used by My Passport, Surprise Me and the Apple Notes import.
  */
-const DONE = new Set(['been', 'been there', 'visited', 'tried', 'watched', 'read', 'finished', 'done', 'completed']);
-export const isDoneStatus = (name: string | null | undefined) => !!name && DONE.has(name.trim().toLowerCase().replace(/\s+/g, ' '));
+export { isDoneStatus } from '@/lib/statusMeaning';
+import { isDoneStatus } from '@/lib/statusMeaning';
 
 /** Where a My Restaurants place belongs, from its Apple category only (never its name). */
 export function restaurantPreset(category: string | null): string {

@@ -1,164 +1,249 @@
-# Afiyeat 1.1: ordered production checklist (CP15 release candidate)
+# Afiyeat 1.1 — production checklist (CP1–CP14, CP15 final release candidate)
 
-This file replaces `docs/release/cp10/PRODUCTION_OPERATIONS.md`, which is kept for history.
+**This is the single authoritative production setup guide.** It replaces the earlier CP15 version of this
+file, `docs/release/cp10/PRODUCTION_OPERATIONS.md` and `docs/release/cp9/PRODUCTION_READINESS.md` (kept for
+history only).
 
-**Nothing in this file has been run, and none of it is authorized yet.** Each step needs the owner's explicit
-approval when it is done. Steps marked 🔑 need the owner's own Apple, Google or Lovable/Supabase account.
+**Nothing in this file has been run, and none of it is authorized by the CP15 prompt.** Every step needs the
+owner's explicit approval at the time. 🔑 = needs the owner's own Apple, Google or Lovable/Supabase access.
+Secrets are named, never written down.
 
-**Preflight results:** none received yet. All the SQL below was written and tested against the repository's
-migration history (`supabase/migrations` and main's Drizzle journal), not against production. Step 1 confirms
-that history; any difference from what each step expects stops the sequence at that step.
+**Production state used:** none — the read-only preflight results have not been received. Every SQL file was
+written and tested against the repository's migration history (`supabase/migrations` plus main's Drizzle
+journal) in isolated databases, never against production. Step 1 confirms that history; **any difference from
+what a step expects stops the sequence at that step.**
 
-**Affects existing users?**
-- **No:** additive, or only changes what other people can read.
-- **Yes:** something an existing user would notice, with the effect described.
+**Tested as a whole:** `tests/releaseSequence.db.test.ts` replays every repository migration, then steps 3a–9b
+below **in this order, each twice**, and checks row security on every public table, API-reachable grants, which
+`SECURITY DEFINER` functions a signed-out caller can run, that no schedule is created, and that an older app's
+ordinary list and My Restaurants reads/writes still work. The notification SQL also passes the real-Postgres
+harness (`supabase/tests/daily-notifications/run.sh`, 16 checks).
+
+---
 
 ## 0. Rules for the whole sequence
-- Run one step at a time, run its check, then re-run the step 1 preflight.
-- Every SQL file has a rollback file next to it.
-- **Never re-run** the Lists V2 migrations `0006`–`0011`, or anything under `supabase/migrations`. Main's journal records them as applied.
-- **Daily notification schedules stay off.** Use `daily_notifications_without_schedule.sql` only (step 6). Turning the schedules on is a separate, later decision.
-- **Never run** a global sender as a test: `send_good_morning_fun_fact`, `send_morning_explore`, `send_evening_explore`, `send_local_time_push`, or the admin broadcast.
-- **Don't retire Ticketmaster yet.** The live website (published from `main`) and any installed builds made before CP1 still call `search-events`. Keep that function and `TICKETMASTER_API_KEY` until `main` ships the CP1 code and the old builds are gone. The new app doesn't call it.
-- Lovable Cloud may run SQL through its own migration flow. If it does, use the same files in the same order, and record each one.
 
-## 1. Read-only preflight 🔑
-`docs/release/cp9/PREFLIGHT_READONLY.sql` runs read-only inside a transaction that's rolled back. Add the read-only counts from `APPLE_MAPS_RETENTION_PLAN.md`. Send me the output and I'll reconcile it.
+- **One step at a time.** Apply → run its verification → re-run preflight section 10 → continue. Stop at the first surprise.
+- **Never re-run already-applied migrations.** Lists V2 `0006`–`0011` (in `drizzle/migrations`, mirrored as the six
+  `supabase/migrations/2026102…`–`20261122…` files for local tests) are applied in production. Never run
+  `supabase db push` or any command that replays `supabase/migrations` against production. The mirrors' SQL was
+  compared with main's Drizzle files (identical) and contains no data-changing statements outside function bodies,
+  so an accidental replay would not change data — but it must still not be done.
+- **Every proposal is safe to run twice** (checked in the sequence test), so a step interrupted halfway can be re-run.
+- **Rollback rule — no destructive rollbacks after real use.** Each file has a `_rollback.sql`. Rollbacks that
+  `DROP TABLE` (4, 5a, 7a, 7b, 9b) would erase what users created after deployment (cuisine, feedback, Terms
+  acceptances, Apple account events, Picks designations). Once a table may hold real data, **fix forward** instead
+  (a corrective proposal), or take a dump of that table first and get explicit approval.
+- **Daily engagement schedules stay off** (step 12). Never run a global sender as a test: `send_good_morning_fun_fact`,
+  `send_morning_explore`, `send_evening_explore`, `send_local_time_push`, or the admin broadcast.
+- **Keep Ticketmaster for older clients.** The website (published from `main`) and builds made before CP1 still
+  call `search-events`. Its source is kept unchanged in this branch (`supabase/functions/search-events`, identical
+  to `main`) so no repo-driven deploy can remove it. Keep it deployed and keep `TICKETMASTER_API_KEY` until `main`
+  ships the CP1 code and old builds are gone; retiring it is a separate, later approval.
+- **Website compatibility.** The website deploys from `main` and still runs older list code. Step 3a must be live
+  before any 1.1 install, because older clients erase hidden-field values without it.
+- **Lovable Cloud** may apply SQL through its own migration flow. If so, use these exact files in this order and
+  record each one; never let it regenerate them.
+- **Supabase default table grants** include `TRUNCATE`, `REFERENCES` and `TRIGGER` for `anon`/`authenticated`.
+  PostgREST can't exercise them; the release's checks therefore cover `SELECT/INSERT/UPDATE/DELETE`. No change.
 
-It confirms:
-- Lists V2 0006–0011 are applied.
-- Which CP9 items are still needed (signed-out restaurant reads, and existing policies).
-- Whether the legacy `apple_place_cache` table still exists.
-- Cron jobs.
-- Device-token counts (counts only, no values).
-- Auth provider settings.
+---
 
-## 2. Verified backup 🔑
-- Take a full `pg_dump -Fc` and record its size.
-- Prove it can be used: run `pg_restore --list` and check the table count.
-- Record storage object counts per bucket.
+## 1. Read-only preflight 🔑 (one file, one run)
 
-Nothing below starts until this backup exists and the restore listing works.
+| | |
+|---|---|
+| **File** | `docs/release/cp15/PREFLIGHT_READONLY.sql` — the consolidated package (supersedes the CP9 file). Paste into the Supabase SQL editor as the project owner, run once, copy all results back. |
+| **Requires** | Nothing. |
+| **Effect** | None. It runs inside `BEGIN READ ONLY … ROLLBACK`, with a 30 s statement timeout. It never prints secret values, tokens, emails or job commands. |
+| **Reports** | 1 migration history (Drizzle record vs repository, Supabase record) · 2 cron jobs · 3 which tables exist · 4 policies, grants, function privileges and data-integrity counts · 5 admin role counts · 6 storage buckets/policies · 7 device counts · 8 secret names · 9 cache retention · **10** which proposal objects already exist (so nothing is applied twice) · **11** API grants on private tables · **12** Apple-derived data provenance counts · **13** statuses the shared vocabulary reads differently (Seen, Went…) · **14** account/list/storage counts for the backup record |
+| **Verify** | Section 1b: 12 rows, all `applied = true`. 1c: no rows. Section 10: all `false` before step 3 (any `true` means that step was already applied — tell the PM). |
+| **Existing users** | Not affected. |
+| **If it errors** | The rest of the transaction is skipped. Note the section, comment that statement out, run again. |
+
+## 2. Verified backup 🔑 (nothing below starts without it)
+
+| | |
+|---|---|
+| **Command** | `pg_dump -Fc --no-owner "$DB_URL" -f afiyeat-pre-1.1-$(date +%Y%m%d).dump` (the connection string comes from the dashboard; never paste it into chat). Storage: record object counts and total size per bucket (preflight section 14). |
+| **Requires** | Step 1. |
+| **Effect** | A file on the owner's machine. Production unchanged. |
+| **Verify — listing is not proof** | (a) `pg_restore --list <dump> \| wc -l` and record it. (b) **Restore test in an isolated database:** `createdb afiyeat_restore_test && pg_restore --no-owner -d afiyeat_restore_test <dump>` on a local Postgres 15+ (or a throwaway Supabase branch), then compare `select count(*)` of `auth.users`, `restaurants`, `custom_lists`, `custom_list_items`, `custom_list_item_owner_values` with preflight section 14. Equal counts = the backup can actually be restored. Drop the test database afterwards. |
+| **Existing users** | Not affected. |
+| **Rollback** | N/A. Keep the dump until 1.1 has been live for 30 days. |
+
+---
 
 ## 3. Security and data preservation
-| # | File | What it does | Affects existing users? |
-|---|---|---|---|
-| 3a | `keep_hidden_item_values.sql` | Older apps erase values in fields a list hides; this keeps them. **Must be live before 1.1 ships.** | Protects their data |
-| 3b | `security_hardening_cp9.sql` | Stops people editing statuses or categories on other people's lists; makes block lookups safe | Only blocks abuse |
-| 3c | `security_conditional_restaurants_signed_out.sql` | **Only if** step 1 shows signed-out people can read restaurants | No |
 
-## 4. Cuisine support
-| # | File | Affects existing users? |
+### 3a. `db/proposals/keep_hidden_item_values.sql` — **must be live before any 1.1 install**
+- **Requires:** 2.
+- **Effect:** a trigger keeps values in fields a list currently hides, so older clients (website, pre-1.1 builds) can't erase them on edit.
+- **Verify:** preflight section 10 → `custom_list_items_keep_hidden_values = true`; `tests/keepHiddenValues.db.test.ts` describes the behaviour.
+- **Existing users:** protects their data; nothing visible.
+- **Rollback:** `keep_hidden_item_values_rollback.sql` (drops the trigger only; no data loss). Prefer leaving it on.
+
+### 3b. `db/proposals/security_hardening_cp9.sql`
+- **Requires:** 2.
+- **Effect:** people can't add or edit statuses/categories on lists they don't own; block lookups become safe (`is_blocked_pair`).
+- **Verify:** preflight 4a/4c show the new policies and function; preflight 4d count stays as before (existing rows aren't changed).
+- **Existing users:** only abuse is blocked.
+- **Rollback:** `security_hardening_cp9_rollback.sql` (restores the previous policies; no data change).
+
+### 3c. `db/proposals/security_conditional_restaurants_signed_out.sql` — **only if** preflight 4a shows signed-out reads of `restaurants`
+- **Requires:** 3b.
+- **Effect:** removes signed-out reads of `restaurants`; shared previews keep working through their definer function.
+- **Verify:** as `anon`, `select count(*) from restaurants` → permission denied / 0; a signed-out shared link still previews (acceptance 10).
+- **Existing users:** none visible.
+- **Rollback / forward-fix:** re-create the removed policy from preflight 4a's output.
+
+## 4. My Restaurants cuisine — `db/proposals/my_restaurants_cuisine.sql`
+- **Requires:** 3a.
+- **Effect:** new owner-only table `restaurant_owner_values` (Cuisine on My Restaurants places).
+- **Verify:** preflight 10 → `restaurant_owner_values_touch = true`; preflight 11 → no anon rows for the table.
+- **Existing users:** no change until they add a cuisine. Achievements' "Around the World" starts counting My Restaurants cuisines.
+- **Rollback:** before anyone saves a cuisine: `my_restaurants_cuisine_rollback.sql`. **After:** forward-fix only (the rollback drops the table and its data).
+
+## 5. Feedback and admin access
+
+### 5a. `db/proposals/private_feedback.sql`
+- **Requires:** 3a.
+- **Effect:** `feedback_submissions`. **Ordinary users can only insert** (rate-limited, duplicate-tap safe); **nobody can read the table through the API** — not even the author. Admins read through `feedback_for_period` / `feedback_for_week`, which check the role first and return no account id (a per-report hash only).
+- **Verify:** as an ordinary user `select * from feedback_submissions` → permission denied; `select * from feedback_for_week(current_date)` → not authorized.
+- **Existing users:** Shape Afiyeat starts saving.
+- **Rollback:** before any submission only. After: forward-fix.
+
+### 5b. Owner admin role 🔑
+- **Command:** in the SQL editor as the database owner: `insert into public.user_roles (user_id, role) values ('<owner account uuid>', 'admin') on conflict do nothing;` (look the uuid up in Authentication → Users; never via user metadata).
+- **Requires:** 5a.
+- **Effect:** the owner can read feedback and curate Afiyeat Picks. Nobody can grant this to themselves.
+- **Verify:** preflight 5 → `admin` count 1; in the app, Shape Afiyeat admin view opens for the owner only.
+- **Existing users:** none.
+- **Rollback:** `delete from public.user_roles where user_id = '<uuid>' and role = 'admin';` — removal is respected at once (drafts become invisible to that account; CP15 test).
+- **Weekly report automation:** not configured (not authorized). Manual export only: `docs/release/cp7` + `scripts/feedback`.
+
+## 6. Notification tables and consent (schedules off)
+
+### 6a. `db/proposals/daily_notifications_without_schedule.sql`
+- **Requires:** 3a.
+- **Effect:** consent storage and per-push controls, the global push switch, account/device-token isolation, `release_device_token` (a phone may give up its own registration while signed out; it needs the token and the account), and the targeted `send_daily_push_test`. **Schedules nothing.** Existing accounts start opted out (explicit engagement consent, off by default).
+- **Verify:** preflight 10 → `send_daily_push_test = true`; preflight 2 → no new jobs; real-Postgres harness passed all 16 checks (7 AM / 8 AM / 5 PM local, DST and year end, no duplicates, consent per push, account switch, overlapping runs).
+- **Existing users:** Profile → Notifications shows switches, all off.
+- **Rollback:** no rollback file. The step only adds tables and functions and schedules nothing; consent rows are people's own choices, so fix forward rather than dropping anything.
+
+### 6b. Unschedule legacy engagement jobs that preflight 2 lists
+- **Command:** for each of `good-morning-treat`, `daily-prompt`, `weekly-suggestions`, `weekly-digest`, `inactivity-reminders` that exists: `select cron.unschedule('<jobname>');`. **Keep `purge-expired-place-cache`.**
+- **Requires:** 6a.
+- **Effect:** no unconsented engagement pushes.
+- **Verify:** `select jobname from cron.job order by 1;` → only `purge-expired-place-cache` (plus any non-engagement jobs preflight showed).
+- **Existing users:** they stop receiving the old engagement pushes.
+- **Rollback:** re-schedule from preflight 2's recorded schedule (not recommended).
+
+## 7. Social sign-in backend (in this order)
+
+### 7a. `db/proposals/social_sign_in/social_sign_in_account_safety.sql`
+- **Run first:** `social_sign_in_account_safety_precheck.sql`; **after:** `social_sign_in_account_safety_postcheck.sql`.
+- **Requires:** 3a.
+- **Effect:** server-controlled Terms acceptance (`terms_acceptances`, written by the server), no registration side effects before account setup, the safe incomplete-account discard check, and the readiness probe the app calls before showing Apple/Google.
+- **Verify:** postcheck all `ok`; preflight 10 → `social_sign_in_ready`, `social_account_discard_check` = true.
+- **Existing users:** email accounts unchanged; Terms records start for new sign-ups.
+- **Rollback:** before any social sign-up only. After: forward-fix.
+
+### 7b. `db/proposals/social_sign_in/apple_account_events.sql`
+- **Requires:** 7a.
+- **Effect:** stores and applies Apple account-change notifications (consent revoked, account deleted, email changes), in event-time order; other sign-in methods are kept.
+- **Verify:** preflight 10 → `handle_apple_account_event = true`.
+- **Existing users:** none until Apple sign-in is used.
+- **Rollback:** before 13b is configured only.
+
+### 7c. `db/proposals/social_sign_in/session_liveness.sql`
+- **Requires:** 7a (it redefines `complete_account_setup`).
+- **Effect:** an **ended session** can no longer register a device or record Terms acceptance. Note: issued access tokens are **not** invalidated by deleting refresh tokens or sessions; they stay valid until they expire (≈1 hour). This step closes the device/Terms paths for ended sessions; it does not shorten token lifetime.
+- **Verify:** preflight 10 → `jwt_session_is_live = true`; `tests/sessionLiveness.db.test.ts`.
+- **Existing users:** none visible.
+- **Rollback:** `session_liveness_rollback.sql` (no data).
+
+## 8. Apple Maps access — `db/proposals/apple_maps_cache_access.sql`
+- **Requires:** 3b. **Must precede 11e** (the new `apple-maps` refuses lookups without this check).
+- **Effect:** no direct reads of `place_cache` or the legacy `apple_place_cache` (access revoked; **no rows deleted**); adds `apple_place_ids_visible` (server-side visibility check).
+- **Verify:** preflight 11 → no anon/authenticated SELECT on either cache table.
+- **Existing users:** signed-out shared previews show no Apple address for Apple-only places; everything else unchanged.
+- **Rollback:** `apple_maps_cache_access_rollback.sql` (re-grants reads; no data).
+
+## 9. Passport privacy — `db/proposals/passport_projection_cp10.sql`
+- **Requires:** 3b.
+- **Effect:** people read only their own referral stamps; other profiles show a count. Badges unchanged.
+- **Verify:** as user A, `select count(*) from passport_stamps where user_id <> auth.uid()` → 0.
+- **Existing users:** none visible.
+- **Rollback:** `passport_projection_cp10_rollback.sql` (no data).
+
+## 9b. Afiyeat Picks — `db/proposals/official_collections.sql` (CP11, **updated in CP15**)
+- **Requires:** 8 (it redefines `apple_place_ids_visible`), 5b for curating.
+- **Effect:** the official-collection designation and its readers. CP15 changes:
+  - **Drafts are visible only to their editorial owner** (an admin who owns the list); other admins can't read them; removing the admin role hides the owner's drafts at once.
+  - **An official list stays private:** trigger `official_list_stays_private` refuses any visibility change until the designation is removed (the app explains why).
+  - **`my_official_list_ids()`** lets Achievements / My Passport leave the curator's editorial lists out reliably; a temporary failure now shows an error instead of wrong statistics.
+  - Published items expose only name, editorial note (the item's ordinary note — never hidden owner-only details) and Apple Place ID.
+  - **It creates no content.** No collections, accounts or lists.
+- **Verify:** preflight 10 → `get_official_collections`, `my_official_list_ids`, `official_list_stays_private` = true; as an ordinary user `select * from get_official_collections(null)` → no rows.
+- **Existing users:** nothing appears until something is published.
+- **Rollback:** `official_collections_rollback.sql` before anything is designated; after that, forward-fix (it drops the designations; the lists stay as their owner's private lists).
+- **Publishing:** later, separately approved, verified content only (`docs/release/cp11/AFIYEAT_PICKS.md`). Don't publish demo content.
+
+---
+
+## 10. Secrets (names only) 🔑 — Lovable → Cloud → Secrets; never in chat, tickets or the repository
+
+| Secret | Used by | Status |
 |---|---|---|
-| 4 | `my_restaurants_cuisine.sql` | No. New, owner-only table. |
+| `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID`, `APNS_ENV` | `send-push` | Confirm present. `APNS_ENV=production` for TestFlight/App Store builds (sandbox fallback stays for Xcode-installed builds). |
+| `INTERNAL_PUSH_SECRET`, `ADMIN_PUSH_SECRET`, DB `private.secrets.internal_push_secret` | push pipeline | Confirm present (preflight 8 lists names). |
+| `APPLE_MAPS_KEY_ID`, `APPLE_MAPS_PRIVATE_KEY` | `apple-maps` | Confirm present. |
+| `APPLE_PLACE_CACHE_HOURS` | `apple-maps` | **Leave unset** (= 0, the release decision). |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_CLIENT_IDS` (`com.afiyeat.web,com.afiyeat.app`), `APPLE_WEB_REDIRECT_URIS` | `delete-account` (token revocation), `apple-account-events` | New. |
+| `TICKETMASTER_API_KEY` | `search-events` (older clients) | Keep (section 0). |
 
-## 5. Feedback storage and admin access
-| # | Step | Notes |
-|---|---|---|
-| 5a | `private_feedback.sql` | New table. Only the person who wrote a submission can read it. |
-| 5b | Grant the owner the `admin` role in `public.user_roles` 🔑 | Do this from the SQL editor as the database owner. It is never based on user metadata, and no one can grant it to themselves. |
+## 11. Edge Functions 🔑 (deploy from this branch's `supabase/functions/<name>`)
 
-## 6. Notification tables and consent controls (schedules off)
-| # | File | Notes |
-|---|---|---|
-| 6a | `daily_notifications_without_schedule.sql` | Adds consent storage and controls, and the targeted test function. **Schedules nothing.** Existing accounts start opted out. |
-| 6b | Unschedule only the legacy engagement jobs that step 1 lists | `good-morning-treat`, `daily-prompt`, `weekly-suggestions`, `weekly-digest`, `inactivity-reminders`. Keep `purge-expired-place-cache`. |
+| # | Function | Requires | Effect / verify | Rollback |
+|---|---|---|---|---|
+| 11a | `send-push` | 6a, 10 | Consent policy for all senders; production APNs with sandbox fallback. Verify in step 14 only. | Redeploy previous version from `main`. |
+| 11b | `delete-account` | 7a, 10 | Revokes Apple tokens (TN3194), safe discard of incomplete accounts. Verify with a **dedicated test account** (acceptance 14). | Redeploy previous. |
+| 11c | `apple-account-events` | 7b, 10 | New; no JWT; verifies Apple's signed notifications; 503 when Apple's keys can't be fetched (Apple retries). Then 13b. | Remove 13b endpoint, undeploy. |
+| 11d | `search-events` | — | **No change; keep deployed** (section 0). | — |
+| 11e | `apple-maps` | **8**, 10 | Signed-in only, server-side visibility check (fail closed), no server cache, partial results at quota. Verify: open a saved Apple-only place in the app → address with map. | Redeploy previous (its 1-hour cache would return — avoid). |
 
-## 7. Social sign-in backend
-Apply in this order:
+No other function changes. Unchanged since the preliminary CP15 commit `03161d8` (checked by diff); `search-events` is byte-identical to `main`.
 
-| # | File | Notes |
-|---|---|---|
-| 7a | `social_sign_in/social_sign_in_account_safety.sql` | Run its `_precheck.sql` first and its `_postcheck.sql` after. Adds Terms acceptance (written by the server), the safe-discard check, and the readiness probe. |
-| 7b | `social_sign_in/apple_account_events.sql` | Handles Apple account-change notifications. They are processed in event-time order, and other sign-in methods are kept. |
-| 7c | `social_sign_in/session_liveness.sql` | An ended session can no longer register a device or record Terms acceptance. **Must come after 7a.** |
+## 12. Scheduler — **stays off**
+The 7 AM good-morning fact, 8 AM explore-your-city and 5 PM evening pushes are **not** scheduled by any step above.
 
-## 8. Apple Maps cache access
-| # | File | Notes |
-|---|---|---|
-| 8 | `apple_maps_cache_access.sql` | Removes direct reads of `place_cache` and the legacy `apple_place_cache` (access revoked; no rows deleted). Adds `apple_place_ids_visible`. **Apply before deploying `apple-maps` (step 11e).** That function refuses to look anything up without this check, so deploying it first would leave Apple-only places without details. |
+**Final scheduler activation procedure (separate, later authorization — documented, not to be run now):**
+1. Steps 6a, 11a done; step 14 passed on one device; preflight 2 shows no legacy engagement jobs.
+2. Run only the three schedule statements from the Scheduler section of `db/proposals/daily_notifications.sql` (`good-morning-fun-fact`, `morning-explore`, `evening-explore`, each `*/15 * * * *`; the senders check each person's local 7:00 / 8:00 / 17:00) — never the whole file over 6a without review.
+3. Verify `select jobname, schedule, active from cron.job;` shows exactly the three jobs plus `purge-expired-place-cache`.
+4. Watch `daily_push_sent` counts for the first local 7 AM (counts only). Only consenting users with a timezone and a device receive anything.
+5. **Rollback:** `select cron.unschedule('<job>')` for each of the three — immediate, no data change.
 
-**Affects existing users:** signed-out shared previews no longer show an Apple address for places that only exist in Apple Maps. Everything else looks the same.
+## 13. Apple and Google configuration 🔑 (`docs/release/cp10/OWNER_SETUP_CHECKLIST.md` has the click paths)
+- **13a** App ID `com.afiyeat.app`: Sign in with Apple, Push Notifications, Associated Domains enabled.
+- **13b** Sign in with Apple server-to-server endpoint: `https://dmlkjpjubneqhbqoxlct.supabase.co/functions/v1/apple-account-events` (after 11c).
+- **13c** Sign in with Apple key (.p8 → secrets), Services ID `com.afiyeat.web`, return URLs.
+- **13d** Google OAuth client: scopes `openid email profile`; Testing mode with named testers until verified.
+- **13e** Lovable auth providers with the owner's own credentials; redirect URLs `com.afiyeat.app://auth/callback`, `https://afiyeat.com/auth-callback.html`, `https://www.afiyeat.com/auth-callback.html`; manual identity linking on; calendar reminder to renew the website Apple client secret within 6 months.
+- **13f** Apple Hide My Email: register the sending domain/email for private relay.
+- **13g** `/auth/v1/settings` shows Apple and Google enabled. The app shows the buttons only when that's true **and** 7a's readiness probe answers.
+- **13h** Official Apple sign-in artwork: replace the app's SVG with Apple Design Resources artwork (or the system button) before submission.
+- **APNs:** distribution builds use production APNs; Xcode-installed builds use sandbox. The project's `aps-environment` is `development`; archive signing with the distribution profile sets production.
+- **Existing users:** Apple/Google buttons appear (app and website); email sign-in unchanged.
+- **Rollback:** turn the provider off in Lovable; the app hides its button on the next readiness check.
 
-## 9. Passport privacy projection
-| # | File | Affects existing users? |
-|---|---|---|
-| 9 | `passport_projection_cp10.sql` (after 3b) | No. Badges are unchanged. Other people's raw stamp records are no longer readable. |
-
-## 9b. Afiyeat Picks (CP11)
-| # | File | Notes |
-|---|---|---|
-| 9b | `official_collections.sql` (after 8) | Adds the official-collection designation and its read functions; publishing is admin-only and checked on the server. **It creates no content.** Publish collections later from an admin account (`docs/release/cp11/AFIYEAT_PICKS.md`). Affects existing users: no (nothing appears until something is published). |
-
-## 10. Secrets (names only) 🔑
-Enter values in Lovable → Cloud → Secrets. Never paste them into chat, tickets or the repository.
-
-- **Already there (confirm):**
-  - `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID`, `APNS_ENV`
-  - `INTERNAL_PUSH_SECRET`, `ADMIN_PUSH_SECRET`
-  - `APPLE_MAPS_KEY_ID`, `APPLE_MAPS_PRIVATE_KEY`
-  - The database secret `private.secrets.internal_push_secret`
-- **New:**
-  - `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (the Sign in with Apple `.p8` key)
-  - `APPLE_CLIENT_IDS` (`com.afiyeat.web,com.afiyeat.app`)
-  - `APPLE_WEB_REDIRECT_URIS`
-- **Apple Maps cache:** leave `APPLE_PLACE_CACHE_HOURS` **unset**. Unset, empty or invalid all mean 0, which is the release setting.
-- **APNs:** `APNS_ENV=production` for TestFlight and App Store builds.
-
-## 11. Edge Functions 🔑
-| # | Function | Notes |
-|---|---|---|
-| 11a | `send-push` | CP8/CP9 consent policy; production APNs with sandbox fallback |
-| 11b | `delete-account` | Revokes Apple tokens (TN3194); capabilities probe; `discard_new_account` refuses unless the server check passes |
-| 11c | `apple-account-events` | New. No JWT. Each notification is verified against Apple's published keys. If Apple's keys can't be fetched it answers 503 so Apple retries. Then configure checklist step 13b. |
-| 11d | (no change) `search-events` | **Keep deployed** (see section 0) |
-| 11e | `apple-maps` | After step 8. Requires sign-in, looks up only visible places, keeps no server cache, and caps quota use gracefully. |
-
-## 12. Scheduler
-| # | Step | Status |
-|---|---|---|
-| 12 | The daily schedules | **Stay off.** Not part of this release step. |
-
-## 13. Owner-controlled Apple and Google configuration 🔑
-Follow `docs/release/cp10/OWNER_SETUP_CHECKLIST.md`. Native and website steps are listed separately.
-
-- **13a:** Sign in with Apple on App ID `com.afiyeat.app`. Push and Associated Domains stay on.
-- **13b:** Server-to-Server Notification Endpoint: `https://dmlkjpjubneqhbqoxlct.supabase.co/functions/v1/apple-account-events`.
-- **13c:** Sign in with Apple key, Services ID `com.afiyeat.web` and its return URLs.
-- **13d:** Google OAuth client: scopes `openid`, `email` and `profile`; Testing mode and its testers.
-- **13e:** Lovable auth providers, using your own credentials. Add these redirect URLs:
-  - `com.afiyeat.app://auth/callback`
-  - `https://afiyeat.com/auth-callback.html`
-  - `https://www.afiyeat.com/auth-callback.html`
-
-  Also turn on manual identity linking, and set a reminder that the website's Apple secret must be renewed within 6 months.
-- **13f:** Register the Hide My Email sending domain.
-- **13g:** Confirm `/auth/v1/settings` shows Apple and Google enabled. The app shows the buttons only when that's true **and** step 7a answers.
-
-**Affects existing users:** Apple and Google buttons appear for everyone, on the website as well. Existing email sign-in is unchanged.
-
-## 14. Controlled push testing 🔑 (not authorized yet)
-Use only:
-- one explicitly authorized test account,
-- with **exactly one** registered device: the authorized test iPhone.
-
-1. Sign in as the test account on the test iPhone (TestFlight build), and allow notifications.
-2. Confirm the device count for that account is exactly **1**:
-   `select count(*) from device_tokens where user_id = '<test uuid>'`
-   This returns a count only, never a token. If it isn't 1, stop: sign the account out on its other devices first.
-3. **Social push:** `select public.notify_user('<test uuid>', 'Test', 'Test push', '{"type":"follow_request"}')`. Run this only after step 2 shows 1.
-4. **Daily push:** opt the test account in to Morning Explore in Profile, then run:
-   `select public.send_daily_push_test('<test uuid>', 'morning_explore');`
-   - It sends one labelled push to that account only, and only if the account has exactly one device.
-   - It returns `sent`, `no_consent`, `push_off`, `no_device` or `multiple_devices`.
-   - It doesn't record a daily send.
-   - Turn the switch off and run it again: it should return `no_consent`, and nothing should arrive.
-5. Sign out on the phone, then repeat step 3: nothing should arrive.
-6. Sign in as a second test account on the same phone and repeat step 3 for the first account: nothing should arrive.
-
-**Isolated alternative**, which touches nothing in production: `supabase/tests/daily-notifications/run.sh` (check 9) and `tests/dailyNotificationsNoSchedule.db.test.ts`.
+## 14. Controlled testing 🔑 (not authorized yet)
+- **Push:** one explicitly authorized test account with **exactly one** registered device (`select count(*) from device_tokens where user_id = '<test uuid>'` → 1; counts only). Then `select public.send_daily_push_test('<test uuid>', 'morning_explore');` (returns `sent`, `no_consent`, `push_off`, `no_device` or `multiple_devices`; records no daily send). Social: `notify_user` for that account only. Sign-out and account-switch checks as in acceptance 12. Isolated alternative: harness check 9 and `tests/dailyNotificationsNoSchedule.db.test.ts`.
+- **Account deletion:** dedicated test accounts only (acceptance 14).
+- **Feedback:** submit from a test account; read as the owner admin.
 
 ## 15. After the backend steps
-- Re-run the step 1 preflight.
-- Run the iPhone acceptance groups B and C (`IPHONE_ACCEPTANCE.md`).
-- The TestFlight upload and App Store submission each need separate approval.
+- Re-run preflight (sections 10 and 11 should now show every object present and no anon grants).
+- Run the consolidated iPhone acceptance (`IPHONE_ACCEPTANCE.md`) sections marked **[DB]**, then **[Auth]**, then **[Push/TF]**.
+- TestFlight upload and App Store submission each need separate approval.

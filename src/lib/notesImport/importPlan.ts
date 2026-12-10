@@ -11,6 +11,9 @@ import { saveCustomListItem, saveRestaurant, type SaveResult } from '@/lib/listI
 import type { ListPresetDef } from '@/lib/listPresets';
 import { defaultStatusId } from '@/lib/quickSave';
 import { normalizeName, type ParsedRow } from './parse';
+import { isDoneStatus } from '@/lib/statusMeaning';
+import { readAllPages } from '@/lib/pagedRead';
+import { sameAddress } from '@/lib/duplicateRestaurant';
 
 // ---------------------------------------------------------------------------
 // Destinations
@@ -28,7 +31,6 @@ export const RESTAURANT_STATUSES: StatusOption[] = [{ id: 'to_go', name: 'Want t
 /** A new list's statuses before it exists: the preset's names stand in for ids until it's created. */
 export const presetStatusOptions = (preset: ListPresetDef): StatusOption[] => preset.statuses.map((name) => ({ id: `preset:${name}`, name }));
 
-const DONE = /^(been|been there|visited|watched|read|done|tried|finished|completed|seen|went)$/i;
 
 export interface StatusMapping {
   /** For unchecked items and plain lines. Null: no safe wishlist status - the person must choose. */
@@ -50,7 +52,7 @@ export function suggestMapping(statuses: StatusOption[], preset: ListPresetDef |
   const byPreset = last && preset!.statuses.length > 1 ? statuses.filter((s) => norm(s.name) === norm(last)) : [];
   if (byPreset.length === 1) doneSuggestionId = byPreset[0].id;
   else {
-    const clear = statuses.filter((s) => DONE.test(s.name.trim()));
+    const clear = statuses.filter((s) => isDoneStatus(s.name));
     if (clear.length === 1) doneSuggestionId = clear[0].id;
   }
   if (doneSuggestionId === wishId) doneSuggestionId = null;
@@ -69,9 +71,10 @@ export interface ReviewRow extends ParsedRow {
   touched?: boolean;
 }
 
-export interface ExistingItem { name: string; address: string | null }
+export interface ExistingItem { id?: string; name: string; address: string | null }
 
-const sameAddr = (a: string | null, b: string | null) => !a || !b || a.trim().toLowerCase() === b.trim().toLowerCase();
+// Same rule as the save-time check (duplicateRestaurant.sameAddress): case and repeated spaces ignored.
+const sameAddr = (a: string | null, b: string | null) => !a?.trim() || !b?.trim() || sameAddress(a, b);
 
 /**
  * Initial review state: items selected, rows we're unsure about deselected, duplicates flagged.
@@ -108,15 +111,16 @@ export function markDuplicates(rows: ReviewRow[], existing: ExistingItem[]): Rev
   });
 }
 
-/** What's in the destination already (names and typed addresses), read only. */
-export async function fetchExistingItems(dest: ImportDestination, userId: string): Promise<ExistingItem[]> {
-  if (dest.kind === 'new') return [];
-  const q = dest.kind === 'restaurants'
-    ? supabase.from('restaurants').select('name, address').eq('user_id', userId)
-    : supabase.from('custom_list_items').select('name, address').eq('list_id', dest.list.id);
-  const { data, error } = await q;
-  if (error) throw error;
-  return (data ?? []) as ExistingItem[];
+/**
+ * What's in the destination already (ids, names and typed addresses), read only. CP15: every row, in
+ * deterministic pages (lists past 1,000 items, or a backend with a smaller response limit, are read whole).
+ */
+export async function fetchExistingItems(dest: ImportDestination, userId: string, listId?: string | null): Promise<ExistingItem[]> {
+  const id = dest.kind === 'custom' ? dest.list.id : listId ?? null;
+  if (dest.kind === 'new' && !id) return [];
+  return readAllPages<ExistingItem>(() => (dest.kind === 'restaurants'
+    ? supabase.from('restaurants').select('id, name, address').eq('user_id', userId).order('id')
+    : supabase.from('custom_list_items').select('id, name, address').eq('list_id', id!).order('id')));
 }
 
 export async function fetchDestinationStatuses(dest: ImportDestination): Promise<StatusOption[]> {
@@ -128,6 +132,13 @@ export async function fetchDestinationStatuses(dest: ImportDestination): Promise
 // ---------------------------------------------------------------------------
 // Running the import
 // ---------------------------------------------------------------------------
+/**
+ * CP15 outcomes, each certain:
+ *  - pending:   not attempted (yet)
+ *  - imported:  confirmed - this row was written (its own id is in the list)
+ *  - duplicate: already present - the same thing is in the list, and it isn't a row this import wrote
+ *  - failed:    not saved (or not known to be saved: `uncertain`; a retry finds out by the row's id)
+ */
 export type RowOutcome = 'pending' | 'imported' | 'duplicate' | 'failed';
 
 export interface ImportJob {
@@ -137,7 +148,9 @@ export interface ImportJob {
   /** The status this row goes into: a status id (or preset:<name> for a new list), never inferred. */
   statusId: string;
   outcome: RowOutcome;
-  /** A failure whose write may still have landed: a later "duplicate" for it means our own write. */
+  /** CP15: the id this row is written with - fixed for the import, so a retry can recognise its own write. */
+  rowId: string;
+  /** A failure whose write may still have landed (no answer from the server). Resolved by rowId on retry. */
   uncertain?: boolean;
 }
 
@@ -161,6 +174,8 @@ export interface RunOptions {
 export type RunResult =
   | { status: 'done'; state: ImportRunState }
   | { status: 'list-failed'; state: ImportRunState }
+  /** CP15: what's already in the list couldn't be read, so nothing was written in this attempt. */
+  | { status: 'check-failed'; state: ImportRunState }
   | { status: 'stopped'; state: ImportRunState };
 
 async function resolveCustomDestination(userId: string, dest: ImportDestination, state: ImportRunState, newListId: string) {
@@ -186,16 +201,34 @@ async function resolveCustomDestination(userId: string, dest: ImportDestination,
   };
 }
 
+/** The server answered (a Postgres/PostgREST error code): the write certainly didn't happen. */
+const answered = (error: unknown) => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && code.length > 0;
+};
+/** Our own row id already exists: an earlier attempt's write landed. */
+const ownRowExists = (error: unknown) => {
+  const e = error as { code?: string; message?: string } | null;
+  return e?.code === '23505' && /_pkey/.test(e.message ?? '');
+};
+const jobKey = (j: ImportJob) => `${normalizeName(j.name)}|${(j.address ?? '').trim().replace(/\s+/g, ' ').toLowerCase()}`;
+
 /**
  * Import every job still pending or failed; jobs already imported or skipped are never touched again.
- * Bounded concurrency, progress callbacks, and an accurate per-row outcome. Never deletes anything.
+ * Bounded concurrency, progress callbacks, and a certain per-row outcome (CP15):
+ *  - Stopping (closed sheet, sign-out, another account, or Stop) is checked before the destination list is
+ *    created and before each row. Writes already on their way may still complete; they're reported. A stop
+ *    never undoes anything already imported.
+ *  - Just before writing, the destination is read again (every page): a row whose own id is there is
+ *    confirmed imported; a row whose thing is there already (same normalized name, compatible address -
+ *    the review's rule) is "already present". If that read fails, nothing is written this time.
+ *  - The same thing twice in one import is saved one after the other, never at the same moment.
+ * Never deletes anything.
  */
 export async function runImport(state: ImportRunState, opts: RunOptions): Promise<RunResult> {
   const { userId, dest, concurrency = 3 } = opts;
-  const todo = state.jobs.filter((j) => j.outcome === 'pending' || j.outcome === 'failed');
-  const total = todo.length;
-  let done = 0;
   const keepGoing = () => (opts.shouldContinue ? opts.shouldContinue() : true);
+  if (!keepGoing()) return { status: 'stopped', state };
 
   let custom: Awaited<ReturnType<typeof resolveCustomDestination>> = null;
   if (dest.kind !== 'restaurants') {
@@ -206,40 +239,80 @@ export async function runImport(state: ImportRunState, opts: RunOptions): Promis
     }
   }
 
+  // Reconcile against what's really there now.
+  let existing: ExistingItem[];
+  try {
+    existing = await fetchExistingItems(dest, userId, custom?.list.id ?? null);
+  } catch {
+    return { status: 'check-failed', state };
+  }
+  const ids = new Set(existing.map((e) => e.id).filter(Boolean));
+  for (const job of state.jobs) {
+    if (job.outcome !== 'pending' && job.outcome !== 'failed') continue;
+    if (ids.has(job.rowId)) { job.outcome = 'imported'; job.uncertain = false; continue; }
+    const name = normalizeName(job.name);
+    if (existing.some((e) => normalizeName(e.name) === name && sameAddr(e.address, job.address))) { job.outcome = 'duplicate'; job.uncertain = false; }
+  }
+
+  const todo = state.jobs.filter((j) => j.outcome === 'pending' || j.outcome === 'failed');
+  const total = todo.length;
+  let done = 0;
+
   const saveOne = async (job: ImportJob): Promise<SaveResult> => {
-    const basics = { name: job.name, address: job.address };
+    const basics = { name: job.name, address: job.address, id: job.rowId };
     if (dest.kind === 'restaurants') {
       const status = job.statusId === 'went_to' ? 'went_to' : 'to_go';
       // A confirmed "Been There" from a note has no real visit date: none is invented.
       return saveRestaurant(userId, basics, { status, folderIds: [], visitedAt: null });
     }
     const statusId = custom!.statusIdFor(job.statusId);
-    if (!statusId) return { status: 'error', error: new Error('status-missing') };
+    if (!statusId) return { status: 'error', error: Object.assign(new Error('status-missing'), { code: 'status-missing' }) };
     return saveCustomListItem(userId, custom!.list, basics, { statusId, typeIds: [] });
   };
+  const rowIsOurs = async (job: ImportJob): Promise<boolean | null> => {
+    const table = dest.kind === 'restaurants' ? 'restaurants' : 'custom_list_items';
+    const { data, error } = await supabase.from(table).select('id').eq('id', job.rowId).limit(1);
+    return error ? null : (data?.length ?? 0) > 0;
+  };
 
+  // One thing at a time per name+address, so two copies in one paste can't both pass the check at once.
+  const lanes = new Map<string, Promise<void>>();
   let next = 0;
   let stopped = false;
   const worker = async () => {
     while (next < todo.length) {
       if (!keepGoing()) { stopped = true; return; }
       const job = todo[next++];
-      let result: SaveResult;
+      const key = jobKey(job);
+      const before = lanes.get(key) ?? Promise.resolve();
+      let release!: () => void;
+      lanes.set(key, new Promise<void>((r) => { release = r; }));
+      await before;
       try {
-        result = await saveOne(job);
-      } catch (error) {
-        result = { status: 'error', error };
+        let result: SaveResult;
+        try {
+          result = await saveOne(job);
+        } catch (error) {
+          result = { status: 'error', error };
+        }
+        if (result.status === 'saved') { job.outcome = 'imported'; job.uncertain = false; }
+        else if (result.status === 'duplicate') {
+          // A match might be our own earlier write that landed after the check above: ask by id.
+          const ours = job.uncertain ? await rowIsOurs(job) : false;
+          if (ours) { job.outcome = 'imported'; job.uncertain = false; }
+          else if (ours === null) job.outcome = 'failed'; // can't tell yet; stays uncertain for a retry
+          else job.outcome = 'duplicate';
+        } else if (ownRowExists(result.error)) { job.outcome = 'imported'; job.uncertain = false; }
+        else {
+          job.outcome = 'failed';
+          // No answer from the server (a dropped connection): the write may still have landed.
+          job.uncertain = !answered(result.error) || !!job.uncertain;
+        }
+        done++;
+        opts.onProgress?.(done, total);
+      } finally {
+        release();
       }
-      if (result.status === 'saved') job.outcome = 'imported';
-      else if (result.status === 'duplicate') {
-        // After an uncertain failure, a match can only be our own earlier write landing.
-        job.outcome = job.uncertain ? 'imported' : 'duplicate';
-      } else {
-        job.outcome = 'failed';
-        job.uncertain = true;
-      }
-      done++;
-      opts.onProgress?.(done, total);
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, todo.length || 1)) }, worker));

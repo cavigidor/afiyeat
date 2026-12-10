@@ -3,7 +3,7 @@
 #
 #   bash prepare-rc.sh <full 40-character commit id>
 #
-# Result: ~/AfiyeatTrial/cp15-rc-<first 7 of the commit>, the real app (com.afiyeat.app, "Afiyeat"),
+# Result: ~/AfiyeatTrial/cp15-final-rc-<first 7 of the commit> (CP15 final; earlier folders are never touched), the real app (com.afiyeat.app, "Afiyeat"),
 # production backend, version/build as committed. It compiles the native project (no signing) and
 # opens Xcode. It never reuses or changes another folder, never runs git reset/clean/pull, never
 # archives, uploads, signs in to anything or touches App Store Connect.
@@ -17,7 +17,7 @@ fail() { printf '\nSTOPPED: %s\nNo other folder was touched.\n' "$*" >&2; exit 1
 
 COMMIT="${1:-}"
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "pass the full 40-character commit id."
-DEST="${AFIYEAT_RC_DIR:-$HOME/AfiyeatTrial/cp15-rc-${COMMIT:0:7}}"
+DEST="${AFIYEAT_RC_DIR:-$HOME/AfiyeatTrial/cp15-final-rc-${COMMIT:0:7}}"
 
 say "1/6 Tools"
 [ "$(uname)" = "Darwin" ] || fail "run this on the Mac."
@@ -60,7 +60,7 @@ Afiyeat release candidate, commit ${COMMIT:0:12}, in:
 Open:   open "$DEST/ios/App/App.xcodeproj"
 Then:   choose your iPhone > Signing & Capabilities: team A7V4PN4DWK, automatic signing > Run.
 This installs over the Afiyeat app on that phone (same bundle id) and uses the PRODUCTION backend.
-Checklist: docs/release/cp15/IPHONE_ACCEPTANCE.md (group A works now).
+Checklist: docs/release/cp15/IPHONE_ACCEPTANCE.md (start with section 1; tests marked [Now] work with today's backend).
 Not authorized: Archive / TestFlight / App Store.
 DONE
 open ios/App/App.xcodeproj

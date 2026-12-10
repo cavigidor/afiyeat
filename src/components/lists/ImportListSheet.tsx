@@ -77,6 +77,9 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
   const [run, setRun] = useState<ImportRunState | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [interrupted, setInterrupted] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const stopRequested = useRef(false);
   const busy = useRef(false);
   const newListId = useRef(newId());
   const openRef = useRef(open);
@@ -190,6 +193,11 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
   // Review edits
   // ---------------------------------------------------------------------------
   const update = (key: string, patch: Partial<ReviewRow>) => setRows((rs) => markDuplicates(rs.map((r) => (r.key === key ? { ...r, ...patch } : r)), existing));
+  const restoreTitle = () => {
+    const t = parsed?.titleRow;
+    if (!t) return;
+    setRows((rs) => markDuplicates([{ ...t, selected: true, duplicate: null }, ...rs.filter((r) => r.key !== t.key)], existing));
+  };
   const remove = (key: string) => setRows((rs) => markDuplicates(rs.filter((r) => r.key !== key), existing));
   const chosen = rows.filter((r) => r.selected && r.name.trim());
   const checkedCount = chosen.filter((r) => r.checked).length;
@@ -203,8 +211,10 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
     if (busy.current || !uid || !dest) return;
     busy.current = true;
     const owner = uid;
+    stopRequested.current = false;
     setStep('importing');
     setListFailed(false);
+    setCheckFailed(false);
     setInterrupted(false);
     const total = state.jobs.filter((j) => j.outcome === 'pending' || j.outcome === 'failed').length;
     setProgress({ done: 0, total });
@@ -214,13 +224,15 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
       newListId: newListId.current,
       concurrency: 3,
       onProgress: (done, t) => setProgress({ done, total: t }),
-      shouldContinue: () => openRef.current && ownerRef.current === owner,
+      shouldContinue: () => openRef.current && ownerRef.current === owner && !stopRequested.current,
     });
     busy.current = false;
     if (ownerRef.current !== owner) return; // another account now: nothing to show
     if (!openRef.current) { reset(); return; } // closed while running: nothing kept
     setRun({ ...result.state, jobs: [...result.state.jobs] });
     setListFailed(result.status === 'list-failed');
+    setCheckFailed(result.status === 'check-failed');
+    setStopping(false);
     setInterrupted(result.status === 'stopped');
     setStep('result');
     void queryClient.invalidateQueries({ queryKey: ['custom_lists', owner] });
@@ -236,6 +248,8 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
       // Ticked items go to the completed status only when the person confirmed that mapping.
       statusId: r.checked && doneConfirmed && doneId ? doneId : wishId!,
       outcome: 'pending',
+      // CP15: fixed now, so a retry can tell whether an uncertain earlier write landed.
+      rowId: newId(),
     }));
     void execute({ createdListId: run?.createdListId ?? null, jobs });
   };
@@ -296,6 +310,14 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                 <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs">
                   Only the first {MAX_ROWS} lines are shown{parsed.overflow > 0 ? ` (${parsed.overflow} more not included)` : ''}. Import the rest separately.
                 </p>
+              )}
+
+              {/* CP15: the first line became the list name; if it was really an item, put it back. */}
+              {parsed.titleRow && !rows.some((r) => r.key === parsed.titleRow!.key) && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs" data-testid="import-title-row">
+                  <span className="min-w-0">“{parsed.title}” was used as the list name.</span>
+                  <button type="button" className="shrink-0 font-medium text-primary" onClick={restoreTitle}>Import it as an item too</button>
+                </div>
               )}
 
               <section className="space-y-2" aria-label="List type">
@@ -426,6 +448,11 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
               <div className="h-full bg-primary transition-[width]" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
             </div>
             <Spinner className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
+            {/* CP15: stopping never undoes anything; items already on their way may still be saved. */}
+            <Button variant="outline" className="rounded-full" onClick={() => { stopRequested.current = true; setStopping(true); }} disabled={stopping}>
+              {stopping ? 'Stopping…' : 'Stop'}
+            </Button>
+            <p className="text-xs text-muted-foreground">Stopping doesn’t remove items already imported, and items already being saved may still finish.</p>
           </div>
         )}
 
@@ -442,10 +469,19 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                 <li><strong>{summary.imported}</strong> imported</li>
                 {summary.duplicates > 0 && <li><strong>{summary.duplicates}</strong> already there, skipped</li>}
                 {summary.failed > 0 && <li className="text-destructive"><strong>{summary.failed}</strong> failed</li>}
-                {summary.pending > 0 && <li><strong>{summary.pending}</strong> not imported (stopped)</li>}
+                {summary.pending > 0 && <li><strong>{summary.pending}</strong> not attempted</li>}
               </ul>
             )}
-            {interrupted && <p className="text-xs text-muted-foreground">The import stopped before finishing.</p>}
+            {interrupted && (
+              <p className="text-xs text-muted-foreground">
+                The import stopped before finishing. Items that were already being saved when it stopped are counted above; nothing imported was removed.
+              </p>
+            )}
+            {checkFailed && (
+              <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                Couldn’t check what’s already in the list, so nothing was saved this time. Check your connection and try again.
+              </p>
+            )}
             {summary.failed > 0 && (
               <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl border p-2 text-sm">
                 {run.jobs.filter((j) => j.outcome === 'failed').map((j) => (

@@ -9,12 +9,12 @@ import { fieldsForPreset } from '@/lib/presetFields';
 import { detailSummary } from '@/lib/itemDetails';
 
 /**
- * The "still want to" status of each preset (its first status) and of classic lists ("To Do"), matched
- * exactly, ignoring case. Anything else - in progress ("Watching", "Reading"), done, renamed ("Maybe",
- * "Loved it") or no status at all - is not assumed to be a wish, so it's never picked.
+ * "Still want to" comes from the shared status vocabulary (CP15, src/lib/statusMeaning.ts): each preset's
+ * first status and classic lists' "To Do". In progress ("Watching", "Reading"), done, renamed ("Maybe",
+ * "Loved it") or no status at all is never assumed to be a wish, so it's never picked.
  */
-const WISH = new Set(['want to go', 'want to try', 'want to watch', 'want to visit', 'want to read', 'want to do', 'planned', 'to do']);
-export const isWishStatus = (name: string | null | undefined) => !!name && WISH.has(name.trim().toLowerCase().replace(/\s+/g, ' '));
+import { isWishStatus } from '@/lib/statusMeaning';
+export { isWishStatus };
 
 /** My Restaurants isn't a custom_lists row; it's addressed by this id in a list scope. */
 export const MY_RESTAURANTS = 'my-restaurants';
@@ -34,7 +34,7 @@ export interface SurpriseCandidate {
   preset: string | null;
   icon: string;
   status: string;
-  /** Existing details, e.g. "Denis Villeneuve · 2016", else the saved address. Never fetched from outside. */
+  /** Details the person entered, e.g. "Denis Villeneuve · 2016". Never an Apple-derived address. */
   info: string;
   /** Where "View item" goes: the saved item, opened in its own list. */
   path: string;
@@ -42,78 +42,89 @@ export interface SurpriseCandidate {
 
 const LEGACY_ICON = '📋';
 const listKey = (x: Experience) => (x.source === 'restaurants' ? MY_RESTAURANTS : x.ref.listId!);
+const linkFor = (x: Experience) =>
+  x.source === 'restaurants' ? `/my-list?item=${encodeURIComponent(x.ref.id)}` : `/my-lists/${x.ref.listId}?item=${encodeURIComponent(x.ref.id)}`;
 
 /**
- * Everything that can be picked: saved items with a wish status in their own list. A thing that's done
- * anywhere (Been in one list, Want to Go in another) is done, so it isn't offered. Each real thing
- * appears once, kept in the first list it's found in (My Restaurants, then lists by id).
+ * Every saved copy that could be picked, before any choice of scope (CP15 order):
+ *   1. find what's done anywhere in the person's own records,
+ *   2. drop those things everywhere,
+ *   3. keep copies whose own list says it's still a wish.
+ * Scope (step 4) and de-duplication within it (step 5) come after - so a valid choice is never lost
+ * because another copy of the same thing sits in a list of another type.
  */
-export function surpriseCandidates(data: AchievementData): SurpriseCandidate[] {
+export function eligibleCopies(data: AchievementData): SurpriseCandidate[] {
   const all = experiencesOf(data);
   const doneKeys = new Set(all.filter((x) => x.completed).map((x) => x.key));
   const lists = new Map(data.lists.map((l) => [l.id, l]));
-  const byKey = new Map<string, SurpriseCandidate[]>();
-  for (const x of all) {
-    if (doneKeys.has(x.key) || !isWishStatus(x.ref.status)) continue;
-    const listId = listKey(x);
-    const list = x.source === 'list' ? lists.get(listId) : null;
-    const icon = x.source === 'restaurants' ? presetIcon(x.preset) : (list?.icon || presetIcon(x.preset));
-    const info = detailSummary(fieldsForPreset(x.preset), x.values) || (x.ref.address ?? '');
-    const c: SurpriseCandidate = {
-      key: x.key, itemId: x.ref.id, listId, listName: x.source === 'restaurants' ? 'My Restaurants' : (list?.name || 'Untitled list'),
-      name: x.ref.name, preset: x.preset, icon, status: x.ref.status!, info,
-      path: x.source === 'restaurants' ? `/my-list?item=${encodeURIComponent(x.ref.id)}` : `/my-lists/${listId}?item=${encodeURIComponent(x.ref.id)}`,
-    };
-    byKey.set(x.key, [...(byKey.get(x.key) ?? []), c]);
+  return all
+    .filter((x) => !doneKeys.has(x.key) && isWishStatus(x.ref.status))
+    .map((x) => {
+      const listId = listKey(x);
+      const list = x.source === 'list' ? lists.get(listId) : null;
+      return {
+        key: x.key, itemId: x.ref.id, listId, listName: x.source === 'restaurants' ? 'My Restaurants' : (list?.name || 'Untitled list'),
+        name: x.ref.name, preset: x.preset,
+        icon: x.source === 'restaurants' ? presetIcon(x.preset) : (list?.icon || presetIcon(x.preset)),
+        status: x.ref.status!,
+        // Only details the person entered. No address: for places it usually came from Apple Maps, and
+        // Apple-derived place information is shown only with its map (on the item's own screen).
+        info: detailSummary(fieldsForPreset(x.preset), x.values),
+        path: linkFor(x),
+      };
+    });
+}
+
+/** Step 4: the chosen scope. Anything leaves out drinks, wines, beers and bars (choosing their type includes them). */
+function inScope(c: SurpriseCandidate, scope: SurpriseScope) {
+  switch (scope.kind) {
+    case 'any': return !c.preset || !NOT_FOR_COMPLETION_BADGES.has(c.preset);
+    case 'preset': return c.preset === scope.preset;
+    case 'list': return c.listId === scope.listId;
   }
-  return [...byKey.values()].map((copies) => copies[0]);
 }
 
-/** Anything leaves out drinks, wines, beers and bars; choosing one of those types includes them. */
-function inPresetScope(candidates: SurpriseCandidate[], scope: Exclude<SurpriseScope, { kind: 'list' }>): SurpriseCandidate[] {
-  return scope.kind === 'any'
-    ? candidates.filter((c) => !c.preset || !NOT_FOR_COMPLETION_BADGES.has(c.preset))
-    : candidates.filter((c) => c.preset === scope.preset);
+/** Step 5: one choice per real thing within the scope (first copy: My Restaurants, then lists in order). */
+function distinct(copies: SurpriseCandidate[]) {
+  const seen = new Set<string>();
+  return copies.filter((c) => (seen.has(c.key) ? false : (seen.add(c.key), true)));
 }
 
-/**
- * For a single list, each real thing once - using that list's own copy. (surpriseCandidates keeps one copy
- * per thing across lists; here the list's own copy matters, so it's opened in the list it was chosen from.)
- */
-export function listCandidates(data: AchievementData, listId: string): SurpriseCandidate[] {
-  const all = experiencesOf(data);
-  const doneKeys = new Set(all.filter((x) => x.completed).map((x) => x.key));
-  const one = data.lists.filter((l) => l.id === listId);
-  const scoped: AchievementData = listId === MY_RESTAURANTS
-    ? { ...data, lists: [], items: [] }
-    : { ...data, restaurants: [], lists: one, items: data.items.filter((i) => i.list_id === listId) };
-  return surpriseCandidates(scoped).filter((c) => !doneKeys.has(c.key));
+/** The choices for a scope, in the order above. */
+export function scopeCandidates(data: AchievementData, scope: SurpriseScope, copies = eligibleCopies(data)): SurpriseCandidate[] {
+  return distinct(copies.filter((c) => inScope(c, scope)));
+}
+
+/** Everything under Anything (kept for callers that want "is there anything at all?"). */
+export function surpriseCandidates(data: AchievementData): SurpriseCandidate[] {
+  return distinct(eligibleCopies(data));
 }
 
 export interface ScopeChoice { scope: SurpriseScope; label: string; icon: string; count: number }
 
-/** The types to choose from: only those with something to pick, in the app's preset order. */
-export function presetChoices(candidates: SurpriseCandidate[]): ScopeChoice[] {
-  const count = (p: string | null) => candidates.filter((c) => c.preset === p).length;
-  return LIST_PRESETS.filter((p) => count(p.key) > 0)
-    .map((p) => ({ scope: { kind: 'preset', preset: p.key } as SurpriseScope, label: p.label, icon: p.icon, count: count(p.key) }));
-}
-
-/** The lists to choose from: only those with something to pick. */
-export function listChoices(data: AchievementData): ScopeChoice[] {
-  const ids = [MY_RESTAURANTS, ...[...data.lists].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')).map((l) => l.id)];
-  return ids
-    .map((id) => {
-      const cs = listCandidates(data, id);
-      const list = data.lists.find((l) => l.id === id);
-      return { scope: { kind: 'list', listId: id } as SurpriseScope, label: id === MY_RESTAURANTS ? 'My Restaurants' : (list?.name || 'Untitled list'), icon: id === MY_RESTAURANTS ? '🍽️' : (list?.icon || LEGACY_ICON), count: cs.length };
+/** The types to choose from: every type with an eligible item, counted within that type, in the app's order. */
+export function presetChoices(copies: SurpriseCandidate[]): ScopeChoice[] {
+  return LIST_PRESETS
+    .map((p) => {
+      const scope: SurpriseScope = { kind: 'preset', preset: p.key };
+      return { scope, label: p.label, icon: p.icon, count: distinct(copies.filter((c) => inScope(c, scope))).length };
     })
     .filter((c) => c.count > 0);
 }
 
-/** The choices for a scope (a list uses its own copies). */
-export function scopeCandidates(data: AchievementData, scope: SurpriseScope): SurpriseCandidate[] {
-  return scope.kind === 'list' ? listCandidates(data, scope.listId) : inPresetScope(surpriseCandidates(data), scope);
+/** The lists to choose from: only those with something to pick (My Restaurants first, then by name). */
+export function listChoices(data: AchievementData, copies = eligibleCopies(data)): ScopeChoice[] {
+  const ids = [MY_RESTAURANTS, ...[...data.lists].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')).map((l) => l.id)];
+  return ids
+    .map((id) => {
+      const scope: SurpriseScope = { kind: 'list', listId: id };
+      const list = data.lists.find((l) => l.id === id);
+      return {
+        scope, label: id === MY_RESTAURANTS ? 'My Restaurants' : (list?.name || 'Untitled list'),
+        icon: id === MY_RESTAURANTS ? '🍽️' : (list?.icon || LEGACY_ICON), count: distinct(copies.filter((c) => inScope(c, scope))).length,
+      };
+    })
+    .filter((c) => c.count > 0);
 }
 
 /**

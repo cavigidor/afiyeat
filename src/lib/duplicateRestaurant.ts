@@ -20,7 +20,13 @@ export interface DuplicateCheckInput {
   address?: string | null;
 }
 
-const sameAddress = (a: string, b: string) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
+/**
+ * CP15: ilike treats % and _ as wildcards (and \ as escape). Escaped, the check means "the same name,
+ * ignoring case" - so "50% Off" or "Bar_One" never match other names.
+ */
+export const likeExact = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+export const sameAddress = (a: string, b: string) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
 
 // Shared by isDuplicateRestaurant and isDuplicateSharedItem: given the set
 // of same-named rows already scoped to the right table/owner, decides
@@ -87,7 +93,7 @@ export async function isDuplicateRestaurant(
     .from('restaurants')
     .select('id, latitude, longitude, apple_place_id, address')
     .eq('user_id', userId)
-    .ilike('name', trimmedName);
+    .ilike('name', likeExact(trimmedName));
 
   if (error || !sameName) return false;
   return matchesByNameAndLocation(sameName, input);
@@ -120,7 +126,7 @@ export async function isDuplicateSharedItem(
     .from('shared_list_items')
     .select('id, latitude, longitude, apple_place_id, address')
     .eq('list_id', listId)
-    .ilike('name', trimmedName);
+    .ilike('name', likeExact(trimmedName));
 
   if (error || !sameName) return false;
   return matchesByNameAndLocation(sameName, input);
@@ -150,7 +156,7 @@ export async function isDuplicateCustomListItem(
     .from('custom_list_items')
     .select('id, latitude, longitude, apple_place_id, address')
     .eq('list_id', listId)
-    .ilike('name', trimmedName);
+    .ilike('name', likeExact(trimmedName));
 
   if (error || !sameName) return false;
   return matchesByNameAndLocation(sameName, input);

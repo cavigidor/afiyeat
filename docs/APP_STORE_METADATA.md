@@ -3,7 +3,7 @@
 Everything to enter in **App Store Connect → Afiyeat → App Information** and **→ 1.0 Prepare for Submission**. Character limits are Apple's; each count below has been checked.
 
 Rules this text follows:
-- It describes only what the app does today. No News, no imports, no widget.
+- It describes only what the 1.1 release build does. No News, no widget, and **no Afiyeat Picks** (official collections) until real collections are published — add that line only then.
 - No competitor or other-app names anywhere (Apple guideline 2.3.7).
 - No prices or "free forever" promises.
 
@@ -29,7 +29,7 @@ Rules this text follows:
 | Support URL | `https://afiyeat.com/support` |
 | Marketing URL | `https://afiyeat.com` |
 | Copyright | `2026 <legal name exactly as on your Apple Developer account>` |
-| Version | `1.1` (matches Xcode MARKETING_VERSION; build 2026120901 for the CP15 release candidate) |
+| Version | `1.1` (matches Xcode MARKETING_VERSION; build **2026120902** for the CP15 final release candidate) |
 | Keywords (100) | `restaurant,map,places,friends,foodie,wishlist,dining,cafe,coffee,bucket list,brunch,cookbook,tracker` (exactly 100) |
 
 Keywords don't repeat words already in the name ("food", "lists", "recipes"), because Apple already indexes the name.
@@ -63,6 +63,12 @@ LISTS FOR EVERYTHING ELSE
 • Make lists for coffee shops, wines, books, movies, shows, concerts and more
 • Presets set up each list for you, with the right fields and statuses
 • Track progress your way, like Want to Read, Reading and Read
+• Already keep lists in Apple Notes? Paste or import them, review, then save
+
+DECIDE WHAT'S NEXT
+• Can't choose? Surprise Me picks something you've saved and still want to do
+• My Passport shows what you've saved, what you've done and the countries you've visited
+• Earn achievements as you try new places and things
 
 RECIPES
 • Save your recipes with ingredients, steps, times and servings
@@ -101,7 +107,9 @@ If 1.0 is already on the App Store, use this for 1.1:
 • Sign in with Apple or Google, or connect them to your existing account
 • A new map-first Explore with community ratings
 • Save any place to any list in one tap, with 14 ready-made list types
-• Achievements and badges
+• Import lists from Apple Notes
+• Surprise Me: let Afiyeat pick something from your wishlist
+• My Passport and achievements
 • Optional notifications you control in Profile
 • Share ideas and report problems with Shape Afiyeat
 • Cuisine for your restaurants, plus many fixes
@@ -120,8 +128,12 @@ Use the demo account, not your real one, so no real names or private notes appea
 2. **The map** with coloured type pins
 3. **A restaurant's detail** with rating, notes and a photo
 4. **Lists** showing several lists (coffee, books, movies)
-5. **A recipe**, plus the Scan Recipe button
-6. **Explore** or a **friend's profile**
+5. **Surprise Me** result or **My Passport**
+6. **A recipe**, plus the Scan Recipe button
+7. **Explore** or a **friend's profile**
+
+All screenshots must come from the real release build signed in to the review demo account — never the demo
+preview build, never invented activity, and never Afiyeat Picks unless real collections are published.
 
 Optional captions on top ("Every place you want to try", "Your food map", …) can be added in any design tool, at the same pixel size.
 

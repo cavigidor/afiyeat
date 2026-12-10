@@ -115,12 +115,14 @@ export function AfiyeatPicksPage() {
 /** One item: its name and editorial note; for a place, its Apple details with an Apple map when opened. */
 function CollectionItemRow({ item, isPlace, onSave }: { item: OfficialCollectionItem; isPlace: boolean; onSave: () => void }) {
   const [open, setOpen] = useState(false);
+  const { user } = useAuth();
   const canOpen = isPlace && (!!item.apple_place_id || item.latitude != null);
   const apple = useQuery({
     // On demand, only when opened; the short in-memory copy lives in resolveApplePlaces.
-    queryKey: ['official-item-place', item.apple_place_id],
+    // Per viewer (CP15): the server checks what each viewer may resolve.
+    queryKey: ['official-item-place', user?.id ?? null, item.apple_place_id],
     queryFn: async () => (await resolveApplePlaces([item.apple_place_id]))[item.apple_place_id!] ?? null,
-    enabled: open && !!item.apple_place_id,
+    enabled: open && !!item.apple_place_id && !!user,
     staleTime: 0,
     gcTime: 0,
   });
@@ -154,7 +156,12 @@ function CollectionItemRow({ item, isPlace, onSave }: { item: OfficialCollection
           {apple.isLoading ? (
             <p className="text-xs text-muted-foreground">Loading place details…</p>
           ) : item.apple_place_id && !apple.data ? (
-            <p className="text-xs text-muted-foreground" data-testid="place-details-unavailable">Place details aren't available right now. You can still save it.</p>
+            // CP15: offline, nothing can be looked up or saved - don't suggest saving will work.
+            typeof navigator !== 'undefined' && navigator.onLine === false ? (
+              <p className="text-xs text-muted-foreground" data-testid="place-details-offline">You’re offline. Place details and saving need a connection.</p>
+            ) : (
+              <p className="text-xs text-muted-foreground" data-testid="place-details-unavailable">Place details aren't available right now. You can still save it.</p>
+            )
           ) : (
             <>
               {address && (

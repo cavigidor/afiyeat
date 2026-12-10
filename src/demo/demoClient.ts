@@ -43,6 +43,8 @@ const demoFetch = createDemoFetch({
     get_discovery_places: () => DEMO_COMMUNITY_PLACES,
     // Afiyeat Picks (CP11): invented sample collections, demo build only.
     get_official_collections: (args) => demoOfficialCollections(args),
+    // The demo person curates no official collections (CP15 owner-specific lookup).
+    my_official_list_ids: () => [],
     get_official_collection: (args) => demoOfficialCollection(args),
     has_role: () => false,
     get_explore_lists: (args) => {

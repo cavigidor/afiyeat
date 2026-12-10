@@ -23,7 +23,11 @@ Sign up each one **in the app**, the normal way, with the email code.
 - Add 3–4 restaurants and one public recipe
 - Follow Account 1 back, and create a shared list between the two accounts with a couple of places
 
+- For Surprise Me and My Passport to show something: mark a few of Account 1's places Been There and leave a few To Go.
+
 Then sign in once as Account 1 on a clean install, to check everything shows.
+
+If Afiyeat Picks collections are published by submission time, add one sentence to the notes ("Explore and Lists > Discover show Afiyeat Picks, collections chosen by the Afiyeat team"); otherwise say nothing about them.
 
 Use a long, unique password for each. Enter them only in App Store Connect (below), never in this repo or in chat.
 
@@ -43,7 +47,7 @@ Use a long, unique password for each. Enter them only in App Store Connect (belo
 
 ### Notes (paste; 4000 characters max)
 
-Updated for version 1.1 (CP15 release candidate). Check each line against the build you submit: the
+Updated for version 1.1 (CP15 final release candidate, build 2026120902). Check each line against the build you submit: the
 SIGN-IN paragraph assumes Apple and Google sign-in are switched on in production; if they aren't, delete
 that paragraph (the buttons don't appear then).
 
@@ -58,7 +62,8 @@ Afiyeat lets people save restaurants and other places they want to try or have b
 - Explore tab: an Apple map of places, with Afiyeat ratings from the community; a list view; quick save to any list.
 - Lists tab: My Restaurants (To Go / Been There, map, ratings, cuisine) and lists created from presets, shared lists and lists by other people.
 - Activity tab: follow requests, new followers and shared-list updates.
-- Profile tab: profile, notifications, sign-in methods, achievements, Passport, "Shape Afiyeat" feedback, support and account deletion.
+- Profile tab: profile, notifications, sign-in methods, My Passport (personal statistics), achievements, invite-friends Passport, "Shape Afiyeat" feedback, support and account deletion.
+- Lists > Surprise me: picks something the user saved and still wants to do. Lists > New list > Import a list: paste or open an Apple Notes export; the text is read on the phone and nothing is saved until the user reviews and confirms.
 
 USER-GENERATED CONTENT SAFETY (Guideline 1.2)
 - Terms: creating an account requires agreeing to the Terms of Service, which state zero tolerance for objectionable content and abusive users.

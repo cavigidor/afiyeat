@@ -3,25 +3,14 @@
 // user are asked for (and row-level security allows no others).
 import { supabase } from '@/integrations/supabase/client';
 import { isMissingTable, type ItemValues } from '@/lib/itemDetails';
+import { readAllPages } from '@/lib/pagedRead';
 import type { AchievementData, ItemRow, ListRow, RestaurantRow, StatusRow } from './compute';
 
-const PAGE = 1000;
-
-type Page = { data: unknown[] | null; error: { code?: string; message?: string } | null; status?: number };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Builder = any;
 
-/** Every row, a page at a time. A failure is thrown - never returned as "no rows". */
-async function all<T>(query: () => Builder): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const res: Page = await query().range(from, from + PAGE - 1);
-    if (res.error) throw Object.assign(new Error(res.error.message ?? 'Request failed'), { code: res.error.code, status: res.status });
-    const page = (res.data ?? []) as T[];
-    rows.push(...page);
-    if (page.length < PAGE) return rows;
-  }
-}
+/** Every row, a page at a time (CP15: continues past short pages; a failure is thrown). */
+const all = <T,>(query: () => Builder) => readAllPages<T>(query);
 
 export async function fetchAchievementData(userId: string): Promise<AchievementData> {
   const db = supabase as unknown as { from: (t: string) => Builder };
@@ -46,24 +35,27 @@ export async function fetchAchievementData(userId: string): Promise<AchievementD
     optional(all<{ restaurant_id: string; values: ItemValues }>(() => db.from('restaurant_owner_values').select('restaurant_id, values').eq('user_id', userId).order('restaurant_id'))
       .then((rows) => Object.fromEntries(rows.map((r) => [r.restaurant_id, r.values ?? {}])))),
   ]);
-  // CP13: lists that are official Afiyeat Picks collections (CP11) are editorial work, not the curator's
-  // own experiences - leave them out. Only an admin can have any; for everyone else the answer contains
-  // only other people's collections, which never match their own lists. Where the function doesn't
-  // exist yet (or can't be reached) nothing is excluded, as before.
-  const editorial = await editorialListIds();
+  // Afiyeat Picks (CP11) are editorial work, not the curator's own experiences: their lists and items are
+  // left out. CP15: asked owner-specifically (my_official_list_ids). Where official collections aren't set
+  // up on this backend, none can exist; a temporary failure fails the whole read - statistics and badges
+  // are never computed with editorial items mistakenly counted.
+  const editorial = await myOfficialListIds();
   const ownLists = editorial.size ? lists.filter((l) => !editorial.has(l.id)) : lists;
   const ownItems = editorial.size ? items.filter((i) => !editorial.has(i.list_id)) : items;
   return { restaurants, lists: ownLists, items: ownItems, statuses, values, restaurantValues };
 }
 
-async function editorialListIds(): Promise<Set<string>> {
-  try {
-    const rpc = (supabase as unknown as { rpc?: (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }> }).rpc;
-    if (!rpc) return new Set();
-    const { data, error } = await rpc.call(supabase, 'get_official_collections', { p_preset: null });
-    if (error || !Array.isArray(data)) return new Set();
-    return new Set((data as { list_id: string }[]).map((c) => c.list_id));
-  } catch {
-    return new Set();
+const isMissingFunction = (error: { code?: string; message?: string } | null, status?: number) =>
+  !!error && (error.code === 'PGRST202' || error.code === '42883' || (status === 404 && /function/i.test(error.message ?? '')));
+
+/** The signed-in person's own lists that are official collections. */
+export async function myOfficialListIds(): Promise<Set<string>> {
+  const rpc = (supabase as unknown as { rpc: (f: string, a?: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null; status?: number }> }).rpc;
+  const { data, error, status } = await rpc.call(supabase, 'my_official_list_ids');
+  if (error) {
+    if (isMissingFunction(error, status)) return new Set(); // not configured on this backend
+    throw Object.assign(new Error(error.message ?? 'Request failed'), { code: error.code, status });
   }
+  const rows = Array.isArray(data) ? data : [];
+  return new Set(rows.map((r) => (typeof r === 'string' ? r : (r as { my_official_list_ids?: string }).my_official_list_ids ?? '')).filter(Boolean));
 }

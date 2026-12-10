@@ -31,17 +31,24 @@ vi.mock('@/lib/addDestinations', async (orig) => ({
 }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
-    from: (table: string) => ({
-      select: () => ({
-        eq: (_c: string, id: string) => {
-          const p = Promise.resolve({ data: h.existing, error: null });
-          return Object.assign(p, { eq: () => ({ single: async () => ({ data: h.lists[id] ?? null, error: h.lists[id] ? null : new Error('missing') }) }) });
-        },
-      }),
-      insert: () => { h.writes.push(table); return { select: () => ({ single: async () => ({ data: null, error: null }) }) }; },
-      update: () => { h.writes.push(table); return { eq: async () => ({ error: null }) }; },
-      delete: () => { h.writes.push(table); return { eq: async () => ({ error: null }) }; },
-    }),
+    from: (table: string) => {
+      const filters: [string, unknown][] = [];
+      const q: Record<string, unknown> = {};
+      q.select = () => q;
+      q.eq = (c: string, v: unknown) => { filters.push([c, v]); return q; };
+      q.order = () => q;
+      // CP15: destination contents are read in pages.
+      q.range = async (from: number, to: number) => ({ data: h.existing.slice(from, to + 1), error: null });
+      q.limit = async () => ({ data: [], error: null });
+      q.single = async () => {
+        const id = filters.find(([c]) => c === 'id')?.[1] as string;
+        return { data: h.lists[id] ?? null, error: h.lists[id] ? null : new Error('missing') };
+      };
+      q.insert = () => { h.writes.push(table); return { select: () => ({ single: async () => ({ data: null, error: null }) }) }; };
+      q.update = () => { h.writes.push(table); return { eq: async () => ({ error: null }) }; };
+      q.delete = () => { h.writes.push(table); return { eq: async () => ({ error: null }) }; };
+      return q;
+    },
   },
 }));
 
@@ -207,6 +214,40 @@ describe('review', () => {
     expect(h.saveCustom).not.toHaveBeenCalled();
     expect(h.writes).toEqual([]);
     expect(onOpenChange).not.toHaveBeenCalledWith(true);
+  });
+});
+
+describe('CP15', () => {
+  it('the title can be put back as an item', async () => {
+    renderSheet();
+    paste('Interstellar\n- Dune\n- Arrival');
+    fireEvent.click(screen.getByRole('radio', { name: /Movies/ }));
+    await screen.findByLabelText('Status for items');
+    expect(screen.getByRole('button', { name: 'Import 2 items' })).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId('import-title-row')).getByRole('button', { name: 'Import it as an item too' }));
+    expect(screen.queryByTestId('import-title-row')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Import 3 items' }));
+    await screen.findByTestId('import-result');
+    expect(h.saveCustom.mock.calls.map((c) => c[2].name)).toEqual(['Interstellar', 'Dune', 'Arrival']);
+  });
+
+  it('Stop: says what it does and does not do; already-started saves are counted', async () => {
+    const releases: (() => void)[] = [];
+    h.saveCustom.mockImplementation((_u: string, _l: unknown, b: { name: string }) => new Promise((r) => { releases.push(() => r({ status: 'saved', id: b.name, photos: { uploaded: 0, failed: 0 } })); }));
+    renderSheet();
+    paste('- A1\n- A2\n- A3\n- A4\n- A5\n- A6');
+    fireEvent.click(screen.getByRole('radio', { name: /Movies/ }));
+    await screen.findByLabelText('Status for items');
+    fireEvent.click(screen.getByRole('button', { name: 'Import 6 items' }));
+    const progress = await screen.findByTestId('import-progress');
+    expect(progress.textContent).toMatch(/Stopping doesn’t remove items already imported, and items already being saved may still finish/);
+    await waitFor(() => expect(releases.length).toBe(3)); // three on their way
+    fireEvent.click(within(progress).getByRole('button', { name: 'Stop' }));
+    await act(async () => { releases.splice(0).forEach((r) => r()); });
+    const result = await screen.findByTestId('import-result');
+    expect(result.textContent).toContain('3 imported');
+    expect(result.textContent).toContain('3 not attempted');
+    expect(result.textContent).toMatch(/nothing imported was removed/);
   });
 });
 

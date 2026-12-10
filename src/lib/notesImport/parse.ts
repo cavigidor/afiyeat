@@ -29,6 +29,11 @@ export interface ParsedRow {
 export interface ParseResult {
   /** A clear heading, suggested as the list name. */
   title: string | null;
+  /**
+   * CP15: the title's own line as an importable row. If the first line was really an item (detection
+   * guessed wrong), the person can put it back in the list with one tap - nothing is lost.
+   */
+  titleRow: ParsedRow | null;
   rows: ParsedRow[];
   /** Rows beyond MAX_ROWS that weren't included (the person is told). */
   overflow: number;
@@ -125,7 +130,7 @@ export function parseNotes(input: string): ParseResult {
   lines.forEach((raw, i) => {
     const line = clean(raw);
     if (!line || BARE_MARKER.test(line)) return;
-    if (i === firstIdx && title) return; // used as the list name
+    if (i === firstIdx && title) return; // used as the list name (and offered back as titleRow)
     if (rows.length >= MAX_ROWS) { overflow++; return; }
     const indent = indentOf(raw.replace(/\u00a0/g, ' '));
     const key = `L${i + 1}`;
@@ -142,21 +147,32 @@ export function parseNotes(input: string): ParseResult {
       return;
     }
     const { name, address } = splitAddress(body);
-    const clipped = name.length > MAX_NAME_LENGTH ? name.slice(0, MAX_NAME_LENGTH) : name;
+    // CP15: nothing is shortened silently. A line over the limit is kept for review (not selected), and
+    // says that only its first 200 characters would be imported.
+    const over = name.length > MAX_NAME_LENGTH;
+    const clipped = over ? name.slice(0, MAX_NAME_LENGTH) : name;
+    const overNote = over ? `Over ${MAX_NAME_LENGTH} characters: only the first ${MAX_NAME_LENGTH} would be imported` : '';
+    const withOver = (note: string) => [note, overNote].filter(Boolean).join(' · ');
     if (seenItem && indent > lastItemIndent && indent >= 2 && lastItemIndent >= 0) {
-      rows.push({ key, line: i + 1, kind: 'detail', name: clipped, address, checked, note: 'Indented under the item above' });
+      rows.push({ key, line: i + 1, kind: 'detail', name: clipped, address, checked, note: withOver('Indented under the item above') });
       return;
     }
-    if (looksLikeSentence(name)) {
-      rows.push({ key, line: i + 1, kind: 'long', name: clipped, address, checked, note: 'Reads like a sentence' });
+    if (looksLikeSentence(name) || over) {
+      rows.push({ key, line: i + 1, kind: 'long', name: clipped, address, checked, note: withOver(looksLikeSentence(name) ? 'Reads like a sentence' : '') });
       return;
     }
-    rows.push({ key, line: i + 1, kind: 'item', name: clipped, address, checked, ...(name.length > MAX_NAME_LENGTH ? { note: 'Shortened to 200 characters' } : {}) });
+    rows.push({ key, line: i + 1, kind: 'item', name: clipped, address, checked });
     seenItem = true;
     lastItemIndent = indent;
   });
 
-  return { title: title || null, rows, overflow, truncated };
+  let titleRow: ParsedRow | null = null;
+  if (title && firstIdx !== -1) {
+    const { text: body, checked } = stripMarker(clean(lines[firstIdx]).replace(MD_HEADING, ''));
+    const { name, address } = splitAddress(stripEmphasis(body.replace(/:$/, '').trim()));
+    if (name) titleRow = { key: `L${firstIdx + 1}`, line: firstIdx + 1, kind: 'item', name: name.slice(0, MAX_NAME_LENGTH), address, checked, note: 'Was used as the list name' };
+  }
+  return { title: title || null, titleRow, rows, overflow, truncated };
 }
 
 // ---------------------------------------------------------------------------

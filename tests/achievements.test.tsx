@@ -183,7 +183,9 @@ describe('counting rules', () => {
   it('customised statuses: only names that clearly mean done count', () => {
     expect(isDoneStatus('Been There')).toBe(true);
     expect(isDoneStatus('  watched ')).toBe(true);
-    for (const s of ['Loved it', 'Seen', 'Want to Go', 'Watching', 'Planned', '']) expect(isDoneStatus(s), s).toBe(false);
+    for (const s of ['Loved it', 'Seen it', 'Want to Go', 'Watching', 'Planned', '']) expect(isDoneStatus(s), s).toBe(false);
+    // CP15: 'Seen' and 'Went' are plain done words, recognised everywhere (src/lib/statusMeaning.ts).
+    for (const s of ['Seen', 'Went']) expect(isDoneStatus(s), s).toBe(true);
     const custom = data([item('movies', 'Heat', true, { status_id: 'mv-loved' })], { statuses: [...statuses, { id: 'mv-loved', list_id: 'movies', name: 'Loved it' }] });
     expect(badge(custom, 'cinephile').count).toBe(0);
   });

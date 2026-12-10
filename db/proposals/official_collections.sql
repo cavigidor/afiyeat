@@ -14,9 +14,14 @@
 --                          list makes it private, so it never also appears in community discovery
 --                          under a person's name.
 --   get_official_collections(preset) / get_official_collection(id)
---                          what the app reads: PUBLISHED collections only (admins also see drafts).
+--                          what the app reads: PUBLISHED collections only; a draft only to its own
+--                          editorial owner (an admin who owns the list) - not to other admins (CP15).
 --                          Items carry the name, the editorial note and the Apple Place ID - never a
 --                          rating, status, visit/completion date, price or photos, and no owner.
+--   my_official_list_ids()   (CP15) the caller's own lists that are official collections, so personal
+--                          statistics can leave editorial work out reliably (owner-specific).
+--   official_list_stays_private (CP15) trigger: an official list can't be made visible again through the
+--                          ordinary list settings; remove the designation first.
 --   official_collection_place_ids(ids)
 --                          lets the apple-maps function resolve Apple details for items in published
 --                          collections (apple_place_ids_visible is redefined to include it).
@@ -145,7 +150,10 @@ AS $$
     FROM public.official_collections oc
    WHERE auth.uid() IS NOT NULL
      AND (p_preset IS NULL OR oc.preset_key = p_preset)
-     AND (oc.status = 'published' OR public.has_role('admin'))
+     AND (oc.status = 'published'
+          -- CP15: a draft only to its editorial owner (the admin who owns the list), while still an admin.
+          OR (public.has_role('admin')
+              AND EXISTS (SELECT 1 FROM public.custom_lists l WHERE l.id = oc.list_id AND l.user_id = auth.uid())))
    ORDER BY oc.sort_order, oc.published_at DESC NULLS LAST, oc.title;
 $$;
 
@@ -176,7 +184,10 @@ AS $$
   FROM public.official_collections oc
   WHERE oc.list_id = p_list_id
     AND auth.uid() IS NOT NULL
-    AND (oc.status = 'published' OR public.has_role('admin'));
+    AND (oc.status = 'published'
+          -- CP15: a draft only to its editorial owner (the admin who owns the list), while still an admin.
+          OR (public.has_role('admin')
+              AND EXISTS (SELECT 1 FROM public.custom_lists l WHERE l.id = oc.list_id AND l.user_id = auth.uid())));
 $$;
 
 CREATE OR REPLACE FUNCTION public.official_collection_place_ids(p_ids text[])
@@ -205,6 +216,54 @@ GRANT EXECUTE ON FUNCTION public.remove_official_collection(uuid) TO authenticat
 GRANT EXECUTE ON FUNCTION public.get_official_collections(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_official_collection(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.official_collection_place_ids(text[]) TO authenticated;
+
+-- ---------------------------------------------------------------------
+-- CP15: the caller's own official lists (for leaving editorial work out of personal statistics)
+-- ---------------------------------------------------------------------
+-- Owner-specific and independent of the admin role: a curator whose role is removed still has
+-- editorial lists, and they still aren't personal experiences.
+CREATE OR REPLACE FUNCTION public.my_official_list_ids()
+RETURNS SETOF uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT oc.list_id
+    FROM public.official_collections oc
+    JOIN public.custom_lists l ON l.id = oc.list_id
+   WHERE auth.uid() IS NOT NULL AND l.user_id = auth.uid();
+$$;
+REVOKE ALL ON FUNCTION public.my_official_list_ids() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.my_official_list_ids() TO authenticated;
+
+-- ---------------------------------------------------------------------
+-- CP15: an official list stays private
+-- ---------------------------------------------------------------------
+-- Designating makes the list private; this keeps it so. Changing its visibility through the ordinary
+-- list settings fails with a clear message until the designation is removed (remove_official_collection),
+-- so the editorial list can never re-appear as the curator's personal community list. Other edits
+-- (name, items, notes) are unaffected.
+CREATE OR REPLACE FUNCTION public.official_list_stays_private()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.visibility IS DISTINCT FROM 'private'
+     AND EXISTS (SELECT 1 FROM public.official_collections oc WHERE oc.list_id = NEW.id) THEN
+    RAISE EXCEPTION 'This list is an Afiyeat Picks collection and stays private. Remove the official designation first.'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.official_list_stays_private() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS official_list_stays_private ON public.custom_lists;
+CREATE TRIGGER official_list_stays_private
+  BEFORE UPDATE OF visibility ON public.custom_lists
+  FOR EACH ROW EXECUTE FUNCTION public.official_list_stays_private();
 
 -- ---------------------------------------------------------------------
 -- apple_place_ids_visible (CP15) + places in published official collections

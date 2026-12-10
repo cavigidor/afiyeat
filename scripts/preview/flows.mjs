@@ -12,6 +12,9 @@ const listByName = (d, name) => d.custom_lists.find((l) => l.name === name);
 async function openList(page, name) {
   const h = await page.evaluateHandle((n) => [...document.querySelectorAll('main button')].find((b) => b.querySelector('span span')?.textContent?.trim() === n), name);
   assert.ok(h.asElement(), `list tile ${name}`);
+  // Centre it first: a tile low on the screen can sit under the floating Add item button.
+  await h.asElement().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await wait(200);
   await h.asElement().click();
   await wait(900);
 }

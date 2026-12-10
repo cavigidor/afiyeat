@@ -7,7 +7,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { ExploreListCard } from './ExploreListCard';
-import { AfiyeatPicksForPreset } from '@/components/picks/OfficialCollections';
+import { AfiyeatPicksForPreset, useOfficialCollections } from '@/components/picks/OfficialCollections';
+import { OFFICIAL_NAME } from '@/lib/officialCollections';
 import { fetchCommunityLists, uniqueLists } from '@/lib/communityLists';
 import { presetForIcon } from '@/lib/listPresets';
 import type { ExploreFilter } from '@/lib/exploreFilters';
@@ -97,6 +98,10 @@ export function ListDiscovery({ filter, query, saved, savedLoading, onQuickSave 
     </Button>
   );
 
+  // CP15: when Afiyeat Picks for this preset are shown above, the empty state mustn't say there's nothing.
+  const picks = useOfficialCollections(preset.key);
+  const picksShown = !term && (picks.data?.length ?? 0) > 0;
+
   return (
     <div className="space-y-6 pb-4" data-testid="list-discovery">
       {addTypedButton}
@@ -106,10 +111,12 @@ export function ListDiscovery({ filter, query, saved, savedLoading, onQuickSave 
         <div className="rounded-2xl border bg-card px-6 py-10 text-center">
           <div className="text-4xl" aria-hidden>{preset.icon}</div>
           <h2 className="mt-3 text-base font-semibold">
-            {term ? `No ${preset.itemNoun.many} match “${term}”` : `No ${preset.label.toLowerCase()} to explore yet`}
+            {term ? `No ${preset.itemNoun.many} match “${term}”` : picksShown ? `Nothing else to explore yet` : `No ${preset.label.toLowerCase()} to explore yet`}
           </h2>
           <p className="mx-auto mt-1 max-w-xs text-sm text-muted-foreground">
-            {preset.label} you save, and lists people share on Afiyeat, will show up here.
+            {picksShown
+              ? `Start with ${OFFICIAL_NAME} above. ${preset.label} you save, and lists people share, will show up here too.`
+              : `${preset.label} you save, and lists people share on Afiyeat, will show up here.`}
           </p>
           {!offerAdd && (
             <Button className="mt-4 rounded-full" onClick={() => navigate(addPath)}>

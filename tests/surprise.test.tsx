@@ -26,7 +26,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 
 import { MORE_PRESETS, V2_PRESETS } from '@/lib/listPresets';
 import {
-  isWishStatus, listChoices, MY_RESTAURANTS, pickSurprise, presetChoices, scopeCandidates, surpriseCandidates, type SurpriseCandidate,
+  eligibleCopies, isWishStatus, listChoices, MY_RESTAURANTS, pickSurprise, presetChoices, scopeCandidates, surpriseCandidates, type SurpriseCandidate,
 } from '@/lib/surprise';
 import { achievementsKey } from '@/hooks/useAchievements';
 import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
@@ -65,7 +65,7 @@ describe('eligibility', () => {
     const cs = surpriseCandidates(everyPreset());
     expect(names(cs)).toEqual(PRESETS.map((p) => `${p.key} wish`).sort());
     // Every type with something to pick is offered, with its own icon and label, in the app's order.
-    expect(presetChoices(cs).map((c) => [c.icon, c.label])).toEqual(PRESETS.map((p) => [p.icon, p.label]));
+    expect(presetChoices(eligibleCopies(everyPreset())).map((c) => [c.icon, c.label])).toEqual(PRESETS.map((p) => [p.icon, p.label]));
   });
 
   it('Anything leaves out drinks, wines, beers and bars; choosing those types includes them', () => {
@@ -121,6 +121,32 @@ describe('eligibility', () => {
     expect(scopeCandidates(d, { kind: 'list', listId: 'a' }).map((c) => c.name)).toEqual(['Saffron']);
   });
 
+  it('CP15 order: scope first, then one per thing - a copy in a drinks-type list never hides a valid choice', () => {
+    const bars = list('bars', '🍹', 'Bars', ['Want to Go', 'Been']);
+    const food = list('food', '🍽️', 'Dinner', ['Want to Go', 'Been']);
+    const cafes = list('cafes', '☕', 'Cafés', ['Want to Go', 'Been']);
+    // The same place in a Bars list (first) and a Restaurants list; another in Restaurants and Coffee Shops.
+    const d = data([bars, food, cafes], [
+      item('bars', 'Lula', 0, { apple_place_id: 'L' }), item('food', 'Lula', 0, { apple_place_id: 'L' }),
+      item('food', 'Kopi', 0, { apple_place_id: 'K' }), item('cafes', 'Kopi', 0, { apple_place_id: 'K' }),
+    ]);
+    const any = scopeCandidates(d, { kind: 'any' });
+    expect(any.map((c) => [c.name, c.listName])).toEqual([['Lula', 'Dinner'], ['Kopi', 'Dinner']]);
+    // Each type offers every eligible thing in it, counted within that type.
+    const copies = eligibleCopies(d);
+    expect(presetChoices(copies).map((c) => [c.label, c.count])).toEqual([['Restaurants', 2], ['Coffee Shops', 1], ['Bars & Nightlife', 1]]);
+    expect(names(scopeCandidates(d, { kind: 'preset', preset: 'coffee_shops' }))).toEqual(['Kopi']);
+    expect(scopeCandidates(d, { kind: 'preset', preset: 'bars_nightlife' })[0].listName).toBe('Bars');
+  });
+
+  it('CP15 order: done anywhere still wins over every scope', () => {
+    const bars = list('bars', '🍹', 'Bars', ['Want to Go', 'Been']);
+    const food = list('food', '🍽️', 'Dinner', ['Want to Go', 'Been']);
+    const d = data([bars, food], [item('bars', 'Lula', 1, { apple_place_id: 'L' }), item('food', 'Lula', 0, { apple_place_id: 'L' })]);
+    expect(scopeCandidates(d, { kind: 'any' })).toEqual([]);
+    expect(scopeCandidates(d, { kind: 'list', listId: 'food' })).toEqual([]);
+  });
+
   it('one list: only that list; My Restaurants is a list too; only lists with something to pick are offered', () => {
     const a = list('a', '🎬', 'Movies', ['Want to Watch', 'Watched']);
     const z = list('z', '📚', 'Books', ['Want to Read', 'Reading', 'Read']);
@@ -130,13 +156,14 @@ describe('eligibility', () => {
     expect(listChoices(d).map((c) => [c.label, c.count])).toEqual([['My Restaurants', 1], ['Movies', 1]]);
   });
 
-  it('shows existing details only (no outside lookups), else the saved address', () => {
+  it('shows only details the person entered - never an address (often Apple-derived) away from its map', () => {
     const m = list('m', '🎬', 'Movies', ['Want to Watch', 'Watched']);
     const t = list('t', '🎟️', 'Things', ['Want to Do', 'Done']);
     const d = data([m, t], [item('m', 'Arrival', 0, { id: 'x1' }), item('t', 'Riverwalk', 0, { address: '1 River St' })], { values: { x1: { c_year: 2016, c_director: 'Denis Villeneuve' } } });
     const cs = surpriseCandidates(d);
     expect(cs.find((c) => c.name === 'Arrival')!.info).toContain('2016');
-    expect(cs.find((c) => c.name === 'Riverwalk')!.info).toBe('1 River St');
+    expect(cs.find((c) => c.name === 'Riverwalk')!.info).toBe('');
+    expect(JSON.stringify(cs)).not.toContain('1 River St');
   });
 
   it('editorial (Afiyeat Picks), shared two-person lists and other people\'s items are simply not in the records it reads', async () => {
@@ -144,7 +171,7 @@ describe('eligibility', () => {
     // never shared_lists, and drops official collections - covered in tests/achievementsData.test.ts.
     const src = (await import('node:fs')).readFileSync('src/lib/achievements/data.ts', 'utf8');
     expect(src).not.toMatch(/shared_list/);
-    expect(src).toMatch(/editorialListIds/);
+    expect(src).toMatch(/myOfficialListIds/);
     // An item whose list isn't among the person's lists (e.g. an editorial list removed by the read) is never offered.
     const d = data([list('mine', '🎬', 'Movies', ['Want to Watch', 'Watched'])], [item('mine', 'Mine', 0), item('pick', 'Editorial', 0)]);
     expect(names(surpriseCandidates(d))).toEqual(['Mine']);
@@ -318,7 +345,7 @@ describe('Surprise Me sheet', () => {
     reduced = false;
     open();
     await screen.findByText('What are you in the mood for?');
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     fireEvent.click(surpriseButton());
     act(() => { vi.advanceTimersByTime(100); });
     expect(screen.getByTestId('surprise-rolling')).toBeTruthy();
@@ -332,5 +359,52 @@ describe('Surprise Me sheet', () => {
     fireEvent.click(screen.getByRole('button', { name: /Surprise me again/ }));
     expect(screen.queryByTestId('surprise-rolling')).toBeNull();
     expect(screen.getByTestId('surprise-result')).toBeTruthy();
+  });
+
+  it('CP15: a failed re-read is never used, even with older records cached', async () => {
+    await client.prefetchQuery({ queryKey: achievementsKey('me'), queryFn: () => hubData() });
+    h.fail = true;
+    open();
+    expect(await screen.findByTestId('surprise-error')).toBeTruthy();
+    expect(screen.queryByText('What are you in the mood for?')).toBeNull();
+  });
+
+  it('CP15: switching to an account with cached records re-reads them before offering anything', async () => {
+    await client.prefetchQuery({ queryKey: achievementsKey('other'), queryFn: () => h.data.other as AchievementData }); // cached earlier
+    const view = open();
+    await screen.findByText('What are you in the mood for?');
+    const d = structuredClone(h.data.other) as AchievementData;
+    d.items = []; // their book was deleted on another device since
+    h.data.other = d;
+    h.fetches = [];
+    h.uid = 'other';
+    view.rerender(<QueryClientProvider client={client}><MemoryRouter><SurpriseSheet open onOpenChange={() => {}} /></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByTestId('surprise-empty')).toBeTruthy();
+    expect(h.fetches).toContain('other');
+  });
+
+  it('CP15: changing the scope or the account mid-shuffle cancels it; nothing appears afterwards', async () => {
+    reduced = false;
+    const view = open();
+    await screen.findByText('What are you in the mood for?');
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fireEvent.click(surpriseButton());
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(screen.getByTestId('surprise-rolling')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /Wines/ }));
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(screen.queryByTestId('surprise-rolling')).toBeNull();
+    expect(screen.queryByTestId('surprise-result')).toBeNull();
+    // Again, then the account changes mid-shuffle.
+    fireEvent.click(screen.getByRole('radio', { name: /Anything/ }));
+    fireEvent.click(surpriseButton());
+    act(() => { vi.advanceTimersByTime(100); });
+    h.uid = 'other';
+    view.rerender(<QueryClientProvider client={client}><MemoryRouter><SurpriseSheet open onOpenChange={() => {}} /></MemoryRouter></QueryClientProvider>);
+    act(() => { vi.advanceTimersByTime(2000); });
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.getByText('From 1 thing you want to do')).toBeTruthy());
+    expect(screen.queryByTestId('surprise-result')).toBeNull();
+    expect(screen.queryByText(/Dune|Arrival/)).toBeNull();
   });
 });
