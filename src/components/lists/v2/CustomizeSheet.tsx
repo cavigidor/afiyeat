@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, Layers, ListChecks, Lock, SlidersHorizontal, LayoutGrid, Settings2 } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Layers, ListChecks, Lock, SlidersHorizontal, LayoutGrid, Settings2, Users } from 'lucide-react';
+import { isSharedList, updateSharedList } from '@/lib/sharedLists';
+import { MORE_PRESETS, V2_PRESETS } from '@/lib/listPresets';
 import { toast } from 'sonner';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
@@ -26,7 +28,7 @@ import { VIEW_ICONS } from './viewIcons';
 import { ListGlyph } from './ListGlyph';
 import { cn } from '@/lib/utils';
 
-type Page = 'main' | 'fields' | 'categories' | 'statuses' | 'visibility' | 'views';
+type Page = 'main' | 'fields' | 'categories' | 'statuses' | 'visibility' | 'views' | 'icon';
 
 interface CustomizeSheetProps {
   open: boolean;
@@ -44,6 +46,8 @@ interface CustomizeSheetProps {
   /** The list's preset fields; undefined while loading, `available: false` when the feature isn't live. */
   fieldsState?: ListFieldsState;
   onFieldsChanged?: () => void;
+  /** CP15.1: items per status, so deleting a status can say what moves where. */
+  statusCounts?: Record<string, number>;
 }
 
 type FieldKey = 'show_location' | 'show_price' | 'show_rating' | 'show_notes' | 'show_photos';
@@ -61,7 +65,11 @@ const FIELDS: { key: FieldKey; label: string; hint: string }[] = [
  * existing managers (add, rename, reorder, delete). The view is remembered on this device.
  */
 export function CustomizeSheet(props: CustomizeSheetProps) {
-  const { open, onOpenChange, list, types, statuses, view, viewOptions, onViewChange, onListChanged, onTypesChanged, onStatusesChanged, onOpenAllSettings, fieldsState, onFieldsChanged } = props;
+  const { open, onOpenChange, list, types, statuses, view, viewOptions, onViewChange, onListChanged, onTypesChanged, onStatusesChanged, onOpenAllSettings, fieldsState, onFieldsChanged, statusCounts } = props;
+  // CP15.1: a two-person shared list uses the same sheet: its settings are the list's (both members see
+  // them); there's no audience to choose and no owner-only details. Older backend: only the name.
+  const shared = isSharedList(list);
+  const canCustomize = !shared || list.v2;
   const [page, setPage] = useState<Page>('main');
   const [name, setName] = useState(list.name);
   const [pending, setPending] = useState<string | null>(null);
@@ -72,7 +80,9 @@ export function CustomizeSheet(props: CustomizeSheetProps) {
 
   const update = async (key: string, patch: Record<string, unknown>, done?: string) => {
     setPending(key);
-    const { error } = await supabase.from('custom_lists').update(patch as TablesUpdate<'custom_lists'>).eq('id', list.id);
+    const { error } = shared
+      ? await updateSharedList(list.id, patch)
+      : await supabase.from('custom_lists').update(patch as TablesUpdate<'custom_lists'>).eq('id', list.id);
     setPending(null);
     if (error) { toast.error('Couldn’t save that change. Check your connection and try again.'); return false; }
     if (done) toast.success(done);
@@ -89,7 +99,7 @@ export function CustomizeSheet(props: CustomizeSheetProps) {
 
   const shown = FIELDS.filter((f) => list[f.key]).length;
   const audience = visibilityChip(list.visibility, identity.isPrivate).label;
-  const title: Record<Page, string> = { main: 'Customize list', fields: 'Fields', categories: layoutOf(list) === 'travel' ? 'Destinations' : 'Categories', statuses: 'Statuses', visibility: 'Who can see it', views: 'Views' };
+  const title: Record<Page, string> = { main: shared ? 'Customize shared list' : 'Customize list', fields: 'Fields', categories: layoutOf(list) === 'travel' ? 'Destinations' : 'Categories', statuses: 'Statuses', visibility: 'Who can see it', views: 'Views', icon: 'Icon' };
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -110,22 +120,47 @@ export function CustomizeSheet(props: CustomizeSheetProps) {
           {page === 'main' && (
             <>
               <div className="flex items-center gap-3">
-                <ListGlyph icon={list.icon} color={list.color} size="lg" />
+                {shared && canCustomize ? (
+                  <button type="button" onClick={() => setPage('icon')} aria-label="Change icon" className="rounded-2xl active-press">
+                    <ListGlyph icon={list.icon} color={list.color} size="lg" />
+                  </button>
+                ) : (
+                  <ListGlyph icon={list.icon} color={list.color} size="lg" />
+                )}
                 <label className="min-w-0 flex-1">
                   <span className="text-xs font-medium text-muted-foreground">Name</span>
                   <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => void saveName()} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
                     maxLength={60} className="mt-1 h-11 w-full rounded-xl border bg-card px-3 text-base outline-none focus:border-primary" />
                 </label>
               </div>
+              {!canCustomize && (
+                <p role="status" className="mt-4 rounded-2xl bg-muted px-4 py-3 text-sm">
+                  Statuses, categories, fields and photos for shared lists need an update on Afiyeat’s side that isn’t live yet. Your list works as before, and you can rename it.
+                </p>
+              )}
               <div className="mt-4 divide-y overflow-hidden rounded-2xl border bg-card">
-                <Row icon={SlidersHorizontal} label="Fields" detail={`${shown} shown · ${FIELDS.length - shown} hidden`} onClick={() => setPage('fields')} />
-                <Row icon={Layers} label={title.categories} detail={types.length ? types.map((t) => t.name).join(', ') : 'None yet'} onClick={() => setPage('categories')} />
-                <Row icon={ListChecks} label="Statuses" detail={statuses.map((s) => s.name).join(', ') || 'None yet'} onClick={() => setPage('statuses')} />
-                <Row icon={Lock} label="Who can see it" detail={audience} onClick={() => setPage('visibility')} />
+                {canCustomize && <Row icon={SlidersHorizontal} label="Fields" detail={`${shown} shown · ${FIELDS.length - shown} hidden`} onClick={() => setPage('fields')} />}
+                {canCustomize && <Row icon={Layers} label={title.categories} detail={types.length ? types.map((t) => t.name).join(', ') : 'None yet'} onClick={() => setPage('categories')} />}
+                {canCustomize && <Row icon={ListChecks} label="Statuses" detail={statuses.map((s) => s.name).join(', ') || 'None yet'} onClick={() => setPage('statuses')} />}
+                {shared ? (
+                  <div className="flex items-center gap-3 px-4 py-3.5">
+                    <Users className="h-5 w-5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold">Who can see it</span>
+                      <span className="block text-sm text-muted-foreground">Just the two of you</span>
+                    </span>
+                  </div>
+                ) : (
+                  <Row icon={Lock} label="Who can see it" detail={audience} onClick={() => setPage('visibility')} />
+                )}
                 <Row icon={LayoutGrid} label="Views" detail={viewOptions.find((o) => o.view === view)?.label ?? 'List'} onClick={() => setPage('views')} />
-                <Row icon={Settings2} label="All settings" detail="Every setting on one screen" onClick={onOpenAllSettings} />
+                {!shared && <Row icon={Settings2} label="All settings" detail="Every setting on one screen" onClick={onOpenAllSettings} />}
               </div>
-              <p className="mt-3 px-1 text-sm text-muted-foreground">Nothing here deletes saved items. Hidden fields keep their values and come back when shown again.</p>
+              <p className="mt-3 px-1 text-sm text-muted-foreground">
+                {shared
+                  ? 'Changes here are for both of you. Nothing here deletes saved places. Hidden fields keep their values and come back when shown again.'
+                  : 'Nothing here deletes saved items. Hidden fields keep their values and come back when shown again.'}
+              </p>
             </>
           )}
 
@@ -142,28 +177,36 @@ export function CustomizeSheet(props: CustomizeSheetProps) {
                       {pending === f.key && <Spinner className="h-4 w-4 animate-spin" />}
                       <Switch checked={list[f.key]} disabled={pending === f.key} onCheckedChange={(v) => void update(f.key, { [f.key]: v })} aria-label={`Show ${f.label}`} />
                     </label>
-                    {f.key === 'show_price' && list.show_price && (
+                    {f.key === 'show_price' && list.show_price && !shared && (
                       <Choice value={list.price_mode} pending={pending === 'price_mode'} onChange={(v) => void update('price_mode', { price_mode: v as PriceMode })}
                         options={[{ value: 'dollar', label: '$ – $$$$' }, { value: 'manual', label: 'Amount' }]} />
                     )}
-                    {f.key === 'show_rating' && list.show_rating && (
+                    {f.key === 'show_rating' && list.show_rating && !shared && (
                       <Choice value={list.rating_mode} pending={pending === 'rating_mode'} onChange={(v) => void update('rating_mode', { rating_mode: v as RatingMode })}
                         options={[{ value: 'scale_10', label: '1–10' }, { value: 'stars_5', label: '5 stars' }, { value: 'manual', label: 'Custom' }]} />
                     )}
                   </div>
                 ))}
               </div>
-              <p className="mt-3 px-1 text-sm text-muted-foreground">Turning a field off hides it. Values already saved are kept, and switching between styles keeps both.</p>
-              <DetailFieldsSection list={list} types={types} state={fieldsState} onChanged={onFieldsChanged} />
+              <p className="mt-3 px-1 text-sm text-muted-foreground">
+                {shared
+                  ? 'Turning a field off hides it for both of you. Values already saved are kept. Photos stay private to the two of you.'
+                  : 'Turning a field off hides it. Values already saved are kept, and switching between styles keeps both.'}
+              </p>
+              {shared ? (
+                <p className="mt-3 px-1 text-xs text-muted-foreground">Private item details from your own lists (like Roaster or Vintage) are never added to a shared list.</p>
+              ) : (
+                <DetailFieldsSection list={list} types={types} state={fieldsState} onChanged={onFieldsChanged} />
+              )}
             </>
           )}
 
           {page === 'categories' && (
-            <ListTypesManager listId={list.id} types={types} onTypesChange={onTypesChanged} modifyMode selectedTypeId={null} onSelectType={() => {}} />
+            <ListTypesManager listId={list.id} types={types} onTypesChange={onTypesChanged} modifyMode selectedTypeId={null} onSelectType={() => {}} shared={shared} />
           )}
 
           {page === 'statuses' && (
-            <ListStatusesManager listId={list.id} statuses={statuses} onStatusesChange={onStatusesChanged} />
+            <ListStatusesManager listId={list.id} statuses={statuses} onStatusesChange={onStatusesChanged} shared={shared} itemCounts={statusCounts} />
           )}
 
           {page === 'visibility' && (
@@ -174,6 +217,10 @@ export function CustomizeSheet(props: CustomizeSheetProps) {
               onListChanged();
               setPage('main');
             }} />
+          )}
+
+          {page === 'icon' && (
+            <IconPage value={list.icon} pending={pending === 'icon'} onChange={(icon) => void update('icon', { icon }, 'Icon changed').then((ok) => ok && setPage('main'))} />
           )}
 
           {page === 'views' && (
@@ -307,5 +354,24 @@ function DetailFieldsSection({ list, types, state, onChanged }: { list: CustomLi
         <p className="mt-2 px-1 text-sm text-muted-foreground">This list has no extra item details.</p>
       )}
     </div>
+  );
+}
+
+/** CP15.1: a shared list's icon - the same preset icons new lists use (the icon also picks its preset). */
+function IconPage({ value, pending, onChange }: { value: string; pending: boolean; onChange: (icon: string) => void }) {
+  const presets = [...V2_PRESETS, ...MORE_PRESETS];
+  return (
+    <>
+      <div role="radiogroup" aria-label="Icon" className="grid grid-cols-3 gap-2">
+        {presets.map((p) => (
+          <button key={p.key} type="button" role="radio" aria-checked={p.icon === value} disabled={pending} onClick={() => p.icon !== value && onChange(p.icon)}
+            className={cn('flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-2xl border bg-card px-1 text-xs font-medium active-press', p.icon === value && 'border-primary bg-primary/5')}>
+            <ListGlyph icon={p.icon} size="sm" />
+            <span className="truncate">{p.label}</span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 px-1 text-sm text-muted-foreground">The icon also sets how places show and what Quick Save suggests. Saved places don’t change.</p>
+    </>
   );
 }

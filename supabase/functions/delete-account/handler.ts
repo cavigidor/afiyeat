@@ -54,6 +54,8 @@ export interface DeleteAccountDeps {
 
 // Every private image bucket that stores files under a {userId}/... prefix.
 const IMAGE_BUCKETS = ['restaurant-images', 'custom-list-images'] as const;
+// CP15.1: shared-list photos live under {listId}/{itemId}/..., removed per deleted list.
+const SHARED_IMAGE_BUCKET = 'shared-list-images';
 
 // Storage's list() returns one directory level per call and at most
 // PAGE_SIZE entries per page, so walk every page of every level until each
@@ -254,6 +256,17 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
       //     its items and comments.
       //   - recipes, cellar_items (user_id): no FK on this column.
       //   - email_otp / otp_rate_limits: keyed by email, not user id.
+      // CP15.1: the shared lists' ids, read before they're deleted, so their private photos
+      // (shared-list-images/<listId>/...) can be removed in step 6. Best effort: a failed read is recorded.
+      let sharedListIds: string[] = [];
+      try {
+        const { data, error } = await admin.from('shared_lists').select('id').or(`user_a.eq.${userId},user_b.eq.${userId}`);
+        if (error) await recordCleanupFailure(admin, userId, 'shared_lists:ids', error.message);
+        else sharedListIds = ((data ?? []) as { id: string }[]).map((r) => r.id);
+      } catch (err) {
+        await recordCleanupFailure(admin, userId, 'shared_lists:ids', String(err));
+      }
+
       const rowCleanups: Array<{ step: string; run: () => PromiseLike<{ error: { message: string } | null }> }> = [
         {
           step: 'shared_lists',
@@ -285,6 +298,18 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
           await removeUserFiles(admin, bucket, userId);
         } catch (err) {
           await recordCleanupFailure(admin, userId, `storage:${bucket}`, String(err));
+        }
+      }
+
+      // Shared-list photos are stored by list, not by person: remove each deleted list's folder.
+      // A backend without the shared-list photo bucket has nothing to remove.
+      for (const listId of sharedListIds) {
+        try {
+          await removeUserFiles(admin, SHARED_IMAGE_BUCKET, listId);
+        } catch (err) {
+          if (!/bucket not found|not found/i.test(String(err))) {
+            await recordCleanupFailure(admin, userId, `storage:${SHARED_IMAGE_BUCKET}:${listId}`, String(err));
+          }
         }
       }
 

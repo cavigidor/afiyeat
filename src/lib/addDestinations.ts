@@ -13,7 +13,7 @@ import { sharedListPath } from '@/lib/navigation';
 export type AddDestination =
   | { kind: 'restaurants'; key: 'restaurants'; label: string; icon: string }
   | { kind: 'custom'; key: string; label: string; icon: string; list: CustomList }
-  | { kind: 'shared'; key: string; label: string; icon: string; listId: string; partnerName: string };
+  | { kind: 'shared'; key: string; label: string; icon: string; listId: string; partnerName: string; showLocation?: boolean };
 
 export const RESTAURANTS_DESTINATION: AddDestination = {
   kind: 'restaurants',
@@ -32,7 +32,7 @@ export async function fetchAddDestinations(userId: string): Promise<AddDestinati
     // Owned lists only - other people's lists can be readable, never writable.
     supabase.from('custom_lists').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
     // Row-level security returns only lists you're a member of.
-    supabase.from('shared_lists').select('id, name, user_a, user_b').order('created_at', { ascending: false }),
+    supabase.from('shared_lists').select('*').order('created_at', { ascending: false }),
   ]);
   if (customRes.error) throw customRes.error;
   if (sharedRes.error) throw sharedRes.error;
@@ -60,8 +60,10 @@ export async function fetchAddDestinations(userId: string): Promise<AddDestinati
       kind: 'shared' as const,
       key: `shared:${r.id}`,
       label: r.name,
-      icon: '👥',
+      // CP15.1: the shared list's own icon and Location switch, when the database has them.
+      icon: ((r as Record<string, unknown>).icon as string | undefined) || '👥',
       listId: r.id,
+      showLocation: (r as Record<string, unknown>).show_location !== false,
       partnerName: partners.get(r.user_a === userId ? r.user_b : r.user_a) ?? 'a friend',
     })),
   };
@@ -112,6 +114,7 @@ export function destinationPath(dest: AddDestination): string {
 
 /** Whether the destination keeps a location (and so offers place search). */
 export function destinationHasLocation(dest: AddDestination): boolean {
+  if (dest.kind === 'shared') return dest.showLocation !== false;
   return dest.kind !== 'custom' || dest.list.show_location;
 }
 

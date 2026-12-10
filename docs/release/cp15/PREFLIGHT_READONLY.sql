@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Afiyeat 1.1 (CP1-CP14, CP15 final RC) - the ONE consolidated READ-ONLY production preflight.
--- Supersedes docs/release/cp9/PREFLIGHT_READONLY.sql (sections 1-9 are that file, unchanged; 10-14 are new).
+-- Supersedes docs/release/cp9/PREFLIGHT_READONLY.sql (sections 1-9 are that file, unchanged; 10-14 are new; 15 is CP15.1).
 --
 -- Run in the Supabase SQL editor (or psql) as the project owner. Every
 -- statement reads; the whole file runs inside a READ ONLY transaction that
@@ -261,5 +261,28 @@ SELECT max(n) AS largest_single_list FROM (SELECT count(*) n FROM public.custom_
 -- Storage objects per bucket (counts and total size only; for the backup record in step 2).
 SELECT bucket_id, count(*) AS objects, pg_size_pretty(sum(COALESCE((metadata->>'size')::bigint, 0))) AS total_size
   FROM storage.objects GROUP BY 1 ORDER BY 1;
+
+-- ---------------------------------------------------------------------
+-- 15. CP15.1: shared lists V2 (checklist 9c). Before 9c: everything false / 0. Counts only.
+-- ---------------------------------------------------------------------
+SELECT t AS object, to_regclass('public.' || t) IS NOT NULL AS exists
+  FROM unnest(ARRAY['shared_list_statuses', 'shared_list_types', 'shared_list_item_images']) AS t;
+SELECT column_name, table_name FROM information_schema.columns
+ WHERE table_schema = 'public' AND ((table_name = 'shared_lists' AND column_name IN ('icon', 'color', 'show_location', 'show_price', 'show_rating', 'show_notes', 'show_photos'))
+    OR (table_name = 'shared_list_items' AND column_name IN ('status_id', 'type_ids')))
+ ORDER BY 2, 1;
+SELECT f AS function_name, to_regproc('public.' || f) IS NOT NULL AS exists
+  FROM unnest(ARRAY['shared_list_items_sync', 'shared_list_image_allowed', 'shared_status_legacy', 'shared_first_status']) AS f;
+SELECT id, public FROM storage.buckets WHERE id = 'shared-list-images';
+-- What the backfill will map (legacy status -> To Go / Been There) and visit dates it must keep.
+SELECT status, count(*) AS items, count(*) FILTER (WHERE visited_at IS NOT NULL) AS with_visit_date
+  FROM public.shared_list_items GROUP BY 1 ORDER BY 1;
+SELECT count(*) AS shared_lists,
+       count(*) FILTER (WHERE user_a = user_b) AS same_member_twice,
+       count(*) FILTER (WHERE char_length(name) > 60) AS names_over_60
+  FROM public.shared_lists;
+-- Items whose added_by isn't a member any more (kept as they are; counts only).
+SELECT count(*) AS items_added_by_non_member FROM public.shared_list_items i JOIN public.shared_lists l ON l.id = i.list_id
+ WHERE i.added_by NOT IN (l.user_a, l.user_b);
 
 ROLLBACK;

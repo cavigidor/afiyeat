@@ -1,443 +1,465 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import { ChevronLeft, MoreHorizontal, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
-import { useQueryClient } from '@tanstack/react-query';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Spinner } from '@/components/ui/spinner';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { RestaurantCard } from '@/components/restaurants/RestaurantCard';
-import { RestaurantListRow } from '@/components/restaurants/RestaurantListRow';
-import { SharedItemDetailDialog } from './SharedItemDetailDialog';
 import {
-  Select,
-  SelectContent,
-  SelectItem as SortSelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { ListViewToggle } from '@/components/shared/ListViewToggle';
-import type { AddedByInfo } from '@/components/shared/AddedByBadge';
-import { useViewMode } from '@/hooks/useViewMode';
-import type { RestaurantSortBy } from '@/hooks/useRestaurantListControls';
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
+import { SharedItemExtras, type MemberProfile } from '@/components/shared/SharedItemExtras';
+import { AddCustomListItemDialog } from '@/components/lists/AddCustomListItemDialog';
+import { ListGlyph } from '@/components/lists/v2/ListGlyph';
+import { CategoryChips, SortChip, StatusSegments, ViewMenu, type SortKey } from '@/components/lists/v2/ListControls';
+import { ItemCard, ItemRow } from '@/components/lists/v2/ListItems';
+import { QuickAddBar, QuickAddSheet } from '@/components/lists/v2/QuickAdd';
+import { ItemSheet } from '@/components/lists/v2/ItemSheet';
+import { CustomizeSheet } from '@/components/lists/v2/CustomizeSheet';
+import { ListMap } from '@/components/lists/v2/ListMap';
+import { NearMeButton } from '@/components/shared/NearMeButton';
+import { LocationDeniedDialog } from '@/components/shared/LocationDeniedDialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { withApplePlaceDetails } from '@/lib/appleMaps';
-import { Plus, Users, Check, Clock, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
-import { AddSharedItemDialog } from './AddSharedItemDialog';
-import { EditSharedItemDialog, SharedItem } from './EditSharedItemDialog';
-import { Spinner } from '@/components/ui/spinner';
+import { useDeviceSetting } from '@/hooks/useDeviceSetting';
+import { hapticWarning } from '@/lib/haptics';
+import { getPriceSortValue, getRatingSortValue } from '@/lib/customListValues';
+import { categoriesOf, groupByCategory } from '@/lib/listItemDisplay';
+import { nounOf, viewsFor, type ListView } from '@/lib/listPresets';
+import { fetchSharedItems, fetchSharedList, moveSharedItem, type SharedItem } from '@/lib/sharedLists';
+import { cn } from '@/lib/utils';
 
-interface Profile {
-  id: string;
-  user_id: string;
-  username: string | null;
-  display_name: string | null;
-  avatar_emoji: string;
-  avatar_color: string;
-}
-
-interface SharedList {
-  id: string;
-  name: string;
-  user_a: string;
-  user_b: string;
-  partner?: Profile | null;
-}
+const isView = (v: string): v is ListView => v === 'list' || v === 'cards' || v === 'grouped' || v === 'map';
+const isSort = (v: string): v is SortKey => ['recent', 'name', 'rating', 'price_asc', 'price_desc'].includes(v);
+const NO_CATEGORY = '__none__';
 
 interface SharedListDetailProps {
   listId: string;
+  onBack: () => void;
   /** Called after the list has been deleted, so the page can leave it. */
   onDeleted: () => void;
 }
 
 /**
- * One shared (two-person) list: its places, To Go / Been There, sort and
- * view controls, add / edit / mark visited / delete, item comments, and
- * deleting the whole list. The single implementation of the shared-list
- * experience - rendered by pages/SharedListDetail.tsx at
- * /my-lists/shared/:listId. The index of shared lists is Lists -> Shared.
- *
- * (This was SharedLists.tsx, which also held a list picker and lived on
- * the Friends screen. The picker is gone - Lists -> Shared is the index -
- * and the detail logic below is unchanged.)
+ * CP15.1: one shared (two-person) list, on the same Lists V2 screen as personal lists - status tabs with
+ * counts, categories, search, sort, List/Cards/Map, quick add, the item sheet and Customize. What's only
+ * here: the partner header, who added each item, visit dates and comments. The configuration is the
+ * list's, so both members see the same statuses, categories and fields; view and sort stay per device.
+ * Rendered by pages/SharedListDetail.tsx at /my-lists/shared/:listId.
  */
-export function SharedListDetail({ listId, onDeleted }: SharedListDetailProps) {
+export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetailProps) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [list, setList] = useState<SharedList | null>(null);
-  // Profiles for BOTH members of every list (not just "the other person"),
-  // so "added by" can be resolved for either side, including the current
-  // user themselves.
-  const [profilesById, setProfilesById] = useState<Record<string, Profile>>({});
-  const [loadingLists, setLoadingLists] = useState(true);
-  const selectedListId = listId;
-  const [items, setItems] = useState<SharedItem[]>([]);
-  const [loadingItems, setLoadingItems] = useState(false);
-  const [activeTab, setActiveTab] = useState<'to_go' | 'went_to'>('to_go');
-
-  const [addOpen, setAddOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [editItem, setEditItem] = useState<SharedItem | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [sortBy, setSortBy] = useState<RestaurantSortBy>('name');
-  const [viewMode, setViewMode] = useViewMode('shared-lists');
-  const [detailItem, setDetailItem] = useState<SharedItem | null>(null);
+  const [pendingEditId, setPendingEditId] = useState<string | null>(null);
+  const [sheetItemId, setSheetItemId] = useState<string | null>(null);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [deleteItem, setDeleteItem] = useState<SharedItem | null>(null);
+  const [deleteListOpen, setDeleteListOpen] = useState(false);
+  const [activeStatusId, setActiveStatusId] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
+  const mapFlyToRef = useRef<((lat: number, lng: number, itemId: string) => void) | null>(null);
+  const mapFlyToMeRef = useRef<(() => void) | null>(null);
+  const [locationDeniedOpen, setLocationDeniedOpen] = useState(false);
 
-  const selectedList = list;
+  // Keys are per list and per signed-in account, so another account on this device never sees this cache.
+  const listKey = ['shared_list', listId, user?.id];
+  const itemsKey = ['shared_list_items', listId, user?.id];
 
-  const fetchList = useCallback(async () => {
-    if (!user) return;
-    setLoadingLists(true);
-    // Row-level security returns the list only to its two members; anyone
-    // else (or a deleted list) gets nothing and sees the not-found state.
-    const { data, error } = await supabase
-      .from('shared_lists')
-      .select('id, name, user_a, user_b')
-      .eq('id', listId)
-      .maybeSingle();
+  const { data, isLoading: loadingList, isError: listError, refetch: refetchList } = useQuery({
+    queryKey: listKey,
+    queryFn: () => fetchSharedList(listId),
+    enabled: !!user,
+  });
+  const list = data?.list ?? null;
+  const statuses = useMemo(() => data?.statuses ?? [], [data]);
+  const types = useMemo(() => data?.types ?? [], [data]);
 
-    if (error) {
-      console.error('Error fetching shared list:', error);
-      setLoadingLists(false);
-      return;
+  const { data: items = [], isLoading: loadingItems, isError: itemsError, refetch: refetchItems } = useQuery({
+    queryKey: itemsKey,
+    queryFn: () => fetchSharedItems(list!),
+    enabled: !!list,
+  });
+
+  const { data: profiles = {} } = useQuery({
+    queryKey: ['shared_list_members', listId, list?.user_a, list?.user_b],
+    queryFn: async () => {
+      const { data: rows } = await supabase.from('profiles')
+        .select('user_id, username, display_name, avatar_emoji, avatar_color')
+        .in('user_id', [list!.user_a, list!.user_b]);
+      return Object.fromEntries((rows || []).map((p) => [p.user_id, p])) as Record<string, MemberProfile>;
+    },
+    enabled: !!list,
+    staleTime: 5 * 60_000,
+  });
+
+  const [storedView, setView] = useDeviceSetting<ListView>(`shared-list-view-${listId}`, 'list', isView);
+  const [sortBy, setSortBy] = useDeviceSetting<SortKey>(`shared-list-sort-${listId}`, 'recent', isSort);
+
+  useEffect(() => {
+    if (statuses.length === 0) return;
+    if (!activeStatusId || !statuses.some((s) => s.id === activeStatusId)) setActiveStatusId(statuses[0].id);
+  }, [statuses, activeStatusId]);
+  useEffect(() => {
+    if (categoryId && categoryId !== NO_CATEGORY && !types.some((t) => t.id === categoryId)) setCategoryId(null);
+  }, [types, categoryId]);
+
+  // /my-lists/shared/:id?item=<id> opens that item on its own status (as on personal lists).
+  const wantedItem = searchParams.get('item');
+  useEffect(() => {
+    if (!wantedItem || loadingItems || !list) return;
+    const found = items.find((i) => i.id === wantedItem);
+    if (found) {
+      if (found.status_id) setActiveStatusId(found.status_id);
+      setSheetItemId(found.id);
     }
+    setSearchParams((p) => { p.delete('item'); return p; }, { replace: true });
+  }, [wantedItem, loadingItems, list, items, setSearchParams]);
 
-    const rows = data ? [data] : [];
-    const allUserIds = Array.from(new Set(rows.flatMap((r) => [r.user_a, r.user_b])));
-    const byId: Record<string, Profile> = {};
-    if (allUserIds.length > 0) {
-      const { data: profs } = await supabase
-        .from('profiles')
-        .select('id, user_id, username, display_name, avatar_emoji, avatar_color')
-        .in('user_id', allUserIds);
-      (profs || []).forEach((p) => {
-        byId[p.user_id] = p;
-      });
-    }
-    setProfilesById(byId);
+  // "Save and add details": open the editor once the new item is in the refetched items.
+  useEffect(() => {
+    if (!pendingEditId) return;
+    const found = items.find((i) => i.id === pendingEditId);
+    if (found) { setEditItem(found); setEditOpen(true); setPendingEditId(null); }
+  }, [items, pendingEditId]);
 
-    const withPartner: SharedList[] = rows.map((r) => {
-      const partnerId = r.user_a === user.id ? r.user_b : r.user_a;
-      return { ...r, partner: byId[partnerId] || null };
+  const invalidateItems = () => {
+    void queryClient.invalidateQueries({ queryKey: ['shared_list_items', listId] });
+    void queryClient.invalidateQueries({ queryKey: ['shared_lists_preview'] });
+  };
+  const invalidateList = () => {
+    void queryClient.invalidateQueries({ queryKey: ['shared_list', listId] });
+    void queryClient.invalidateQueries({ queryKey: ['shared_lists_preview'] });
+  };
+  const invalidateAll = () => { invalidateList(); invalidateItems(); };
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const result = items
+      .filter((i) => {
+        if (!categoryId) return true;
+        const cats = categoriesOf(i, types);
+        return categoryId === NO_CATEGORY ? cats.length === 0 : cats.some((c) => c.id === categoryId);
+      })
+      .filter((i) => !q || i.name.toLowerCase().includes(q) || i.address?.toLowerCase().includes(q) || i.notes?.toLowerCase().includes(q));
+    if (!list) return result;
+    const byName = (a: SharedItem, b: SharedItem) => a.name.localeCompare(b.name);
+    return [...result].sort((a, b) => {
+      switch (sortBy) {
+        case 'recent': return (b.created_at ?? '').localeCompare(a.created_at ?? '') || byName(a, b);
+        case 'rating': return (getRatingSortValue(b, list) ?? -Infinity) - (getRatingSortValue(a, list) ?? -Infinity) || byName(a, b);
+        case 'price_asc': return (getPriceSortValue(a, list) ?? Infinity) - (getPriceSortValue(b, list) ?? Infinity) || byName(a, b);
+        case 'price_desc': return (getPriceSortValue(b, list) ?? -Infinity) - (getPriceSortValue(a, list) ?? -Infinity) || byName(a, b);
+        default: return byName(a, b);
+      }
     });
+  }, [items, types, categoryId, searchQuery, sortBy, list]);
 
-    setList(withPartner[0] ?? null);
-    setLoadingLists(false);
-  }, [user, listId]);
+  const currentItems = useMemo(() => filteredItems.filter((i) => i.status_id === activeStatusId), [filteredItems, activeStatusId]);
+  const statusCounts = useMemo(
+    () => Object.fromEntries(statuses.map((s) => [s.id, items.filter((i) => i.status_id === s.id).length])),
+    [statuses, items],
+  );
 
-  useEffect(() => {
-    fetchList();
-  }, [fetchList]);
-
-  const fetchItems = useCallback(async () => {
-    if (!selectedListId) {
-      setItems([]);
-      return;
-    }
-    setLoadingItems(true);
-    const { data, error } = await supabase
-      .from('shared_list_items')
-      .select('id, name, address, latitude, longitude, status, rating, price_level, notes, added_by, apple_place_id')
-      .eq('list_id', selectedListId)
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      console.error('Error fetching items:', error);
-    } else {
-      setItems(await withApplePlaceDetails(data || []));
-    }
-    setLoadingItems(false);
-  }, [selectedListId]);
-
-  useEffect(() => {
-    fetchItems();
-  }, [fetchItems]);
-
-  const handleMarkVisited = async (itemId: string) => {
-    const { error } = await supabase
-      .from('shared_list_items')
-      .update({ status: 'went_to', visited_at: new Date().toISOString() })
-      .eq('id', itemId);
-    if (error) {
-      toast.error('Failed to update');
-    } else {
-      toast.success('Marked as been there!');
-      const updated = items.find((i) => i.id === itemId);
-      fetchItems();
-      if (updated) setEditItem({ ...updated, status: 'went_to' });
-    }
+  const handleMove = async (item: SharedItem, statusId: string) => {
+    if (!list) return false;
+    const { error } = await moveSharedItem(list, statuses, item, statusId);
+    if (error) { toast.error('Couldn’t move it. Check your connection and try again.'); return false; }
+    const target = statuses.find((s) => s.id === statusId);
+    toast.success(target ? `Moved to ${target.name}` : 'Updated');
+    invalidateItems();
+    return true;
   };
 
-  const handleDeleteItem = async (itemId: string) => {
-    const { error } = await supabase.from('shared_list_items').delete().eq('id', itemId);
-    if (error) {
-      toast.error('Failed to delete');
-    } else {
-      toast.success('Place removed');
-      fetchItems();
+  const handleDeleteItem = async () => {
+    if (!deleteItem) return;
+    const { error } = await supabase.from('shared_list_items').delete().eq('id', deleteItem.id);
+    if (error) toast.error('Couldn’t delete it. Check your connection and try again.');
+    else {
+      void hapticWarning();
+      toast.success(`${deleteItem.name} removed`);
+      setSheetItemId(null);
+      invalidateItems();
     }
+    setDeleteItem(null);
   };
 
   const handleDeleteList = async () => {
     const { error } = await supabase.from('shared_lists').delete().eq('id', listId);
-    if (error) {
-      toast.error('Failed to delete list');
-    } else {
-      toast.success('Shared list deleted');
-      setDeleteOpen(false);
-      // Lists -> Shared reads its cards from this cache entry.
-      void queryClient.invalidateQueries({ queryKey: ['shared_lists_preview'] });
-      onDeleted();
-    }
+    if (error) { toast.error('Couldn’t delete the list. Check your connection and try again.'); return; }
+    toast.success('Shared list deleted');
+    setDeleteListOpen(false);
+    void queryClient.invalidateQueries({ queryKey: ['shared_lists_preview'] });
+    onDeleted();
   };
 
-  const partnerLabel = (l: SharedList) =>
-    l.partner?.display_name || l.partner?.username || 'a friend';
+  const backButton = (
+    <Button variant="ghost" size="sm" className="-ml-2 h-11 gap-1 px-2" onClick={onBack}>
+      <ChevronLeft className="h-5 w-5" />Shared
+    </Button>
+  );
 
-  // "Added by" info for an item - resolves to "You" for the current user
-  // (own profile might not have display_name/username set, so this avoids
-  // ever showing a blank chip for your own additions) or the other
-  // member's profile otherwise.
-  const addedByInfo = (item: SharedItem): AddedByInfo | undefined => {
-    if (!item.added_by || !user) return undefined;
-    if (item.added_by === user.id) {
-      return {
-        label: 'You',
-        avatarEmoji: profilesById[user.id]?.avatar_emoji,
-        avatarColor: profilesById[user.id]?.avatar_color,
-      };
-    }
-    const p = profilesById[item.added_by];
-    return {
-      label: p?.display_name || p?.username || 'Partner',
-      avatarEmoji: p?.avatar_emoji,
-      avatarColor: p?.avatar_color,
-    };
-  };
-
-  const sortItems = (list: SharedItem[]) =>
-    [...list].sort((a, b) => {
-      switch (sortBy) {
-        case 'price_asc':
-          return (a.price_level ?? 99) - (b.price_level ?? 99);
-        case 'price_desc':
-          return (b.price_level ?? -1) - (a.price_level ?? -1);
-        case 'rating_desc':
-          return (b.rating ?? -1) - (a.rating ?? -1);
-        default:
-          return a.name.localeCompare(b.name);
-      }
-    });
-
-  const toGoList = sortItems(items.filter((i) => i.status === 'to_go'));
-  const wentToList = sortItems(items.filter((i) => i.status === 'went_to'));
-  const currentList = activeTab === 'to_go' ? toGoList : wentToList;
-
-  if (loadingLists && !selectedList) {
+  if (loadingList) {
+    return <div className="flex justify-center py-16"><Spinner className="h-8 w-8 animate-spin text-primary" /></div>;
+  }
+  if (listError) {
     return (
-      <div className="flex justify-center py-16">
-        <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
+      <div className="py-10 text-center">
+        {backButton}
+        <p className="mt-6 text-muted-foreground">Couldn’t load this list. Check your connection.</p>
+        <Button className="mt-4" onClick={() => void refetchList()}>Try again</Button>
+      </div>
+    );
+  }
+  if (!list || !user) {
+    return (
+      <div className="py-10 text-center">
+        <p className="mb-4 text-muted-foreground">This shared list isn’t available. It may have been deleted.</p>
+        <Button onClick={onBack}>Back to Shared lists</Button>
       </div>
     );
   }
 
+  const partnerId = list.user_a === user.id ? list.user_b : list.user_a;
+  const partner = profiles[partnerId];
+  const partnerName = partner?.display_name || partner?.username || 'a friend';
+  const noun = nounOf(list);
+  const viewOptions = viewsFor(list, {
+    categories: types.length,
+    withPhotos: items.filter((i) => (i.images?.length ?? 0) > 0).length,
+    withCoords: items.filter((i) => i.latitude != null && i.longitude != null).length,
+  });
+  const view: ListView = viewOptions.find((o) => o.view === storedView)?.available ? storedView : 'list';
+  const sheetItem = items.find((i) => i.id === sheetItemId) ?? null;
+  const segments = statuses.map((s) => ({ id: s.id, label: s.name, count: filteredItems.filter((i) => i.status_id === s.id).length }));
+  const uncategorized = items.some((i) => categoriesOf(i, types).length === 0);
+  const chips = [
+    ...types.map((t) => ({ id: t.id, label: t.name, icon: t.icon })),
+    ...(types.length > 0 && uncategorized ? [{ id: NO_CATEGORY, label: 'No category' }] : []),
+  ];
+  const sortOptions: { key: SortKey; label: string }[] = [
+    { key: 'recent', label: 'Recently added' },
+    { key: 'name', label: 'Name A–Z' },
+    ...(list.show_rating ? [{ key: 'rating' as const, label: 'Highest rated' }] : []),
+    ...(list.show_price ? [{ key: 'price_asc' as const, label: 'Price: low to high' }, { key: 'price_desc' as const, label: 'Price: high to low' }] : []),
+  ];
+  const activeStatus = statuses.find((s) => s.id === activeStatusId);
+  const openItem = (item: SharedItem) => setSheetItemId(item.id);
+  const emptyText = searchQuery.trim()
+    ? `Nothing matches “${searchQuery.trim()}”`
+    : categoryId
+      ? `Nothing ${activeStatus ? activeStatus.name.toLowerCase() : ''} in this category`
+      : items.length === 0 ? `Add your first ${noun.one} below` : `Nothing ${activeStatus ? activeStatus.name.toLowerCase() : ''} yet`;
+  const row = (item: SharedItem) => <ItemRow key={item.id} item={item} list={list} types={types} onOpen={() => openItem(item)} />;
+  const sheetStatus = sheetItem ? statuses.find((s) => s.id === sheetItem.status_id) : undefined;
+
   return (
-    <div>
-      <div>
-        {selectedList ? (
-          <>
-            {/* On phones the actions drop below the title, so the name and
-                "Shared with" line aren't truncated beside them. */}
-            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 mb-4 sm:mb-6">
-              <div className="flex min-w-0 basis-full sm:basis-auto items-center gap-3">
-                <AnimalAvatar
-                  emoji={selectedList.partner?.avatar_emoji}
-                  color={selectedList.partner?.avatar_color}
-                  className="h-11 w-11"
-                />
-                <div className="min-w-0">
-                  <h1 className="text-xl sm:text-2xl font-bold truncate">{selectedList.name}</h1>
-                  <p className="text-sm text-muted-foreground truncate">
-                    Shared with {partnerLabel(selectedList)} · {items.length} places
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1 ml-auto">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Delete shared list"
-                  className="h-9 w-9 text-destructive hover:text-destructive"
-                  onClick={() => setDeleteOpen(true)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-                <Button size="sm" onClick={() => setAddOpen(true)}>
-                  <Plus className="h-4 w-4 mr-1" />
-                  Add Place
-                </Button>
-              </div>
-            </div>
+    <div className="pb-[calc(56px+env(safe-area-inset-bottom,0px)+96px)] md:pb-28" data-testid="shared-list-detail">
+      <div className="flex items-center justify-between">
+        {backButton}
+        <div className="flex items-center">
+          <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={searchOpen ? 'Close search' : `Search ${list.name}`} aria-pressed={searchOpen}
+            onClick={() => { setSearchOpen((o) => !o); if (searchOpen) setSearchQuery(''); }}>
+            {searchOpen ? <X className="h-5 w-5" /> : <Search className="h-5 w-5" />}
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-11 w-11" aria-label="List options"><MoreHorizontal className="h-5 w-5" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuItem onClick={() => setCustomizeOpen(true)}>
+                <SlidersHorizontal className="mr-2 h-4 w-4" />Customize list
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setDeleteListOpen(true)} className="text-destructive focus:text-destructive">
+                <Trash2 className="mr-2 h-4 w-4" />Delete shared list
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
 
-            <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'to_go' | 'went_to')}>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <TabsList>
-                  <TabsTrigger value="to_go" className="flex items-center gap-2">
-                    <Clock className="h-4 w-4" />
-                    To Go ({toGoList.length})
-                  </TabsTrigger>
-                  <TabsTrigger value="went_to" className="flex items-center gap-2">
-                    <Check className="h-4 w-4" />
-                    Been There ({wentToList.length})
-                  </TabsTrigger>
-                </TabsList>
+      <div className="mt-1 flex items-center gap-3">
+        <ListGlyph icon={list.icon} color={list.color} size="lg" />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-bold leading-tight tracking-tight line-clamp-2 [overflow-wrap:anywhere]">{list.name}</h1>
+          <p className="flex items-center gap-1.5 truncate text-sm text-muted-foreground">
+            <AnimalAvatar emoji={partner?.avatar_emoji} color={partner?.avatar_color} className="h-5 w-5" emojiClassName="text-[10px]" />
+            <span className="truncate">With {partnerName}</span>
+          </p>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold" aria-label="Only the two of you can see this list">
+          <Users className="h-3.5 w-3.5" /><span className="hidden min-[360px]:inline">Just you two</span>
+        </span>
+      </div>
 
-                <div className="flex items-center gap-2">
-                  <Select value={sortBy} onValueChange={(v) => setSortBy(v as RestaurantSortBy)}>
-                    <SelectTrigger className="w-[168px] h-9">
-                      <SelectValue placeholder="Sort" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SortSelectItem value="name">Name (A-Z)</SortSelectItem>
-                      <SortSelectItem value="price_asc">Price: Low to High</SortSelectItem>
-                      <SortSelectItem value="price_desc">Price: High to Low</SortSelectItem>
-                      <SortSelectItem value="rating_desc">Rating: High to Low</SortSelectItem>
-                    </SelectContent>
-                  </Select>
-                  <ListViewToggle value={viewMode} onChange={setViewMode} />
-                </div>
-              </div>
+      {searchOpen && (
+        <div className="mt-3 flex h-11 items-center gap-2 rounded-xl border bg-card px-3 animate-in fade-in-0 slide-in-from-top-1 duration-150">
+          <Search className="h-4 w-4 text-muted-foreground" />
+          <input autoFocus value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={`Search ${list.name}`}
+            aria-label={`Search ${list.name}`} className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground" />
+        </div>
+      )}
 
-              <TabsContent value={activeTab}>
-                {loadingItems ? (
-                  <div className="flex justify-center py-8">
-                    <Spinner className="h-6 w-6 animate-spin text-primary" />
-                  </div>
-                ) : currentList.length === 0 ? (
-                  <div className="text-center py-12 bg-card rounded-xl text-muted-foreground">
-                    {activeTab === 'to_go' ? (
-                      <Clock className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                    ) : (
-                      <Check className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                    )}
-                    <p>
-                      {activeTab === 'to_go'
-                        ? 'No places on the to-go list yet'
-                        : "You haven't been anywhere together yet"}
-                    </p>
-                  </div>
-                ) : viewMode === 'list' ? (
-                  <div className="space-y-2">
-                    {currentList.map((item) => (
-                      <RestaurantListRow
-                        key={item.id}
-                        restaurant={item}
-                        onOpenDetail={() => setDetailItem(item)}
-                        onEdit={() => setEditItem(item)}
-                        onDelete={() => handleDeleteItem(item.id)}
-                        onMarkVisited={
-                          item.status === 'to_go' ? () => handleMarkVisited(item.id) : undefined
-                        }
-                        addedBy={addedByInfo(item)}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="grid gap-3 sm:gap-4 grid-cols-1 md:grid-cols-2">
-                    {currentList.map((item) => (
-                      <div key={item.id} onClick={() => setDetailItem(item)} className="cursor-pointer">
-                        <RestaurantCard
-                          restaurant={item}
-                          onEdit={() => setEditItem(item)}
-                          onDelete={() => handleDeleteItem(item.id)}
-                          onMarkVisited={
-                            item.status === 'to_go' ? () => handleMarkVisited(item.id) : undefined
-                          }
-                          addedBy={addedByInfo(item)}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </TabsContent>
-            </Tabs>
-          </>
+      <div className="mt-4 space-y-3">
+        <StatusSegments segments={segments} value={activeStatusId} onChange={setActiveStatusId} />
+        {chips.length > 0 ? (
+          <CategoryChips chips={chips} value={categoryId} onChange={setCategoryId}
+            trailing={<SortChip value={sortBy} onChange={setSortBy} options={sortOptions} />} />
         ) : (
-          <div className="text-center py-12 bg-card rounded-xl px-6">
-            <Users className="h-12 w-12 mx-auto text-muted-foreground/50 mb-4" />
-            <h3 className="text-lg font-medium mb-2">This shared list isn't available</h3>
-            <p className="text-muted-foreground">
-              It may have been deleted, or you're not one of its members.
-            </p>
-          </div>
+          <div className="flex justify-end"><SortChip value={sortBy} onChange={setSortBy} options={sortOptions} /></div>
         )}
       </div>
 
-      {selectedListId && (
-        <AddSharedItemDialog
-          open={addOpen}
-          onOpenChange={setAddOpen}
-          listId={selectedListId}
-          onSuccess={fetchItems}
-        />
-      )}
+      <div className="mt-3">
+        {loadingItems ? (
+          <div className="flex justify-center py-12"><Spinner className="h-6 w-6 animate-spin text-primary" /></div>
+        ) : itemsError ? (
+          <div className="py-10 text-center text-muted-foreground">
+            <p>Couldn’t load the items. Check your connection.</p>
+            <Button className="mt-3" onClick={() => void refetchItems()}>Try again</Button>
+          </div>
+        ) : view === 'map' ? (
+          <div className="space-y-3">
+            <div className="relative h-[52vh] min-h-[280px] overflow-hidden rounded-2xl border">
+              <ListMap items={currentItems} types={types} focusedItemId={focusedItemId} onFocusItem={setFocusedItemId}
+                flyToRef={mapFlyToRef} flyToMeRef={mapFlyToMeRef} onLocationDenied={() => setLocationDeniedOpen(true)} />
+              <NearMeButton onClick={() => mapFlyToMeRef.current?.()} />
+            </div>
+            <div className="divide-y">
+              {currentItems.map((item) => <div key={item.id} className={cn(item.id === focusedItemId && 'bg-primary/5')}>{row(item)}</div>)}
+            </div>
+          </div>
+        ) : currentItems.length === 0 ? (
+          <div className="flex flex-col items-center py-14 text-center text-muted-foreground animate-in fade-in-0 duration-300">
+            <ListGlyph icon={list.icon} color={list.color} size="lg" className="mb-3 opacity-80" />
+            <p>{emptyText}</p>
+          </div>
+        ) : view === 'cards' ? (
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 animate-in fade-in-0 duration-200">
+            {currentItems.map((item) => <ItemCard key={item.id} item={item} list={list} types={types} onOpen={() => openItem(item)} />)}
+          </div>
+        ) : view === 'grouped' ? (
+          <div className="space-y-4 animate-in fade-in-0 duration-200">
+            {groupByCategory(currentItems, types, 'No category').map((g) => (
+              <section key={g.key} aria-label={g.title}>
+                <h2 className="sticky top-0 z-10 -mx-4 flex items-center justify-between bg-background/95 px-4 py-2 text-sm font-semibold backdrop-blur">
+                  <span className="truncate">{g.title}</span><span className="tabular-nums text-muted-foreground">{g.items.length}</span>
+                </h2>
+                <div className="divide-y">{(g.items as SharedItem[]).map(row)}</div>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <div className="divide-y animate-in fade-in-0 duration-200">{currentItems.map(row)}</div>
+        )}
+      </div>
 
-      <EditSharedItemDialog
-        open={!!editItem}
-        onOpenChange={(o) => !o && setEditItem(null)}
-        item={editItem}
-        onSuccess={fetchItems}
+      <QuickAddBar list={list} onOpen={() => setQuickAddOpen(true)}>
+        <ViewMenu options={viewOptions} value={view} onChange={setView} />
+      </QuickAddBar>
+
+      <QuickAddSheet
+        open={quickAddOpen}
+        onOpenChange={setQuickAddOpen}
+        list={list}
+        types={types}
+        statuses={statuses}
+        statusId={activeStatusId}
+        categoryId={categoryId && categoryId !== NO_CATEGORY ? categoryId : null}
+        onSaved={() => invalidateItems()}
+        onSavedOpenDetails={(id) => setPendingEditId(id)}
       />
 
-      {user && selectedListId && (
-        <SharedItemDetailDialog
-          item={detailItem}
-          listId={selectedListId}
-          currentUserId={user.id}
-          profilesById={profilesById}
-          addedBy={detailItem ? addedByInfo(detailItem) : undefined}
-          onOpenChange={(open) => !open && setDetailItem(null)}
-          onEdit={() => {
-            if (detailItem) setEditItem(detailItem);
-            setDetailItem(null);
-          }}
-          onDelete={() => {
-            if (detailItem) handleDeleteItem(detailItem.id);
-            setDetailItem(null);
-          }}
-          onMarkVisited={
-            detailItem?.status === 'to_go'
-              ? () => {
-                  handleMarkVisited(detailItem.id);
-                  setDetailItem(null);
-                }
-              : undefined
-          }
-        />
-      )}
+      <ItemSheet
+        item={sheetItem}
+        list={list}
+        types={types}
+        statuses={statuses}
+        bucket="shared-list-images"
+        onClose={() => setSheetItemId(null)}
+        onEdit={(item) => { setSheetItemId(null); setEditItem(item as SharedItem); setEditOpen(true); }}
+        onDelete={(item) => setDeleteItem(item as SharedItem)}
+        onMove={(item, statusId) => handleMove(item as SharedItem, statusId)}
+        extra={sheetItem && (
+          <SharedItemExtras
+            itemId={sheetItem.id}
+            listId={list.id}
+            addedBy={sheetItem.added_by}
+            // A visit date is kept when an item goes back to a "want to" status, but only shown while it's done.
+            visitedAt={sheetStatus?.meaning === 'done' ? sheetItem.visited_at : null}
+            currentUserId={user.id}
+            profiles={profiles}
+          />
+        )}
+      />
 
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+      <AddCustomListItemDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        list={list}
+        types={types}
+        statuses={statuses}
+        onSuccess={invalidateItems}
+        editItem={editItem}
+      />
+
+      <CustomizeSheet
+        open={customizeOpen}
+        onOpenChange={setCustomizeOpen}
+        list={list}
+        types={types}
+        statuses={statuses}
+        view={view}
+        viewOptions={viewOptions}
+        onViewChange={setView}
+        onListChanged={invalidateList}
+        onTypesChanged={invalidateAll}
+        onStatusesChanged={invalidateAll}
+        onOpenAllSettings={() => setCustomizeOpen(false)}
+        statusCounts={statusCounts}
+      />
+
+      <AlertDialog open={!!deleteItem} onOpenChange={(o) => !o && setDeleteItem(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this shared list?</AlertDialogTitle>
+            <AlertDialogTitle>Remove {deleteItem?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>This removes it, its photos and comments from {list.name} for both of you. This can’t be undone.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteItem} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Remove</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deleteListOpen} onOpenChange={setDeleteListOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {list.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes the list and all of its places for both members. This can't be undone.
+              This permanently deletes the shared list and its {items.length} {items.length === 1 ? noun.one : noun.many} for both you and {partnerName}. This can’t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteList}>Delete</AlertDialogAction>
+            <AlertDialogAction onClick={handleDeleteList} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete shared list</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <LocationDeniedDialog open={locationDeniedOpen} onOpenChange={setLocationDeniedOpen} />
     </div>
   );
 }

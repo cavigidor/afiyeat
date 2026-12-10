@@ -1,61 +1,17 @@
-import { useState, useEffect, useMemo } from 'react';
-import { usePhotoPicker } from '@/hooks/usePhotoPicker';
-import { PhotoCapNote } from '@/components/shared/PhotoCapNote';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import * as z from 'zod';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { ImagePlus, X, Search, Camera } from 'lucide-react';
-import { isNative } from '@/lib/native';
-import { useAuth } from '@/contexts/AuthContext';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { usePhotoPicker } from '@/hooks/usePhotoPicker';
+import { usePlaceAutocomplete } from '@/hooks/usePlaceAutocomplete';
+import { useAuth } from '@/contexts/AuthContext';
 import { MAX_IMAGES_PER_RESTAURANT } from '@/lib/imageValidation';
 import { photoUploadWarning, saveRestaurant } from '@/lib/listItemSave';
-import { PriceLevelPicker } from './PriceLevelPicker';
-import { usePlaceAutocomplete } from '@/hooks/usePlaceAutocomplete';
-import { PlaceResultsDropdown } from '@/components/shared/PlaceResultsDropdown';
-import { TagMultiSelect } from '@/components/shared/TagMultiSelect';
 import { blockedByContentFilter } from '@/lib/contentFilter';
-import type { PickedPlace } from '@/lib/appleMaps';
-import { Spinner } from '@/components/ui/spinner';
 import { errorMessage } from '@/lib/utils';
-
-const formSchema = z.object({
-  name: z.string().min(1, 'Restaurant name is required'),
-  address: z.string().optional(),
-  latitude: z.number().optional(),
-  longitude: z.number().optional(),
-  notes: z.string().optional(),
-  status: z.enum(['to_go', 'went_to']),
-  folder_ids: z.array(z.string()).default([]),
-  rating: z.number().min(0).max(10).optional(),
-  price_level: z.number().min(1).max(4).optional(),
-});
-
-type FormValues = z.infer<typeof formSchema>;
+import type { PickedPlace } from '@/lib/appleMaps';
+import { EditorAlert, EditorShell, PriceSegments, Stepper } from '@/components/editor/CompactEditor';
+import { LocationPage, NotesPage, PhotosPage } from '@/components/editor/EditorParts';
+import { EditorFields } from '@/components/editor/EditorFields';
+import { PRICE_LABELS, notesSummary, photoSummary, snapshot } from '@/components/editor/editorPages';
 
 interface AddRestaurantDialogProps {
   open: boolean;
@@ -69,144 +25,59 @@ interface AddRestaurantDialogProps {
   defaultFolderIds?: string[];
 }
 
-const EMPTY_PICK = { applePlaceId: null, appleAddress: null, category: null };
+const EMPTY_PICK: PickedPlace & { category: string | null } = { applePlaceId: null, appleAddress: null, category: null };
+const STATUSES = [{ id: 'to_go', name: 'To Go' }, { id: 'went_to', name: 'Been There' }];
 
-const FOOD_EMOJIS = ['🍕', '🍔', '🍣', '🌮', '🍜', '🥗', '🍰', '🍝', '🥘', '🍱'];
-const PRICE_LABELS = ['<$30', '<$50', '<$100', '$100+'];
-
-function EmojiSlider({ 
-  value, 
-  onChange, 
-  min, 
-  max, 
-  emojiIndex,
-  labels,
-}: { 
-  value: number; 
-  onChange: (v: number) => void; 
-  min: number; 
-  max: number;
-  emojiIndex: number;
-  labels?: string[];
-}) {
-  const percentage = ((value - min) / (max - min)) * 100;
-  const emoji = FOOD_EMOJIS[emojiIndex % FOOD_EMOJIS.length];
-  const count = max - min + 1;
-  
-  return (
-    <div className="relative pt-2 pb-6">
-      {/* Track background with numbers/labels */}
-      <div className="relative h-8 bg-muted rounded-full overflow-hidden">
-        {/* Filled portion */}
-        <div 
-          className="absolute left-0 h-full bg-primary/30 rounded-l-full transition-all duration-150"
-          style={{ width: `${percentage}%` }}
-        />
-        {/* Number/label markers */}
-        <div className="absolute inset-0 flex items-center justify-between px-2">
-          {Array.from({ length: count }, (_, i) => (
-            <span 
-              key={i} 
-              className={`text-xs font-medium transition-colors z-10 ${
-                i + min <= value ? 'text-primary' : 'text-muted-foreground'
-              }`}
-            >
-              {labels ? labels[i] : i + min}
-            </span>
-          ))}
-        </div>
-      </div>
-      
-      {/* Emoji thumb */}
-      <div 
-        className="absolute top-0 -translate-x-1/2 cursor-grab active:cursor-grabbing select-none text-2xl transition-all duration-150"
-        style={{ left: `${percentage}%` }}
-      >
-        {emoji}
-      </div>
-      
-      {/* Hidden range input for interaction */}
-      <input
-        type="range"
-        min={min}
-        max={max}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="absolute inset-0 w-full h-8 opacity-0 cursor-pointer"
-      />
-    </div>
-  );
-}
-
-export function AddRestaurantDialog({
-  open,
-  onOpenChange,
-  folders,
-  onSuccess,
-  onCreateType,
-  defaultStatus = 'to_go',
-  defaultFolderIds,
-}: AddRestaurantDialogProps) {
+/**
+ * Add a place to My Restaurants (CP15.1 compact editor): name doubles as Apple Maps search, then
+ * location, To Go / Been There, types, price and rating side by side, notes and photos as subpages.
+ * Saving goes through saveRestaurant, like every other way of adding a restaurant.
+ */
+export function AddRestaurantDialog({ open, onOpenChange, folders, onSuccess, onCreateType, defaultStatus = 'to_go', defaultFolderIds }: AddRestaurantDialogProps) {
   const { user } = useAuth();
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [name, setName] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [address, setAddress] = useState('');
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
+  const [picked, setPicked] = useState(EMPTY_PICK);
+  const [status, setStatus] = useState<'to_go' | 'went_to'>(defaultStatus);
+  const [folderIds, setFolderIds] = useState<string[]>([]);
+  const [priceLevel, setPriceLevel] = useState<number | null>(null);
+  const [rating, setRating] = useState<number | null>(null);
+  const [notes, setNotes] = useState('');
   const [images, setImages] = useState<File[]>([]);
-  const [imagePreviews, setImagePreviews] = useState<string[]>([]);
-  // Metadata for the selected place, used to dedupe/aggregate this entry
-  // with other users' entries for the same place on the Explore map. Not
-  // shown in the form UI, so it's tracked separately rather than as a
-  // react-hook-form field.
-  const [selectedPlaceMeta, setSelectedPlaceMeta] = useState<PickedPlace & { category: string | null }>(
-    EMPTY_PICK,
-  );
+  const [previews, setPreviews] = useState<string[]>([]);
+  const [initial, setInitial] = useState('');
 
-  // Random emoji index for this session (rating slider only - price is now
-  // a plain 4-box picker with no emoji thumb)
-  const emojiIndices = useMemo(() => ({
-    rating: Math.floor(Math.random() * FOOD_EMOJIS.length),
-  }), [open]);
-
-  const form = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
-    defaultValues: {
-      name: '',
-      address: '',
-      latitude: undefined,
-      longitude: undefined,
-      notes: '',
-      status: 'to_go',
-      folder_ids: [],
-      rating: undefined,
-      price_level: undefined,
-    },
-  });
-
-  const watchStatus = form.watch('status');
-  const isToGo = watchStatus === 'to_go';
-
-  const {
-    searchQuery,
-    setSearchQuery,
-    searchResults,
-    searching,
-    setShowResults,
-    noResults,
-    dropdownVisible,
-    selectPlace,
-    resetSearch,
-  } = usePlaceAutocomplete({
+  const places = usePlaceAutocomplete({
     enabled: open,
     onSelect: (place) => {
-      form.setValue('name', place.name);
-      form.setValue('address', place.address);
-      form.setValue('latitude', place.latitude ?? undefined);
-      form.setValue('longitude', place.longitude ?? undefined);
-      setSelectedPlaceMeta({
-        applePlaceId: place.applePlaceId,
-        appleAddress: place.address,
-        category: place.category,
-      });
+      setName(place.name);
+      setNameError(null);
+      setAddress(place.address);
+      setLatitude(place.latitude);
+      setLongitude(place.longitude);
+      setPicked({ applePlaceId: place.applePlaceId, appleAddress: place.address, category: place.category });
     },
   });
+
+  const state = () => ({ name, address, latitude, longitude, status, folderIds, priceLevel, rating, notes, images: images.length });
+
+  // Start from what the user is looking at: adding from Been There makes a Been There place, and a
+  // selected type filter is pre-ticked. A fresh form every time it opens.
+  useEffect(() => {
+    if (!open) return;
+    const folderStart = defaultFolderIds ?? [];
+    setName(''); setNameError(null); setProblem(null); setAddress(''); setLatitude(null); setLongitude(null);
+    setPicked(EMPTY_PICK); setStatus(defaultStatus); setFolderIds(folderStart); setPriceLevel(null); setRating(null);
+    setNotes(''); setImages([]); setPreviews([]);
+    places.resetSearch();
+    setInitial(snapshot({ name: '', address: '', latitude: null, longitude: null, status: defaultStatus, folderIds: folderStart, priceLevel: null, rating: null, notes: '', images: 0 }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const photoPicker = usePhotoPicker({
     max: MAX_IMAGES_PER_RESTAURANT,
@@ -215,346 +86,97 @@ export function AddRestaurantDialog({
       setImages((prev) => [...prev, ...compressed]);
       compressed.forEach((file) => {
         const reader = new FileReader();
-        reader.onload = (e) => {
-          setImagePreviews((prev) => [...prev, e.target?.result as string]);
-        };
+        reader.onload = (e) => setPreviews((prev) => [...prev, e.target?.result as string]);
         reader.readAsDataURL(file);
       });
     },
   });
-
-  const removeImage = (index: number) => {
-    setImages((prev) => prev.filter((_, i) => i !== index));
-    setImagePreviews((prev) => prev.filter((_, i) => i !== index));
+  const removeImage = (i: number) => {
+    setImages((prev) => prev.filter((_, x) => x !== i));
+    setPreviews((prev) => prev.filter((_, x) => x !== i));
   };
 
-  const onSubmit = async (values: FormValues) => {
-    if (!user) return;
-    if (blockedByContentFilter(values.name, values.notes)) return;
-
-    setLoading(true);
+  const save = async () => {
+    if (!user || saving) return;
+    if (!name.trim()) { setNameError('Restaurant name is required'); return; }
+    if (blockedByContentFilter(name, notes)) return;
+    setSaving(true);
+    setProblem(null);
     try {
-      const result = await saveRestaurant(
-        user.id,
-        {
-          name: values.name,
-          address: values.address,
-          latitude: values.latitude,
-          longitude: values.longitude,
-          picked: selectedPlaceMeta,
-        },
-        {
-          status: values.status,
-          folderIds: values.folder_ids,
-          rating: values.rating,
-          priceLevel: values.price_level,
-          notes: values.notes,
-          category: selectedPlaceMeta.category,
-          photos: images,
-        },
-      );
-      if (result.status === 'duplicate') {
-        toast.error("You've already added this place to your list.");
-        setLoading(false);
-        return;
-      }
+      const result = await saveRestaurant(user.id, { name, address, latitude, longitude, picked }, {
+        status,
+        folderIds,
+        // Ratings are for places you've been to.
+        rating: status === 'went_to' ? rating : null,
+        priceLevel,
+        notes,
+        category: picked.category,
+        photos: images,
+      });
+      if (result.status === 'duplicate') { setProblem("You've already added this place to your list."); return; }
       if (result.status === 'error') throw result.error;
-
       const warning = photoUploadWarning(result.photos);
-      if (warning) toast.warning(warning);
-      else toast.success('Restaurant added successfully!');
-      form.reset();
-      setImages([]);
-      setImagePreviews([]);
-      resetSearch();
-      setSelectedPlaceMeta(EMPTY_PICK);
+      if (warning) toast.warning(warning); else toast.success('Restaurant added');
       onOpenChange(false);
       onSuccess();
     } catch (error) {
-      toast.error(errorMessage(error, 'Failed to add restaurant'));
+      setProblem(`Couldn’t add it: ${errorMessage(error, 'something went wrong')}. Try again.`);
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
-  // Start from what the user is looking at: adding from Been There makes a
-  // Been There place, and a selected type filter is pre-ticked.
-  useEffect(() => {
-    if (!open) return;
-    form.setValue('status', defaultStatus);
-    form.setValue('folder_ids', defaultFolderIds ?? []);
-    // Only when the dialog opens - not while the user is editing it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  // Reset form when dialog closes
-  useEffect(() => {
-    if (!open) {
-      form.reset();
-      setImages([]);
-      setImagePreviews([]);
-      resetSearch();
-      setSelectedPlaceMeta(EMPTY_PICK);
-    }
-  }, [open, form]);
+  const dirty = open && !!initial && snapshot(state()) !== initial;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px]">
-        <DialogHeader>
-          <DialogTitle>Add Place</DialogTitle>
-        </DialogHeader>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-            {/* Place Search */}
-            {/* relative here (not just on the input row below) is what
-                anchors the results dropdown's `absolute` positioning to
-                this search field specifically - without it, the dropdown
-                was positioning itself against the Dialog's own fixed
-                container instead, which is also what let touch-scrolling
-                inside the (correctly bounded) list chain into scrolling
-                the whole dialog. overscroll-contain on the list stops that
-                chaining regardless. */}
-            <div className="space-y-2 relative">
-              <FormLabel>Search Restaurant</FormLabel>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search for a restaurant..."
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setShowResults(true);
-                  }}
-                  onFocus={() => searchResults.length > 0 && setShowResults(true)}
-                  className="pl-10"
-                />
-                {searching && (
-                  <Spinner className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-muted-foreground" />
-                )}
-              </div>
-
-              {/* Search Results Dropdown */}
-              {dropdownVisible && (
-                <PlaceResultsDropdown
-                  results={searchResults}
-                  searching={searching}
-                  noResults={noResults}
-                  onSelect={selectPlace}
-                  onClose={() => setShowResults(false)}
-                  className="absolute z-50 w-full max-w-[468px] bg-popover border rounded-md shadow-lg mt-1 max-h-[200px] overflow-y-auto overscroll-contain"
-                />
-              )}
-              <p className="text-xs text-muted-foreground">
-                Search for a place or enter details manually below
-              </p>
-            </div>
-
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Name</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Restaurant name" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="address"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Address</FormLabel>
-                  <FormControl>
-                    <Input placeholder="123 Main St, City" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="status"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Status</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select status" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value="to_go">To Go</SelectItem>
-                      <SelectItem value="went_to">Been There</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="folder_ids"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Types</FormLabel>
-                  <FormControl>
-                    <TagMultiSelect
-                      options={folders}
-                      value={field.value}
-                      onChange={field.onChange}
-                      onCreateNew={
-                        onCreateType
-                          ? () => {
-                              onOpenChange(false);
-                              onCreateType();
-                            }
-                          : undefined
-                      }
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            {/* Price level - shown for both statuses */}
-            <FormField
-              control={form.control}
-              name="price_level"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    Price Level: {'$'.repeat(field.value || 0)} {field.value ? `(${PRICE_LABELS[field.value - 1]})` : 'Not set'}
-                  </FormLabel>
-                  <FormControl>
-                    <PriceLevelPicker
-                      value={field.value}
-                      onChange={field.onChange}
-                      labels={PRICE_LABELS}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            {/* Only show rating for "went_to" status */}
-            {!isToGo && (
-              <FormField
-                control={form.control}
-                name="rating"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Rating: {field.value ?? 'Not rated'}/10</FormLabel>
-                    <FormControl>
-                      <EmojiSlider
-                        value={field.value ?? 5}
-                        onChange={field.onChange}
-                        min={0}
-                        max={10}
-                        emojiIndex={emojiIndices.rating}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            )}
-
-            <FormField
-              control={form.control}
-              name="notes"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Notes</FormLabel>
-                  <FormControl>
-                    <Textarea
-                      placeholder="What do you want to try? Add your thoughts..."
-                      className="resize-none"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <div className="space-y-2">
-              <FormLabel>
-                Photos ({imagePreviews.length}/{MAX_IMAGES_PER_RESTAURANT})
-              </FormLabel>
-              <PhotoCapNote count={imagePreviews.length} max={MAX_IMAGES_PER_RESTAURANT} />
-              <div className="grid grid-cols-4 gap-2">
-                {imagePreviews.map((preview, index) => (
-                  <div key={index} className="relative aspect-square">
-                    <img
-                      src={preview}
-                      alt="Preview"
-                      className="w-full h-full object-cover rounded-lg"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeImage(index)}
-                      className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                ))}
-                {imagePreviews.length < MAX_IMAGES_PER_RESTAURANT && (
-                  <button
-                    type="button"
-                    onClick={() => void photoPicker.openPicker()}
-                    disabled={photoPicker.preparing}
-                    aria-busy={photoPicker.preparing}
-                    aria-label="Add photos"
-                    className="aspect-square border-2 border-dashed border-muted rounded-lg flex items-center justify-center cursor-pointer hover:border-primary transition-colors disabled:cursor-default disabled:opacity-60"
-                  >
-                    {photoPicker.preparing ? (
-                      <Spinner className="h-5 w-5 animate-spin text-muted-foreground" />
-                    ) : (
-                      <ImagePlus className="h-6 w-6 text-muted-foreground" />
-                    )}
-                  </button>
-                )}
-                {isNative() && imagePreviews.length < MAX_IMAGES_PER_RESTAURANT && (
-                  <button
-                    type="button"
-                    onClick={() => void photoPicker.takePhoto()}
-                    disabled={photoPicker.preparing}
-                    className="aspect-square border-2 border-dashed border-muted rounded-lg flex items-center justify-center cursor-pointer hover:border-primary transition-colors"
-                    aria-label="Take photo"
-                  >
-                    <Camera className="h-6 w-6 text-muted-foreground" />
-                  </button>
-                )}
-                <input
-                  ref={photoPicker.inputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={photoPicker.onInputChange}
-                  className="hidden"
-                />
-              </div>
-            </div>
-
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading && <Spinner className="mr-2 h-4 w-4 animate-spin" />}
-              Add Place
-            </Button>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+    <EditorShell
+      open={open}
+      onClose={() => onOpenChange(false)}
+      title="Add place"
+      saveLabel="Add"
+      saveAriaLabel="Add place"
+      onSave={() => void save()}
+      saving={saving}
+      dirty={dirty}
+      description="Add a place to My Restaurants"
+      testId="add-restaurant-editor"
+      banner={problem ? <EditorAlert action={{ label: 'Try again', onClick: () => void save() }}>{problem}</EditorAlert> : null}
+      pages={[
+        { id: 'location', title: 'Location', content: (
+          <LocationPage address={address} onAddress={setAddress} latitude={latitude} longitude={longitude} name={name}
+            linked={!!picked.applePlaceId} onUnlink={() => setPicked(EMPTY_PICK)} />
+        ) },
+        { id: 'notes', title: 'Notes', content: <NotesPage value={notes} onChange={setNotes} placeholder="What to order, who recommended it…" /> },
+        { id: 'photos', title: 'Photos', content: (
+          <PhotosPage existing={[]} previews={previews} bucket="restaurant-images" max={MAX_IMAGES_PER_RESTAURANT} picker={photoPicker}
+            onRemoveExisting={() => {}} onRemoveNew={removeImage} />
+        ) },
+      ]}
+    >
+      <EditorFields
+        nameLabel="Restaurant"
+        name={name}
+        onName={(v) => { setName(v); setNameError(null); setProblem(null); }}
+        nameError={nameError}
+        places={places}
+        location={address.trim() || undefined}
+        statuses={STATUSES}
+        statusId={status}
+        onStatus={(v) => setStatus(v as 'to_go' | 'went_to')}
+        types={folders}
+        typeIds={folderIds}
+        onTypes={setFolderIds}
+        price={<PriceSegments value={priceLevel} onChange={setPriceLevel} labels={PRICE_LABELS} />}
+        rating={status === 'went_to' ? <Stepper label="Rating" value={rating} onChange={setRating} min={0} max={10} start={7} format={(v) => `${v}/10`} field="Rating /10" /> : null}
+        notes={notesSummary(notes) ?? ''}
+        photos={photoSummary(images.length) ?? ''}
+        details={null}
+        extraRows={onCreateType ? (
+          <button type="button" onClick={() => { onOpenChange(false); onCreateType(); }} className="flex min-h-[48px] w-full items-center text-left text-sm font-medium text-primary">
+            + Create a type
+          </button>
+        ) : undefined}
+      />
+    </EditorShell>
   );
 }

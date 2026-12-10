@@ -37,7 +37,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/components/restaurants/ImageUploadSection', () => ({ ImageUploadSection: () => null }));
 
 import { EditRestaurantDialog } from '@/components/restaurants/EditRestaurantDialog';
-import { EditSharedItemDialog } from '@/components/shared/EditSharedItemDialog';
+import { AddCustomListItemDialog } from '@/components/lists/AddCustomListItemDialog';
+import type { SharedItem, SharedList, SharedStatus } from '@/lib/sharedLists';
 
 const wrap = (ui: ReactNode) => render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 const VISITED = '2026-02-11T19:00:00.000Z';
@@ -70,8 +71,11 @@ describe('Edit place keeps the original visit date', () => {
         restaurant={{ id: 'r1', name: 'Mikla', status: 'went_to', notes: 'old note', rating: 9, price_level: 3, folder_ids: [], images: [] }}
       />,
     );
+    // CP15.1: notes are edited in their own page of the compact editor.
+    fireEvent.click(screen.getByTestId('row-notes'));
     fireEvent.change(screen.getByDisplayValue('old note'), { target: { value: 'new note' } });
-    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(screen.getByTestId('editor-save'));
     await waitFor(() => expect(db.updates).toHaveLength(1));
     const { table, payload } = db.updates[0];
     expect(table).toBe('restaurants');
@@ -90,25 +94,36 @@ describe('Edit place keeps the original visit date', () => {
         restaurant={{ id: 'r2', name: 'Karaköy Lokantası', status: 'to_go', notes: null, folder_ids: [], images: [] }}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    fireEvent.click(screen.getByTestId('editor-save'));
     await waitFor(() => expect(db.updates).toHaveLength(1));
     expect(db.updates[0].payload.visited_at).toBeNull();
   });
 
-  it('Shared list: saving a Been There item unchanged does not touch visited_at', async () => {
-    wrap(
-      <EditSharedItemDialog
-        open
-        onOpenChange={() => {}}
-        onSuccess={() => {}}
-        item={{ id: 's1', name: 'Balıkçı Sabahattin', address: null, status: 'went_to', rating: 8, price_level: 2, notes: 'fish' }}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+  it('Shared list: saving a Been There item unchanged does not touch visited_at or its status', async () => {
+    const list = {
+      id: 'L', name: 'Date nights', icon: '🍽️', color: '#E91E63', kind: 'shared', user_a: 'user-1', user_b: 'user-2', v2: true,
+      show_location: true, show_price: true, price_mode: 'dollar', show_rating: true, rating_mode: 'scale_10', show_notes: true, show_photos: false,
+    } as unknown as SharedList;
+    const statuses: SharedStatus[] = [
+      { id: 'st-wish', name: 'To Go', sort_order: 0, meaning: 'wish' },
+      { id: 'st-done', name: 'Been There', sort_order: 1, meaning: 'done' },
+    ];
+    const item = {
+      id: 's1', list_id: 'L', name: 'Balıkçı Sabahattin', address: null, latitude: null, longitude: null, price_level: 2, price_manual: null,
+      rating: 8, rating_manual: null, notes: 'fish', status_id: 'st-done', type_id: null, type_ids: [], images: [],
+      added_by: 'user-2', visited_at: VISITED, status_legacy: 'went_to',
+    } as SharedItem;
+    wrap(<AddCustomListItemDialog open onOpenChange={() => {}} onSuccess={() => {}} list={list} statuses={statuses} editItem={item} />);
+    fireEvent.click(screen.getByTestId('editor-save'));
     await waitFor(() => expect(db.updates).toHaveLength(1));
     const { table, payload } = db.updates[0];
     expect(table).toBe('shared_list_items');
     expect('visited_at' in payload).toBe(false);
+    expect('status' in payload).toBe(false);
+    expect('status_id' in payload).toBe(false);
+    expect(payload.rating).toBe(8);
+    // Never written by an edit: who added it stays theirs.
+    expect('added_by' in payload).toBe(false);
   });
 
   it('documents the original value the fix protects', () => {

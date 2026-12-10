@@ -35,6 +35,11 @@ const openSurprise = async (page) => {
   await new Promise((r) => setTimeout(r, 500));
 };
 const wait = (ms) => async () => new Promise((r) => setTimeout(r, ms));
+/** CP15.1: open the demo's shared list. */
+const openShared = async (page) => {
+  await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('afiyeat-demo-db-v1')); location.hash = `/my-lists/shared/${d.shared_lists[0].id}`; });
+  await new Promise((r) => setTimeout(r, 1200));
+};
 const IMPORT_NOTE = 'Movies to watch\n\n- [x] Interstellar\n- [ ] Dune\n- [ ] Arrival\n- Amélie 🎬\n- Spirited Away (千と千尋の神隠し)\n    - with subtitles\n- dune';
 const IMPORT_NOTE_LONG = 'Movies to watch\n\n' + Array.from({ length: 120 }, (_, i) => `- Film number ${i + 1}`).join('\n');
 const setNote = (text) => async (page) => {
@@ -229,6 +234,9 @@ export const SCENES = [
   { name: 'list-drinks-tried', path: '/my-lists', steps: all(openList('Drinks'), tap('Tried, 5')) },
   // CP14 Surprise Me: the Lists hub entry, the choice, a result, and from inside a list.
   { name: 'surprise-myrestaurants-header', path: '/my-list', steps: wait(900) },
+  // CP15.1 shared lists V2.
+  { name: 'shared-list', path: '/my-lists', steps: all(wait(600), openShared) },
+  { name: 'shared-list-been', path: '/my-lists', steps: all(wait(600), openShared, async (page) => { await page.evaluate(() => [...document.querySelectorAll('button, [role="tab"]')].find((b) => /^Been There/.test(b.textContent?.trim() ?? ''))?.click()); await new Promise((r) => setTimeout(r, 500)); }) },
   { name: 'surprise-hub', path: '/my-lists', steps: wait(700) },
   { name: 'surprise-choose', path: '/my-lists', steps: all(wait(600), openSurprise, wait(900)) },
   { name: 'surprise-result', path: '/my-lists', steps: all(wait(600), openSurprise, wait(900), tap('Surprise me'), wait(1100)) },

@@ -16,6 +16,8 @@ interface ListTypesManagerProps {
   modifyMode: boolean;
   selectedTypeId: string | null;
   onSelectType: (id: string | null) => void;
+  /** CP15.1: a two-person shared list's categories (the same for both members). */
+  shared?: boolean;
 }
 
 // Per-list types (color + emoji categories), same idea as the restaurant
@@ -30,6 +32,7 @@ export function ListTypesManager({
   modifyMode,
   selectedTypeId,
   onSelectType,
+  shared = false,
 }: ListTypesManagerProps) {
   const {
     sortedTypes,
@@ -54,7 +57,7 @@ export function ListTypesManager({
     handleSaveEdit,
     handleDeleteType,
     moveType,
-  } = useListTypeManagement(listId, types, onTypesChange);
+  } = useListTypeManagement(listId, types, onTypesChange, shared);
 
   if (!modifyMode) {
     if (sortedTypes.length === 0) return null;

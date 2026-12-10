@@ -10,6 +10,7 @@ let events: string[];
 let identities: Array<Record<string, unknown>>;
 let discardResults: Array<{ data: unknown; error: unknown }>;
 let deleteError: unknown;
+let sharedRows: { id: string }[];
 let revokeStatus: number;
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -17,7 +18,8 @@ const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
 function fakeAdmin() {
   const chain = (table: string) => {
     const done = async () => { events.push(`cleanup:${table}`); return { error: null }; };
-    return { delete: () => ({ eq: done, or: done }), insert: async () => ({ error: null }) };
+    const ids = async () => { events.push(`select:${table}`); return { data: table === 'shared_lists' ? sharedRows : [], error: null }; };
+    return { delete: () => ({ eq: done, or: done }), select: () => ({ or: ids }), insert: async () => ({ error: null }) };
   };
   return {
     auth: {
@@ -28,7 +30,16 @@ function fakeAdmin() {
     },
     rpc: async (name: string) => { events.push(`rpc:${name}`); return discardResults.shift() ?? { data: { eligible: true, reasons: [] }, error: null }; },
     from: chain,
-    storage: { from: (bucket: string) => ({ list: async () => { events.push(`storage:${bucket}`); return { data: [], error: null }; }, remove: async () => ({ error: null }) }) },
+    storage: { from: (bucket: string) => ({
+      list: async (prefix: string) => {
+        events.push(`storage:${bucket}`);
+        // One photo in each shared list's folder.
+        if (bucket === 'shared-list-images' && !prefix.includes('/')) return { data: [{ name: 'item-1', id: null }], error: null };
+        if (bucket === 'shared-list-images') return { data: [{ name: 'p.jpg', id: 'obj' }], error: null };
+        return { data: [], error: null };
+      },
+      remove: async (paths: string[]) => { events.push(`remove:${bucket}:${paths.join(',')}`); return { error: null }; },
+    }) },
   };
 }
 
@@ -79,6 +90,7 @@ beforeEach(() => {
   identities = [{ provider: 'email', id: USER, identity_data: { sub: USER } }];
   discardResults = [];
   deleteError = null;
+  sharedRows = [];
   revokeStatus = 200;
   appleFetch.mockClear();
 });
@@ -106,6 +118,19 @@ describe('accounts without Apple (unchanged behaviour)', () => {
     expect(events[1]).toBe('deleteUser');
     expect(events).toEqual(expect.arrayContaining(['cleanup:shared_lists', 'cleanup:recipes', 'cleanup:email_otp', 'storage:restaurant-images']));
     expect(appleFetch).not.toHaveBeenCalled();
+  });
+
+  it("CP15.1: removes the deleted shared lists' private photos, by list folder, after the rows", async () => {
+    sharedRows = [{ id: 'list-1' }, { id: 'list-2' }];
+    const res = await call(undefined);
+    expect(res.status).toBe(200);
+    const select = events.indexOf('select:shared_lists');
+    const del = events.indexOf('cleanup:shared_lists');
+    expect(select).toBeGreaterThan(events.indexOf('deleteUser'));
+    expect(select).toBeLessThan(del);
+    expect(events).toContain('remove:shared-list-images:list-1/item-1/p.jpg');
+    expect(events).toContain('remove:shared-list-images:list-2/item-1/p.jpg');
+    expect(events.indexOf('remove:shared-list-images:list-1/item-1/p.jpg')).toBeGreaterThan(del);
   });
 
   it('works without any Apple secrets configured', async () => {

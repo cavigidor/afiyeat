@@ -1,8 +1,11 @@
-# Afiyeat 1.1 — consolidated iPhone acceptance (CP1–CP14, CP15 final RC)
+# Afiyeat 1.1 — consolidated iPhone acceptance (CP1–CP14, CP15 final RC, CP15.1)
 
 **One installation, one pass.** Build: `~/AfiyeatTrial/cp15-final-rc-<commit>` (version 1.1, build **2026120902**),
 prepared by `scripts/release/prepare-rc.sh <commit>`. It uses the **production backend** and installs over the
 Afiyeat app already on the phone (same bundle id `com.afiyeat.app`); your data stays on the server.
+
+**CP15.1:** the build for this pass is the **next** release candidate, prepared only after PM review of
+CP15.1 (not build 2026120902). Sections 3b and 10 are new.
 
 **Nothing here has been performed yet. Don't mark a line passed until it has actually been done on the phone.**
 Demo-mode screenshots are not evidence for real sign-in, Apple Maps, photo uploads or push.
@@ -84,9 +87,27 @@ destructive (account deletion, sign-in method changes). The PM/owner may add rev
 - [DB 9b] Your own Achievements / My Passport don't count your editorial list.
 - Don't publish test or demo content to real users.
 
+## 3b. Compact add/edit editors (CP15.1)
+- [Now] Add place (My Restaurants), Edit place, Universal Add (+), add/edit on a preset list (e.g. Books), add/edit on a shared list: each fits on one screen on your iPhone with the keyboard closed; Cancel and Save stay at the top.
+- [Now] Name field searches Apple Maps; picking a result fills name and location. Location, Notes, Photos, Details and Cuisine rows open their own page; Back keeps what you typed.
+- [Now] Status is one tap (segments); categories are chips; price and rating sit side by side. Tap the chosen price again or the rating value to clear it.
+- [Now] Open the keyboard in Name and in Notes: the field stays visible above it and Save is still reachable. Repeat with Settings → Accessibility → Larger Text at a large size: the body scrolls, Save stays put.
+- [Now] Change something, tap Cancel: "Discard changes?" appears; Keep editing keeps it. Cancel with no changes closes at once.
+- [Now] Turn on airplane mode, save: an error in the editor with Try again, nothing lost; turn it off, Try again saves once.
+- [Now] An item with more than 5 photos (if any): all still show; adding is blocked until below 5.
+
 ## 10. Friends, shared lists and referrals
 - [Now] Follow/unfollow, private-profile requests, Activity feed.
 - [Now] Two-person shared lists: open, add, mark visited, both people see it.
+- [Now] Shared list screen (CP15.1): same look as your own lists — status tabs with counts, search, sort, List/Cards/Map, quick add bar. An existing shared list shows all its To Go and Been There items; Been There items keep their visit dates.
+- [Now, before 9c] Customize on a shared list offers only the name and explains the rest needs an update. Older shared lists keep working on the website and on the old app.
+- [DB 9c] Customize a shared list: icon, fields, rename "Been There" to "Loved it", add and reorder a status, add categories. On the **other person's phone** the same changes appear. Renaming keeps every item where it was; a status that is the last "done" one can't be deleted; deleting another status asks and moves its items.
+- [DB 9c] Filter by a category and by "No category"; search; sort by rating.
+- [DB 9c] Turn Notes off, edit an item, turn Notes on again: the note is still there.
+- [DB 9c] Turn Photos on, add photos to a shared item: the other person sees them; signed out or from a third account the photo link doesn't open.
+- [DB 9c] Universal Add (+) into the shared list shows its statuses and categories; Quick Save from Explore into it lands in its first "want to" status, "Added by You".
+- [DB 9c] Convert a personal list to a shared list: original list unchanged; notes and photos are copied only when you tick them; private item details never.
+- [DB 9c] Mark a visited item back to To Go and done again: the original visit date stays.
 - [Now] Invite link and referral stamps; another profile shows a referral count, not your stamp records [DB 9].
 - [Now] Recipes: open, save, scan a recipe photo.
 
@@ -111,7 +132,7 @@ destructive (account deletion, sign-in method changes). The PM/owner may add rev
 - [Auth+DB 11c] Settings → Sign in with Apple → Afiyeat → Stop Using: the app signs out within about the token lifetime (up to an hour — tokens aren't revoked instantly); email sign-in still works.
 
 ## 14. Privacy, account deletion and error recovery (dedicated test accounts)
-- [DB 11b] Delete an email-only test account: data gone; sign-in fails.
+- [DB 11b] Delete an email-only test account: data gone; sign-in fails. With 9c, its shared lists' photos are gone too.
 - [Auth+DB 11b] Delete an Apple-only test account: Apple confirmation, token revoked; with Apple unreachable, deletion still completes with instructions.
 - [Now] Block/report a user: content hidden both ways; report confirmation shown.
 - [Now] Switch accounts on one phone: no previous account's lists, Surprise pick, Passport numbers, Picks place details or import review remain.

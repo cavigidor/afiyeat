@@ -5,6 +5,7 @@
 // Item's), a new list from createListFromPreset (the New list sheet's, idempotent by id), and the item
 // from lib/listItemSave (every add flow's, duplicate checks included). This file only decides which
 // preset fits, which lists are compatible, and which status a new item starts in.
+import { fetchSharedList } from '@/lib/sharedLists';
 import { supabase } from '@/integrations/supabase/client';
 import type { CustomList } from '@/components/lists/CreateListDialog';
 import { MORE_PRESETS, V2_PRESETS, presetForIcon, type ListPresetDef } from '@/lib/listPresets';
@@ -64,7 +65,9 @@ function byRecent(dests: AddDestination[], recent: string[]): AddDestination[] {
  */
 export function compatibleDestinations(all: AddDestinations | undefined, presetKey: string, recent: string[]): AddDestination[] {
   const own = (all?.custom ?? []).filter((d) => d.kind === 'custom' && presetForIcon(d.list.icon)?.key === presetKey);
-  return byRecent(presetKey === 'restaurants' ? [RESTAURANTS_DESTINATION, ...own] : own, recent);
+  // CP15.1: a shared list fits by its own icon too (on an older backend it has none, so it's under "Other lists").
+  const shared = (all?.shared ?? []).filter((d) => d.kind === 'shared' && presetForIcon(d.icon)?.key === presetKey);
+  return byRecent(presetKey === 'restaurants' ? [RESTAURANTS_DESTINATION, ...own, ...shared] : [...own, ...shared], recent);
 }
 
 /** Every other place the person can save to, when they want to choose themselves. */
@@ -111,6 +114,11 @@ export async function quickSave(userId: string, dest: AddDestination, item: Quic
   if (dest.kind === 'custom') {
     return saveCustomListItem(userId, dest.list, basics, { statusId, typeIds: [] });
   }
+  // CP15.1: with the shared list's settings, the item starts in its first "want to" status and only its
+  // shown fields are written. If the settings can't be read, the database maps To Go to that status itself.
+  const shared = await fetchSharedList(dest.listId).catch(() => null);
+  const wish = shared?.statuses.find((s) => s.meaning === 'wish');
+  if (shared && wish) return saveSharedListItem(userId, shared.list, basics, { statusId: wish.id, typeIds: [] }, shared.statuses);
   return saveSharedListItem(userId, dest.listId, basics, { status: 'to_go' });
 }
 

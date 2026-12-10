@@ -1,6 +1,7 @@
 import { saveRestaurantCuisine } from '@/lib/restaurantDetails';
 import { supabase } from '@/integrations/supabase/client';
-import { uploadCustomListPhotos, uploadRestaurantPhotos, type PhotoUploadResult } from '@/lib/photoUpload';
+import { uploadCustomListPhotos, uploadRestaurantPhotos, uploadSharedListPhotos, type PhotoUploadResult } from '@/lib/photoUpload';
+import { statusColumns, type SharedList, type SharedStatus } from '@/lib/sharedLists';
 import {
   isDuplicateCustomListItem,
   isDuplicateRestaurant,
@@ -223,21 +224,59 @@ export async function saveCustomListItem(
 // ---------------------------------------------------------------------------
 
 export interface SharedListFields {
-  status: 'to_go' | 'went_to';
+  /** Older callers (e.g. Quick Save): the legacy value. The database puts it in the first matching status. */
+  status?: 'to_go' | 'went_to';
+  /** A shared list's own status (shared lists V2). */
+  statusId?: string | null;
+  typeIds?: string[];
   priceLevel?: number | null;
+  rating?: number | null;
   notes?: string | null;
+  photos?: File[];
 }
 
 /**
- * Only a member of the shared list can add to it - enforced by row-level
- * security on shared_list_items (is_shared_list_member + added_by = you).
+ * The row for a shared-list item (CP15.1), honouring the list's field switches like personal lists do:
+ * a hidden field is left out entirely, so hiding never erases what either member saved. Who added it,
+ * the list and the comments are never part of an edit.
+ */
+export function sharedListItemPayload(
+  list: SharedList | null,
+  statuses: SharedStatus[],
+  location: { apple_place_id: string | null; address: string | null; latitude: number | null; longitude: number | null },
+  name: string,
+  fields: SharedListFields,
+  current?: { visited_at: string | null } | null,
+) {
+  const show = (k: 'show_location' | 'show_price' | 'show_rating' | 'show_notes') => (list ? list[k] : true);
+  const status = list && fields.statusId !== undefined
+    ? statusColumns(list, statuses, fields.statusId ?? null, current)
+    : fields.status ? { status: fields.status, ...(fields.status === 'went_to' && !current?.visited_at ? { visited_at: new Date().toISOString() } : {}) } : {};
+  return {
+    name: name.trim(),
+    ...(show('show_location') ? location : {}),
+    ...(list?.v2 && fields.typeIds ? { type_ids: fields.typeIds } : {}),
+    ...(show('show_price') && fields.priceLevel !== undefined ? { price_level: fields.priceLevel ?? null } : {}),
+    ...(show('show_rating') && fields.rating !== undefined ? { rating: fields.rating ?? null } : {}),
+    ...(show('show_notes') && fields.notes !== undefined ? { notes: fields.notes?.trim() || null } : {}),
+    ...status,
+  };
+}
+
+/**
+ * Only a member of the shared list can add to it - enforced by row-level security on shared_list_items
+ * (is_shared_list_member + added_by = you). `list` is the loaded shared list when there is one (its
+ * fields and statuses apply); a bare list id is accepted from callers that only know the destination.
  */
 export async function saveSharedListItem(
   userId: string,
-  listId: string,
+  list: SharedList | string,
   item: ItemBasics,
   fields: SharedListFields,
+  statuses: SharedStatus[] = [],
 ): Promise<SaveResult> {
+  const listId = typeof list === 'string' ? list : list.id;
+  const shared = typeof list === 'string' ? null : list;
   try {
     const duplicate = await isDuplicateSharedItem(listId, {
       name: item.name,
@@ -252,25 +291,20 @@ export async function saveSharedListItem(
       latitude: item.latitude,
       longitude: item.longitude,
     });
+    const payload = sharedListItemPayload(shared, statuses, location, item.name, { status: 'to_go', ...fields });
     const { data, error } = await supabase
       .from('shared_list_items')
-      .insert({
-        list_id: listId,
-        added_by: userId,
-        name: item.name.trim(),
-        // Apple-backed places store only their Apple ID (see locationColumns).
-        ...location,
-        status: fields.status,
-        price_level: fields.priceLevel ?? null,
-        notes: fields.notes?.trim() || null,
-        visited_at: fields.status === 'went_to' ? new Date().toISOString() : null,
-      })
+      // Apple-backed places store only their Apple ID (see locationColumns).
+      .insert({ ...(payload as Record<string, unknown>), ...(item.id ? { id: item.id } : {}), list_id: listId, added_by: userId } as never)
       .select('id')
       .single();
     if (error) throw error;
 
     if (location.apple_place_id) void resolveApplePlaces([location.apple_place_id]);
-    return { status: 'saved', id: data.id, photos: { uploaded: 0, failed: 0 } };
+    const photos = shared?.v2 && shared.show_photos && fields.photos?.length
+      ? await uploadSharedListPhotos(userId, listId, data.id, fields.photos)
+      : { uploaded: 0, failed: 0 };
+    return { status: 'saved', id: data.id, photos };
   } catch (error) {
     return { status: 'error', error };
   }

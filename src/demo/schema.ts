@@ -1,6 +1,20 @@
 // Generated from the replayed schema (main + integration stack eea7a96): column lists and literal
 // defaults per table, so demo inserts get the same values a real insert would. Demo build only.
 export const DEMO_SCHEMA: Record<string, { columns: string[]; defaults: Record<string, unknown> }> = {
+ // CP15.1 shared lists V2 (db/proposals/shared_lists_v2.sql, not in production yet). The demo doesn't
+ // emulate its triggers; the app writes status_id and the legacy status together, as it does for real.
+ "shared_list_statuses": {
+  "columns": ["id", "list_id", "user_id", "name", "meaning", "sort_order", "created_at"],
+  "defaults": { "id": "__uuid__", "meaning": "other", "sort_order": 0, "created_at": "__now__" }
+ },
+ "shared_list_types": {
+  "columns": ["id", "list_id", "user_id", "name", "color", "icon", "sort_order", "created_at"],
+  "defaults": { "id": "__uuid__", "color": "#6366F1", "sort_order": 0, "created_at": "__now__" }
+ },
+ "shared_list_item_images": {
+  "columns": ["id", "item_id", "list_id", "user_id", "image_url", "created_at"],
+  "defaults": { "id": "__uuid__", "created_at": "__now__" }
+ },
  // Item details (db/proposals/lists_v2_owner_fields.sql, not in production yet). Owner-only there; the demo
  // has one user, so it doesn't emulate the policies.
  // Shape Afiyeat feedback (db/proposals/private_feedback.sql, not in production yet). Write-only there;
@@ -377,13 +391,16 @@ export const DEMO_SCHEMA: Record<string, { columns: string[]; defaults: Record<s
    "visited_at",
    "created_at",
    "updated_at",
-   "apple_place_id"
+   "apple_place_id",
+   "status_id",
+   "type_ids"
   ],
   "defaults": {
    "id": "__uuid__",
    "status": "to_go",
    "created_at": "__now__",
-   "updated_at": "__now__"
+   "updated_at": "__now__",
+   "type_ids": []
   }
  },
  "shared_lists": {
@@ -393,7 +410,14 @@ export const DEMO_SCHEMA: Record<string, { columns: string[]; defaults: Record<s
    "user_a",
    "user_b",
    "created_at",
-   "updated_at"
+   "updated_at",
+   "icon",
+   "color",
+   "show_location",
+   "show_price",
+   "show_rating",
+   "show_notes",
+   "show_photos"
   ],
   "defaults": {
    "id": "__uuid__",

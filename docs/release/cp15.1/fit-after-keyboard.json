@@ -1,0 +1,102 @@
+[
+  {
+    "scenario": "universal-add-restaurant",
+    "viewport": "390x508",
+    "dialogHeight": 508,
+    "overflow": 207,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "universal-add-custom",
+    "viewport": "390x508",
+    "dialogHeight": 508,
+    "overflow": 131,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "universal-add-shared",
+    "viewport": "390x508",
+    "dialogHeight": 508,
+    "overflow": 213,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "restaurant-add",
+    "viewport": "390x508",
+    "dialogHeight": 508,
+    "overflow": 79,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "restaurant-edit",
+    "viewport": "390x508",
+    "dialogHeight": 508,
+    "overflow": 129,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "custom-edit",
+    "viewport": "390x508",
+    "dialogHeight": 508,
+    "overflow": 0,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "custom-edit-books",
+    "viewport": "390x508",
+    "dialogHeight": 508,
+    "overflow": 0,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "shared-add",
+    "viewport": "390x508",
+    "dialogHeight": 249,
+    "overflow": 0,
+    "saveLabel": null,
+    "saveVisible": false,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "shared-edit",
+    "viewport": "390x508",
+    "dialogHeight": 508,
+    "overflow": 81,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "quick-add-place",
+    "viewport": "390x508",
+    "dialogHeight": 189,
+    "overflow": 0,
+    "saveLabel": null,
+    "saveVisible": false,
+    "smallTargets": 0,
+    "smallExamples": []
+  }
+]

@@ -4,15 +4,7 @@ import { presetForIcon } from '@/lib/listPresets';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Search, ChevronDown, ImagePlus, Camera, X, AlertCircle } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
-import { Slider } from '@/components/ui/slider';
-import { Spinner } from '@/components/ui/spinner';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ChevronDown, Users } from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -23,17 +15,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { PriceLevelPicker } from '@/components/restaurants/PriceLevelPicker';
-import { StarRatingPicker } from '@/components/lists/StarRatingPicker';
-import { TagMultiSelect } from '@/components/shared/TagMultiSelect';
-import { PlaceResultsDropdown } from '@/components/shared/PlaceResultsDropdown';
+import { EditorAlert, EditorShell, FieldLabel, PriceSegments, Stepper, SummaryRow } from '@/components/editor/CompactEditor';
+import { LocationPage, NotesPage, NumberField, PhotosPage } from '@/components/editor/EditorParts';
+import { EditorFields } from '@/components/editor/EditorFields';
+import { PRICE_LABELS, notesSummary, photoSummary, snapshot, useEditorPages } from '@/components/editor/editorPages';
+import { fetchSharedList, type SharedStatus } from '@/lib/sharedLists';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePlaceAutocomplete } from '@/hooks/usePlaceAutocomplete';
 import { blockedByContentFilter } from '@/lib/contentFilter';
 import { MAX_IMAGES_PER_ITEM } from '@/lib/imageValidation';
 import { usePhotoPicker } from '@/hooks/usePhotoPicker';
-import { PhotoCapNote } from '@/components/shared/PhotoCapNote';
-import { isNative } from '@/lib/native';
 import { hapticSuccess } from '@/lib/haptics';
 import { errorMessage } from '@/lib/utils';
 import type { PickedPlace } from '@/lib/appleMaps';
@@ -55,7 +46,6 @@ import { CuisineField } from '@/components/restaurants/CuisineField';
 import { cuisineAvailable, CUISINE_QUERY } from '@/lib/restaurantDetails';
 import { photoUploadWarning, saveCustomListItem, saveRestaurant, saveSharedListItem, type SaveResult } from '@/lib/listItemSave';
 
-const PRICE_LABELS = ['<$30', '<$50', '<$100', '$100+'];
 
 /** A place the dialog starts with (from Home, Explore or Search). */
 export interface StartingPlace {
@@ -156,45 +146,61 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
   }, [open, destinations, allDestinations, preferredDestination]);
 
   const customListId = dest.kind === 'custom' ? dest.list.id : null;
+  const sharedListId = dest.kind === 'shared' ? dest.listId : null;
   const statusesQuery = useQuery({
     queryKey: ['add-item-statuses', customListId],
     queryFn: () => fetchListStatuses(customListId!),
     enabled: open && !!customListId,
     retry: false,
   });
-  const { data: types = [] } = useQuery({
+  const { data: customTypes = [] } = useQuery({
     queryKey: ['add-item-types', customListId],
     queryFn: () => fetchListTypes(customListId!),
     enabled: open && !!customListId,
+  });
+  // CP15.1: a shared list's own settings (statuses, categories, fields), so it gets the same form as from inside it.
+  const sharedQuery = useQuery({
+    queryKey: ['add-item-shared', sharedListId, user?.id],
+    queryFn: () => fetchSharedList(sharedListId!),
+    enabled: open && !!sharedListId && !!user,
+    retry: false,
   });
   const { data: folders = [] } = useQuery({
     queryKey: ['add-item-folders', user?.id],
     queryFn: () => fetchFolders(user!.id),
     enabled: open && !!user && dest.kind === 'restaurants',
   });
-  const sortedStatuses = useMemo(() => sortByOrder(statusesQuery.data ?? []), [statusesQuery.data]);
+  const shared = dest.kind === 'shared' ? sharedQuery.data ?? null : null;
+  const sortedStatuses = useMemo(
+    () => (dest.kind === 'shared' ? shared?.statuses ?? [] : sortByOrder(statusesQuery.data ?? [])),
+    [dest.kind, shared, statusesQuery.data],
+  );
+  const types = dest.kind === 'shared' ? shared?.types ?? [] : customTypes;
   // An empty *successful* response is different from statuses that haven't
   // arrived. Background refetch failures also block saving stale settings.
-  const statusesMissing = statusesQuery.isSuccess && !statusesQuery.isFetching && sortedStatuses.length === 0;
-  const statusesReady = dest.kind !== 'custom' || (statusesQuery.isSuccess && !statusesQuery.isFetching && sortedStatuses.length > 0);
+  const activeQuery = dest.kind === 'shared' ? sharedQuery : statusesQuery;
+  const statusesMissing = dest.kind === 'shared'
+    ? sharedQuery.isSuccess && !sharedQuery.isFetching && !shared
+    : statusesQuery.isSuccess && !statusesQuery.isFetching && sortedStatuses.length === 0;
+  const statusesReady = dest.kind === 'restaurants' || (activeQuery.isSuccess && !activeQuery.isFetching && sortedStatuses.length > 0);
 
   // -- What the destination uses -------------------------------------------
-  const hasLocation = destinationHasLocation(dest);
-  const list = dest.kind === 'custom' ? dest.list : null;
+  const list = dest.kind === 'custom' ? dest.list : shared?.list ?? null;
+  const hasLocation = dest.kind === 'restaurants' ? true : list ? list.show_location : destinationHasLocation(dest);
   const priceMode: 'dollar' | 'manual' | null =
-    dest.kind === 'custom' ? (list!.show_price ? list!.price_mode : null) : 'dollar';
+    dest.kind === 'restaurants' ? 'dollar' : list?.show_price ? list.price_mode : null;
   const ratingScale: RatingScale =
     dest.kind === 'restaurants'
       ? 'ten'
-      : dest.kind === 'custom' && list!.show_rating
-        ? list!.rating_mode === 'scale_10'
+      : list?.show_rating
+        ? list.rating_mode === 'scale_10'
           ? 'ten'
-          : list!.rating_mode === 'stars_5'
+          : list.rating_mode === 'stars_5'
             ? 'five'
             : 'manual'
         : null;
-  const hasNotes = dest.kind !== 'custom' || list!.show_notes;
-  const hasPhotos = dest.kind === 'restaurants' || (dest.kind === 'custom' && list!.show_photos);
+  const hasNotes = dest.kind === 'restaurants' || !!list?.show_notes;
+  const hasPhotos = dest.kind === 'restaurants' || !!list?.show_photos;
 
   // -- Form state -----------------------------------------------------------
   // The item itself: kept when the destination changes.
@@ -228,23 +234,14 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
   const [typeIds, setTypeIds] = useState<string[]>([]);
   const [folderIds, setFolderIds] = useState<string[]>([]);
 
-  const [moreOpen, setMoreOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [initial, setInitial] = useState('');
   // Why the last save didn't go through, shown above the Add button (a
   // toast would sit on top of the button on a phone).
   const [problem, setProblem] = useState<string | null>(null);
 
-  const {
-    searchQuery,
-    setSearchQuery,
-    searchResults,
-    searching,
-    setShowResults,
-    noResults,
-    dropdownVisible,
-    selectPlace,
-    resetSearch,
-  } = usePlaceAutocomplete({
+  const places = usePlaceAutocomplete({
     enabled: open && hasLocation,
     // Restaurants and shared lists are places to eat and drink; a custom
     // list can be anything with an address (a museum, a park).
@@ -258,8 +255,16 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
       setStartCategory(null);
       setLegacyPlaceId(null);
       setProblem(null);
+      setNameError(null);
     },
   });
+
+  type FormState = {
+    name: string; address: string; notes: string; cuisine: string; priceLevel: number | null; priceManual: string;
+    rating: number | null; ratingManual: string; photos: number; placeStatus: 'to_go' | 'went_to';
+    customStatusId: string | null; typeIds: string[]; folderIds: string[];
+  };
+  const formState = (f: FormState) => f;
 
   // Fresh form each time the dialog opens. Any "Added to …" toast from
   // the previous add is cleared too: on a phone it sits over the Add button.
@@ -294,9 +299,13 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
     setCustomStatusId(null);
     setTypeIds([]);
     setFolderIds([]);
-    setMoreOpen(false);
     setProblem(null);
-    resetSearch();
+    setNameError(null);
+    places.resetSearch();
+    setInitial(snapshot(formState({
+      name: start?.name ?? '', address: start?.address ?? '', notes: '', cuisine: '', priceLevel: null, priceManual: '',
+      rating: null, ratingManual: '', photos: 0, placeStatus: 'to_go', customStatusId: null, typeIds: [], folderIds: [],
+    })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -348,13 +357,14 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
       void queryClient.invalidateQueries({ queryKey: ['custom_list_item_counts', uid] });
     } else {
       void queryClient.invalidateQueries({ queryKey: ['shared_lists_preview', uid] });
+      void queryClient.invalidateQueries({ queryKey: ['shared_list_items', d.listId] });
     }
   };
 
   const handleSave = async () => {
     if (!user || saving || !statusesReady || loadingDestinations) return;
     if (!name.trim()) {
-      toast.error('Add a name');
+      setNameError('Add a name');
       return;
     }
     if (blockedByContentFilter(name, hasNotes ? notes : null)) return;
@@ -394,12 +404,19 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
         notes,
         photos,
       });
-    } else {
-      result = await saveSharedListItem(user.id, target.listId, item, {
-        status: placeStatus,
+    } else if (shared) {
+      // CP15.1: the shared list's own statuses, categories and shown fields.
+      result = await saveSharedListItem(user.id, shared.list, item, {
+        statusId: selectedCustomStatusId,
+        typeIds,
         priceLevel,
+        rating,
         notes,
-      });
+        photos,
+      }, shared.statuses as SharedStatus[]);
+    } else {
+      setSaving(false);
+      return;
     }
     setSaving(false);
 
@@ -430,392 +447,151 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
   // -- Render -------------------------------------------------------------------
   const destinationSummary =
     dest.kind === 'shared' ? `Shared with ${dest.partnerName}` : dest.kind === 'custom' ? 'Your list' : 'Places to eat & drink';
+  const dirty = open && !!initial && snapshot(formState({
+    name, address, notes, cuisine, priceLevel, priceManual, rating, ratingManual, photos: photos.length,
+    placeStatus, customStatusId, typeIds, folderIds,
+  })) !== initial;
+  const isRestaurants = dest.kind === 'restaurants';
+  const statusOptions = isRestaurants ? [{ id: 'to_go', name: 'To Go' }, { id: 'went_to', name: 'Been There' }] : sortedStatuses;
+  const statusValue = isRestaurants ? placeStatus : selectedCustomStatusId || null;
+  const onStatus = (id: string) => (isRestaurants ? setPlaceStatus(id as 'to_go' | 'went_to') : setCustomStatusId(id));
+  const showRating = !!ratingScale && !(isRestaurants && placeStatus === 'to_go');
+  const nameLabel = (list && NAME_LABELS[presetForIcon(list.icon)?.key ?? '']) || 'Name';
+  const loadingSettings = dest.kind !== 'restaurants' && !statusesReady && activeQuery.isFetching;
+
+  const pages = [
+    { id: 'location', title: 'Location', content: (
+      <LocationPage address={address} onAddress={setAddress} latitude={latitude} longitude={longitude} name={name}
+        linked={!!picked?.applePlaceId} onUnlink={() => setPicked(null)} />
+    ) },
+    { id: 'notes', title: 'Notes', content: <NotesPage value={notes} onChange={setNotes} placeholder={isRestaurants || dest.kind === 'shared' ? 'What to order, who recommended it…' : undefined} /> },
+    { id: 'photos', title: 'Photos', content: (
+      <PhotosPage existing={[]} previews={photoPreviews} bucket={dest.kind === 'shared' ? 'shared-list-images' : isRestaurants ? 'restaurant-images' : 'custom-list-images'}
+        max={MAX_IMAGES_PER_ITEM} picker={photoPicker} onRemoveExisting={() => {}} onRemoveNew={removePhoto} />
+    ) },
+    { id: 'cuisine', title: 'Cuisine', content: <CuisineField value={cuisine} onChange={setCuisine} /> },
+  ];
+
+  const settingsProblem = dest.kind !== 'restaurants' && !statusesReady && !activeQuery.isFetching && (activeQuery.isError || statusesMissing)
+    ? (statusesMissing
+      ? dest.kind === 'shared' ? 'This shared list isn’t available any more.' : 'This list has no statuses. Open the list and add a status before adding items.'
+      : dest.kind === 'shared' ? 'Couldn’t load this shared list’s settings. Try again before adding an item.' : "Couldn't load this list's statuses. Try again before adding an item.")
+    : null;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>
-      <DialogContent className="sm:max-w-[500px] gap-0 p-0">
-        <div className="space-y-4 p-6 pb-4">
-          <DialogHeader>
-            <DialogTitle>{initialPlace ? 'Add to a list' : 'Add item'}</DialogTitle>
-            {initialPlace ? (
-              <DialogDescription className="truncate">{initialPlace.name}</DialogDescription>
-            ) : (
-              <DialogDescription className="sr-only">Add something to one of your lists.</DialogDescription>
+    <EditorShell
+      open={open}
+      onClose={() => onOpenChange(false)}
+      title={initialPlace ? 'Add to a list' : 'Add item'}
+      saveLabel="Add"
+      saveAriaLabel={`Add to ${dest.label}`}
+      onSave={() => void handleSave()}
+      saving={saving}
+      saveDisabled={!name.trim() || !statusesReady || loadingDestinations}
+      dirty={dirty}
+      pages={pages}
+      description={initialPlace ? `Add ${initialPlace.name} to one of your lists.` : 'Add something to one of your lists.'}
+      testId="add-item-editor"
+      banner={<>
+        {settingsProblem && (
+          <EditorAlert action={statusesMissing && dest.kind === 'custom' ? undefined : { label: dest.kind === 'shared' ? 'Try again' : 'Try loading statuses again', onClick: () => void activeQuery.refetch() }}>
+            {settingsProblem}
+          </EditorAlert>
+        )}
+        {loadingSettings && <EditorAlert tone="info">{dest.kind === 'shared' ? 'Loading list settings…' : 'Loading list statuses…'}</EditorAlert>}
+        {problem && <EditorAlert action={{ label: 'Try again', onClick: () => void handleSave() }}>{problem}</EditorAlert>}
+      </>}
+    >
+      {/* Where it goes - first, because it decides the rest of the form. */}
+      <div className="mb-3">
+        <FieldLabel htmlFor="add-item-destination">Add to</FieldLabel>
+        <Select value={destKey} onValueChange={setDestKey} disabled={loadingDestinations || saving}>
+          <SelectTrigger id="add-item-destination" className="h-11" aria-describedby="add-item-destination-hint">
+            <SelectValue>
+              <span className="flex min-w-0 items-center gap-2">
+                <span aria-hidden>{dest.icon}</span>
+                <span className="truncate">{dest.label}</span>
+                {dest.kind === 'shared' && <Users className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Shared" />}
+              </span>
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="restaurants">🍽️ My Restaurants</SelectItem>
+            {(destinations?.custom.length ?? 0) > 0 && (
+              <>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>My lists</SelectLabel>
+                  {destinations!.custom.map((d) => <SelectItem key={d.key} value={d.key}>{d.icon} {d.label}</SelectItem>)}
+                </SelectGroup>
+              </>
             )}
-          </DialogHeader>
-
-          {/* Where it goes - first, because it decides the rest of the form. */}
-          <div className="space-y-2">
-            <Label htmlFor="add-item-destination">Add to</Label>
-            <Select value={destKey} onValueChange={setDestKey} disabled={loadingDestinations}>
-              <SelectTrigger id="add-item-destination" aria-describedby="add-item-destination-hint">
-                <SelectValue>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span aria-hidden>{dest.icon}</span>
-                    <span className="truncate">{dest.label}</span>
-                  </span>
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="restaurants">🍽️ My Restaurants</SelectItem>
-                {(destinations?.custom.length ?? 0) > 0 && (
-                  <>
-                    <SelectSeparator />
-                    <SelectGroup>
-                      <SelectLabel>My lists</SelectLabel>
-                      {destinations!.custom.map((d) => (
-                        <SelectItem key={d.key} value={d.key}>
-                          {d.icon} {d.label}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </>
-                )}
-                {(destinations?.shared.length ?? 0) > 0 && (
-                  <>
-                    <SelectSeparator />
-                    <SelectGroup>
-                      <SelectLabel>Shared</SelectLabel>
-                      {destinations!.shared.map((d) => (
-                        <SelectItem key={d.key} value={d.key}>
-                          {d.icon} {d.label} · with {d.kind === 'shared' ? d.partnerName : ''}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </>
-                )}
-              </SelectContent>
-            </Select>
-            {shortcuts.length > 0 && (
-              <div role="group" aria-label="Recent lists" className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 py-0.5">
-                {shortcuts.map((d) => (
-                  <button
-                    key={d.key}
-                    type="button"
-                    aria-pressed={d.key === dest.key}
-                    disabled={saving}
-                    onClick={() => setDestKey(d.key)}
-                    className={`flex h-8 max-w-[11rem] shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
-                      d.key === dest.key ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'
-                    }`}
-                  >
-                    <span aria-hidden>{d.icon}</span>
-                    <span className="truncate">{d.label}</span>
-                  </button>
-                ))}
-              </div>
+            {(destinations?.shared.length ?? 0) > 0 && (
+              <>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>Shared</SelectLabel>
+                  {destinations!.shared.map((d) => (
+                    <SelectItem key={d.key} value={d.key}>{d.icon} {d.label} · with {d.kind === 'shared' ? d.partnerName : ''}</SelectItem>
+                  ))}
+                </SelectGroup>
+              </>
             )}
-            <p id="add-item-destination-hint" className="text-xs text-muted-foreground">
-              {destinationsFailed ? "Couldn't load your lists - you can still add to My Restaurants." : destinationSummary}
-            </p>
-          </div>
-
-          {/* Searching is for finding the place; a starting place is already found. */}
-          {hasLocation && !initialPlace && (
-            <div className="relative space-y-2">
-              <Label htmlFor="add-item-search">Search</Label>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  id="add-item-search"
-                  placeholder={dest.kind === 'custom' ? 'Search for a place…' : 'Search restaurants, cafés, bars…'}
-                  value={searchQuery}
-                  enterKeyHint="search"
-                  autoComplete="off"
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setShowResults(true);
-                  }}
-                  onFocus={() => searchResults.length > 0 && setShowResults(true)}
-                  className="pl-10"
-                />
-                {searching && (
-                  <Spinner className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-                )}
-              </div>
-              {dropdownVisible && (
-                <PlaceResultsDropdown
-                  results={searchResults}
-                  searching={searching}
-                  noResults={noResults}
-                  onSelect={selectPlace}
-                  onClose={() => setShowResults(false)}
-                  className="absolute z-50 mt-1 max-h-[220px] w-full overflow-y-auto overscroll-contain rounded-md border bg-popover shadow-lg"
-                />
-              )}
-              <p className="text-xs text-muted-foreground">Or type the details below</p>
-            </div>
-          )}
-
-          <div className="space-y-2">
-            <Label htmlFor="add-item-name">{(list && NAME_LABELS[presetForIcon(list.icon)?.key ?? '']) || 'Name'}</Label>
-            <Input
-              id="add-item-name"
-              placeholder={hasLocation ? 'Place name' : 'Item name'}
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setProblem(null);
-              }}
-            />
-          </div>
-
-          {initialPlace && !hasLocation && (
-            <p className="text-xs text-muted-foreground">{dest.label} doesn't keep locations, so only the name is saved.</p>
-          )}
-
-          {hasLocation && (
-            <div className="space-y-2">
-              <Label htmlFor="add-item-address">Address</Label>
-              <Input
-                id="add-item-address"
-                placeholder="123 Main St, City"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-              />
-            </div>
-          )}
-
-          {/* Status: To Go / Been There for places, the list's own statuses otherwise. */}
-          {dest.kind === 'custom' ? (
-            sortedStatuses.length > 0 && (
-              <div className="space-y-2">
-                <Label>Status</Label>
-                {sortedStatuses.length <= 3 ? (
-                  <Tabs value={selectedCustomStatusId} onValueChange={setCustomStatusId}>
-                    <TabsList className="w-full">
-                      {sortedStatuses.map((s) => (
-                        <TabsTrigger key={s.id} value={s.id} className="flex-1 truncate">
-                          {s.name}
-                        </TabsTrigger>
-                      ))}
-                    </TabsList>
-                  </Tabs>
-                ) : (
-                  <Select value={selectedCustomStatusId} onValueChange={setCustomStatusId}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {sortedStatuses.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-            )
-          ) : (
-            <div className="space-y-2">
-              <Label>Status</Label>
-              <Tabs value={placeStatus} onValueChange={(v) => setPlaceStatus(v as 'to_go' | 'went_to')}>
-                <TabsList className="w-full">
-                  <TabsTrigger value="to_go" className="flex-1">
-                    To Go
-                  </TabsTrigger>
-                  <TabsTrigger value="went_to" className="flex-1">
-                    Been There
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </div>
-          )}
-
-          {dest.kind === 'restaurants' && folders.length > 0 && (
-            <div className="space-y-2">
-              <Label>Types</Label>
-              <TagMultiSelect options={folders} value={folderIds} onChange={setFolderIds} />
-            </div>
-          )}
-          {dest.kind === 'restaurants' && cuisineOk && <CuisineField value={cuisine} onChange={setCuisine} />}
-          {dest.kind === 'custom' && types.length > 0 && (
-            <div className="space-y-2">
-              <Label>Types</Label>
-              <TagMultiSelect options={types} value={typeIds} onChange={setTypeIds} />
-            </div>
-          )}
-
-          {/* Rating: My Restaurants only rates places you've been to. */}
-          {ratingScale && !(dest.kind === 'restaurants' && placeStatus === 'to_go') && (
-            <div className="space-y-3">
-              {ratingScale === 'ten' && (
-                <>
-                  <Label>Rating: {rating ?? 'Not rated'}/10</Label>
-                  <Slider value={[rating ?? 5]} onValueChange={(v) => setRating(v[0])} min={0} max={10} step={1} />
-                </>
-              )}
-              {ratingScale === 'five' && (
-                <>
-                  <Label>Rating: {rating ? `${rating}/5` : 'Not rated'}</Label>
-                  <StarRatingPicker value={rating} onChange={setRating} />
-                </>
-              )}
-              {ratingScale === 'manual' && (
-                <>
-                  <Label htmlFor="add-item-rating">Rating</Label>
-                  <Input
-                    id="add-item-rating"
-                    type="number"
-                    inputMode="decimal"
-                    step="any"
-                    placeholder="e.g. 8.5"
-                    value={ratingManual}
-                    onChange={(e) => setRatingManual(e.target.value)}
-                  />
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Less common details stay folded away so a quick add is quick. */}
-          {(priceMode || hasNotes || hasPhotos) && (
-            <div className="rounded-lg border">
-              <button
-                type="button"
-                onClick={() => setMoreOpen((o) => !o)}
-                aria-expanded={moreOpen}
-                className="flex w-full items-center justify-between px-3 py-2.5 text-sm font-medium"
-              >
-                <span>
-                  More details
-                  <span className="ml-1.5 font-normal text-muted-foreground">
-                    {[priceMode && 'price', hasNotes && 'notes', hasPhotos && 'photos'].filter(Boolean).join(', ')}
-                  </span>
-                </span>
-                <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
+          </SelectContent>
+        </Select>
+        <p id="add-item-destination-hint" className="sr-only">
+          {destinationsFailed ? "Couldn't load your lists - you can still add to My Restaurants." : destinationSummary}
+        </p>
+        {destinationsFailed && <p className="mt-1 text-xs text-muted-foreground">Couldn’t load your lists - you can still add to My Restaurants.</p>}
+        {shortcuts.length > 1 && (
+          <div role="group" aria-label="Recent lists" className="no-scrollbar -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4">
+            {shortcuts.map((d) => (
+              <button key={d.key} type="button" aria-pressed={d.key === dest.key} disabled={saving} onClick={() => setDestKey(d.key)}
+                className={`flex h-11 max-w-[11rem] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors ${
+                  d.key === dest.key ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}`}>
+                <span aria-hidden>{d.icon}</span><span className="truncate">{d.label}</span>
               </button>
-              {moreOpen && (
-                <div className="space-y-4 border-t px-3 pb-3 pt-3">
-                  {priceMode === 'dollar' && (
-                    <div className="space-y-1">
-                      <Label>
-                        Price: {priceLevel ? `${'$'.repeat(priceLevel)} (${PRICE_LABELS[priceLevel - 1]})` : 'Not set'}
-                      </Label>
-                      <PriceLevelPicker value={priceLevel} onChange={setPriceLevel} labels={PRICE_LABELS} />
-                    </div>
-                  )}
-                  {priceMode === 'manual' && (
-                    <div className="space-y-2">
-                      <Label htmlFor="add-item-price">Price</Label>
-                      <Input
-                        id="add-item-price"
-                        type="number"
-                        inputMode="decimal"
-                        step="any"
-                        placeholder="e.g. 12.50"
-                        value={priceManual}
-                        onChange={(e) => setPriceManual(e.target.value)}
-                      />
-                    </div>
-                  )}
-                  {hasNotes && (
-                    <div className="space-y-2">
-                      <Label htmlFor="add-item-notes">Notes</Label>
-                      <Textarea
-                        id="add-item-notes"
-                        placeholder="What to order, who recommended it…"
-                        className="resize-none"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                      />
-                    </div>
-                  )}
-                  {hasPhotos && (
-                    <div className="space-y-2">
-                      <Label>
-                        Photos ({photos.length}/{MAX_IMAGES_PER_ITEM})
-                      </Label>
-                      <PhotoCapNote count={photos.length} max={MAX_IMAGES_PER_ITEM} />
-                      <div className="grid grid-cols-4 gap-2">
-                        {photoPreviews.map((src, i) => (
-                          <div key={i} className="relative aspect-square">
-                            <img src={src} alt="" className="h-full w-full rounded-lg object-cover" />
-                            <button
-                              type="button"
-                              onClick={() => removePhoto(i)}
-                              aria-label="Remove photo"
-                              className="absolute -right-2 -top-2 rounded-full bg-destructive p-1 text-destructive-foreground"
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          </div>
-                        ))}
-                        {photos.length < MAX_IMAGES_PER_ITEM && (
-                          <button
-                            type="button"
-                            onClick={() => void photoPicker.openPicker()}
-                            disabled={photoPicker.preparing}
-                            aria-busy={photoPicker.preparing}
-                            aria-label="Add photos"
-                            className="aspect-square border-2 border-dashed border-muted rounded-lg flex items-center justify-center cursor-pointer hover:border-primary transition-colors disabled:cursor-default disabled:opacity-60"
-                          >
-                            {photoPicker.preparing ? (
-                              <Spinner className="h-5 w-5 animate-spin text-muted-foreground" />
-                            ) : (
-                              <ImagePlus className="h-6 w-6 text-muted-foreground" />
-                            )}
-                          </button>
-                        )}
-                        {isNative() && photos.length < MAX_IMAGES_PER_ITEM && (
-                          <button
-                            type="button"
-                            aria-label="Take photo"
-                            onClick={() => void photoPicker.takePhoto()}
-                            disabled={photoPicker.preparing}
-                            className="flex aspect-square items-center justify-center rounded-lg border-2 border-dashed border-muted transition-colors hover:border-primary"
-                          >
-                            <Camera className="h-6 w-6 text-muted-foreground" />
-                          </button>
-                        )}
-                        <input
-                          ref={photoPicker.inputRef}
-                          type="file"
-                          accept="image/*"
-                          multiple
-                          onChange={photoPicker.onInputChange}
-                          className="hidden"
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+            ))}
+          </div>
+        )}
+      </div>
 
-        {/* Pinned to the bottom of the dialog (which already sits inside the
-            safe areas) so Add stays reachable however long the form gets,
-            including while the keyboard is up. */}
-        <div className="sticky bottom-0 z-10 space-y-2 border-t bg-background px-6 pb-4 pt-3">
-          {dest.kind === 'custom' && !statusesReady && (
-            !statusesQuery.isFetching && (statusesQuery.isError || statusesMissing) ? (
-              <div role="alert" className="space-y-2 text-sm text-destructive">
-                <p>{statusesMissing
-                  ? 'This list has no statuses. Open the list and add a status before adding items.'
-                  : "Couldn't load this list's statuses. Try again before adding an item."}</p>
-                <Button type="button" variant="outline" size="sm" disabled={statusesQuery.isFetching} onClick={() => void statusesQuery.refetch()}>
-                  Try loading statuses again
-                </Button>
-              </div>
-            ) : (
-              <p role="status" className="text-sm text-muted-foreground">Loading list statuses…</p>
-            )
-          )}
-          {problem && (
-            <p role="alert" className="flex items-start gap-1.5 text-sm text-destructive">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{problem}</span>
-            </p>
-          )}
-          <Button className="w-full" onClick={() => void handleSave()} disabled={saving || !name.trim() || !statusesReady || loadingDestinations}>
-            {saving && <Spinner className="mr-2 h-4 w-4 animate-spin" />}
-            <span className="truncate">Add to {dest.label}</span>
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+      {initialPlace && !hasLocation && (
+        <p className="mb-2 text-xs text-muted-foreground">{dest.label} doesn't keep locations, so only the name is saved.</p>
+      )}
+
+      <EditorFields
+        nameLabel={nameLabel}
+        name={name}
+        onName={(v) => { setName(v); setProblem(null); setNameError(null); }}
+        nameError={nameError}
+        // Searching is for finding the place; a starting place is already found.
+        places={hasLocation && !initialPlace ? places : null}
+        location={hasLocation ? (address.trim() || undefined) : null}
+        statuses={statusOptions}
+        statusId={statusValue}
+        onStatus={onStatus}
+        types={isRestaurants ? folders : types}
+        typeIds={isRestaurants ? folderIds : typeIds}
+        onTypes={isRestaurants ? setFolderIds : setTypeIds}
+        price={priceMode === 'manual'
+          ? <NumberField id="add-item-price" label="Price" value={priceManual} onChange={setPriceManual} placeholder="e.g. 12.50" />
+          : priceMode === 'dollar' ? <PriceSegments value={priceLevel} onChange={setPriceLevel} labels={PRICE_LABELS} /> : null}
+        rating={!showRating ? null : ratingScale === 'manual'
+          ? <NumberField id="add-item-rating" label="Rating" value={ratingManual} onChange={setRatingManual} placeholder="e.g. 8.5" />
+          : ratingScale === 'five'
+            ? <Stepper label="Rating" value={rating} onChange={setRating} min={1} max={5} start={4} format={(v) => `${v} ★`} field="Rating /5" />
+            : <Stepper label="Rating" value={rating} onChange={setRating} min={0} max={10} start={7} format={(v) => `${v}/10`} field="Rating /10" />}
+        notes={hasNotes ? notesSummary(notes) ?? '' : null}
+        photos={hasPhotos ? photoSummary(photos.length) ?? '' : null}
+        details={null}
+        extraRows={isRestaurants && cuisineOk ? <CuisineRow value={cuisine} /> : undefined}
+      />
+    </EditorShell>
   );
+}
+
+function CuisineRow({ value }: { value: string }) {
+  const pages = useEditorPages();
+  return <SummaryRow icon={<ChevronDown className="h-4 w-4 -rotate-90" />} label="Cuisine" summary={value.trim() || undefined} empty="Add cuisine" onClick={() => pages.open('cuisine')} testId="row-cuisine" />;
 }

@@ -47,8 +47,16 @@ const CASCADES: Record<string, { table: string; fk: string; action: 'delete' | '
   custom_list_statuses: [{ table: 'custom_list_items', fk: 'status_id', action: 'null' }],
   custom_list_types: [{ table: 'custom_list_items', fk: 'type_id', action: 'null' }],
   restaurants: [{ table: 'restaurant_images', fk: 'restaurant_id', action: 'delete' }],
-  shared_lists: [{ table: 'shared_list_items', fk: 'list_id', action: 'delete' }],
-  shared_list_items: [{ table: 'shared_list_item_comments', fk: 'item_id', action: 'delete' }],
+  shared_lists: [
+    { table: 'shared_list_items', fk: 'list_id', action: 'delete' },
+    { table: 'shared_list_statuses', fk: 'list_id', action: 'delete' },
+    { table: 'shared_list_types', fk: 'list_id', action: 'delete' },
+  ],
+  shared_list_items: [
+    { table: 'shared_list_item_comments', fk: 'item_id', action: 'delete' },
+    { table: 'shared_list_item_images', fk: 'item_id', action: 'delete' },
+  ],
+  shared_list_statuses: [{ table: 'shared_list_items', fk: 'status_id', action: 'null' }],
   folders: [],
 };
 

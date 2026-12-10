@@ -24,6 +24,7 @@ import {
   type AddDestination,
 } from '@/lib/addDestinations';
 import { saveCustomListItem, saveRestaurant, saveSharedListItem, type SaveResult } from '@/lib/listItemSave';
+import { fetchSharedList, type SharedList } from '@/lib/sharedLists';
 
 // Radix's Slider (the 10-point rating) measures itself; jsdom has no ResizeObserver.
 globalThis.ResizeObserver ??= class {
@@ -47,6 +48,10 @@ vi.mock('@/lib/addDestinations', async (original) => ({
   fetchAddDestinations: vi.fn(), fetchListStatuses: vi.fn(), fetchListTypes: vi.fn(),
   fetchFolders: vi.fn(), readLastDestination: vi.fn(), rememberDestination: vi.fn(),
 }));
+vi.mock('@/lib/sharedLists', async (original) => ({
+  ...await original<typeof import('@/lib/sharedLists')>(),
+  fetchSharedList: vi.fn(),
+}));
 vi.mock('@/lib/listItemSave', async (original) => ({
   ...await original<typeof import('@/lib/listItemSave')>(),
   saveCustomListItem: vi.fn(), saveRestaurant: vi.fn(), saveSharedListItem: vi.fn(),
@@ -69,6 +74,16 @@ const wishList: CustomList = {
 };
 const custom = (list: CustomList): AddDestination => ({ kind: 'custom', key: `custom:${list.id}`, label: list.name, icon: list.icon, list });
 const shared: AddDestination = { kind: 'shared', key: 'shared:s1', label: 'Date nights', icon: '👥', listId: 's1', partnerName: 'Sam' };
+
+// CP15.1: a shared list has its own settings, like a personal list (price $, rating 1-10, no photos here).
+const sharedList = {
+  ...listBase, id: 's1', name: 'Date nights', icon: '🍽️', rating_mode: 'scale_10', show_photos: false,
+  kind: 'shared', user_a: 'owner', user_b: 'sam', v2: true,
+} as SharedList;
+const SHARED_STATUSES = [
+  { id: 'st-togo', name: 'To Go', sort_order: 0, meaning: 'wish' as const },
+  { id: 'st-been', name: 'Been There', sort_order: 1, meaning: 'done' as const },
+];
 
 const STATUSES: Record<string, { id: string; name: string; sort_order: number }[]> = {
   coffee: [{ id: 'try', name: 'Want to try', sort_order: 0 }, { id: 'been', name: 'Been', sort_order: 1 }],
@@ -102,6 +117,7 @@ beforeEach(() => {
   vi.mocked(saveCustomListItem).mockResolvedValue(saved);
   vi.mocked(saveRestaurant).mockResolvedValue(saved);
   vi.mocked(saveSharedListItem).mockResolvedValue(saved);
+  vi.mocked(fetchSharedList).mockResolvedValue({ list: sharedList, statuses: SHARED_STATUSES, types: [] });
 });
 
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -124,26 +140,24 @@ async function chooseList(label: string) {
   await u.click(await screen.findByRole('option', { name: new RegExp(label) }));
   await screen.findByRole('button', { name: `Add to ${label}` });
 }
-async function expandMore() {
-  const more = screen.queryByRole('button', { name: /More details/ });
-  if (more && more.getAttribute('aria-expanded') === 'false') fireEvent.click(more);
-}
-
 /**
- * Which fields a form shows, by label, normalised so the Home-origin form
- * and the in-list form can be compared ("Rating: Not rated/10" -> "Rating /10").
+ * Which fields a form shows. CP15.1: every editor marks its sections with data-field (the same names
+ * as before: "Rating /10", "Price $", ...), so the Home-origin form and the in-list form compare directly.
  */
 function fieldsShown(root: HTMLElement = document.body): string[] {
-  const labels = Array.from(root.querySelectorAll('label')).map((l) => (l.textContent ?? '').trim());
-  const fields = new Set<string>();
-  for (const text of labels) {
-    if (/^Rating/.test(text)) fields.add(text.includes('/10') ? 'Rating /10' : text.includes('/5') || /Not rated$/.test(text) ? 'Rating /5' : 'Rating typed');
-    else if (/^Price/.test(text)) fields.add(text.includes('$') || /Not set/.test(text) ? 'Price $' : 'Price typed');
-    else if (/^Photos/.test(text)) fields.add('Photos');
-    else if (/^(Name|Address|Status|Types|Notes|Search)$/.test(text)) fields.add(text);
-  }
-  return [...fields].sort();
+  return [...new Set(Array.from(root.querySelectorAll('[data-field]')).map((e) => e.getAttribute('data-field')!))].sort();
 }
+
+/** The address, as its summary row shows it. */
+const addressShown = () => screen.getByTestId('row-location').textContent ?? '';
+const status = (name: string) => screen.findByRole('radio', { name });
+/** Notes live on their own page: open it, type, come back. */
+function typeNotes(text: string) {
+  fireEvent.click(screen.getByTestId('row-notes'));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Notes' }), { target: { value: text } });
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+}
+const notesShown = () => screen.getByTestId('row-notes').textContent ?? '';
 
 const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
 
@@ -153,22 +167,21 @@ describe('Home-origin Add to a list', () => {
     expect(await screen.findByRole('heading', { name: 'Add to a list' })).toBeTruthy();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     expect(value('Name')).toBe('Sawada Coffee');
-    expect(value('Address')).toBe(sawada.address);
+    expect(addressShown()).toContain(sawada.address);
     // Nothing is saved until the user presses Add.
     expect(saveRestaurant).not.toHaveBeenCalled();
     expect(saveCustomListItem).not.toHaveBeenCalled();
     // The place is already found, so no place search.
-    expect(screen.queryByLabelText('Search')).toBeNull();
+    expect(document.querySelector('[data-field="Search"]')).toBeNull();
   });
 
   it('My Restaurants: To Go / Been There, its types, rating once Been There, price/notes/photos', async () => {
     openFromHome();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
-    expect(screen.getByRole('tab', { name: 'To Go' })).toBeTruthy();
+    expect(await status('To Go')).toBeTruthy();
     expect(await screen.findByText('Cafe')).toBeTruthy();
-    expect(screen.queryByText(/^Rating/)).toBeNull(); // To Go isn't rated, as in My Restaurants
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Been There' }));
-    await expandMore();
+    expect(document.querySelector('[data-field^="Rating"]')).toBeNull(); // To Go isn't rated, as in My Restaurants
+    fireEvent.click(await status('Been There'));
     expect(fieldsShown()).toEqual(['Address', 'Name', 'Notes', 'Photos', 'Price $', 'Rating /10', 'Status', 'Types']);
   });
 
@@ -176,20 +189,18 @@ describe('Home-origin Add to a list', () => {
     openFromHome();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     await chooseList('Coffee Shops');
-    expect(await screen.findByRole('tab', { name: 'Want to try' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Been' })).toBeTruthy();
+    expect(await status('Want to try')).toBeTruthy();
+    expect(await status('Been')).toBeTruthy();
     expect(await screen.findByText('Espresso')).toBeTruthy();
-    await expandMore();
     expect(fieldsShown()).toEqual(['Address', 'Name', 'Notes', 'Price $', 'Rating /5', 'Status', 'Types']);
-    expect(value('Address')).toBe(sawada.address); // still filled in
+    expect(addressShown()).toContain(sawada.address); // still filled in
   });
 
   it('Books list: no location or price, 10-point rating, notes and photos; name kept', async () => {
     openFromHome();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     await chooseList('Books');
-    await screen.findByRole('tab', { name: 'Want to Read' });
-    await expandMore();
+    await status('Want to Read');
     expect(fieldsShown()).toEqual(['Name', 'Notes', 'Photos', 'Rating /10', 'Status', 'Types']);
     expect(screen.getByText("Books doesn't keep locations, so only the name is saved.")).toBeTruthy();
     expect(value('Name')).toBe('Sawada Coffee');
@@ -199,18 +210,31 @@ describe('Home-origin Add to a list', () => {
     openFromHome();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     await chooseList('Gift ideas');
-    await screen.findByRole('tab', { name: 'Idea' });
-    await expandMore();
-    expect(fieldsShown()).toEqual(['Address', 'Name', 'Price typed', 'Status']);
+    // One status: nothing to choose, so no status control (the item goes to "Idea").
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add to Gift ideas' }).hasAttribute('disabled')).toBe(false));
+    expect(fieldsShown()).toEqual(['Address', 'Name', 'Price typed']);
   });
 
-  it('shared list: To Go / Been There, price and notes (what shared lists support)', async () => {
+  it('shared list: its own statuses and fields, as from inside it (CP15.1)', async () => {
     openFromHome();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     await chooseList('Date nights');
-    await expandMore();
-    expect(fieldsShown()).toEqual(['Address', 'Name', 'Notes', 'Price $', 'Status']);
+    await status('To Go');
+    expect(fieldsShown()).toEqual(['Address', 'Name', 'Notes', 'Price $', 'Rating /10', 'Status']);
     expect(screen.getByText('Shared with Sam')).toBeTruthy();
+  });
+
+  it('shared list: the same fields as adding from inside it', async () => {
+    const { unmount } = render(wrap(
+      <AddCustomListItemDialog open onOpenChange={() => {}} onSuccess={() => {}} list={sharedList} statuses={SHARED_STATUSES} types={[]} />,
+    ));
+    const expected = fieldsShown().filter((f) => f !== 'Search');
+    unmount();
+    openFromHome();
+    await screen.findByRole('button', { name: 'Add to My Restaurants' });
+    await chooseList('Date nights');
+    await status('To Go');
+    expect(fieldsShown()).toEqual(expected);
   });
 });
 
@@ -236,8 +260,8 @@ describe('same fields as adding from inside the list', () => {
     openFromHome();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     await chooseList(label);
-    await screen.findByRole('tab', { name: firstStatus });
-    await expandMore();
+    await waitFor(() => expect(screen.getByRole('button', { name: `Add to ${label}` }).hasAttribute('disabled')).toBe(false));
+    void firstStatus;
     expect(fieldsShown()).toEqual(expected);
   });
 });
@@ -247,9 +271,10 @@ describe('saving', () => {
     openFromHome();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     await chooseList('Coffee Shops');
-    fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Been' }));
+    fireEvent.click(await status('Been'));
     fireEvent.click(await screen.findByText('Pour-over'));
-    fireEvent.click(screen.getByRole('button', { name: '4 stars' }));
+    // The rating starts at 4 stars on the first tap.
+    fireEvent.click(screen.getByRole('button', { name: 'Raise rating' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add to Coffee Shops' }));
     await waitFor(() => expect(saveCustomListItem).toHaveBeenCalledTimes(1));
     const [uid, list, item, fields] = vi.mocked(saveCustomListItem).mock.calls[0];
@@ -262,7 +287,7 @@ describe('saving', () => {
   it('saves to My Restaurants with status, types, rating and Apple category', async () => {
     openFromHome();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Been There' }));
+    fireEvent.click(await status('Been There'));
     fireEvent.click(await screen.findByText('Cafe'));
     fireEvent.click(screen.getByRole('button', { name: 'Add to My Restaurants' }));
     await waitFor(() => expect(saveRestaurant).toHaveBeenCalledTimes(1));
@@ -293,18 +318,22 @@ describe('saving', () => {
     openFromHome();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     await chooseList('Date nights');
+    fireEvent.click(await status('Been There'));
     fireEvent.click(screen.getByRole('button', { name: 'Add to Date nights' }));
     await waitFor(() => expect(saveSharedListItem).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(saveSharedListItem).mock.calls[0].slice(0, 3)).toEqual([
-      'owner', 's1', expect.objectContaining({ name: 'Sawada Coffee', picked: expect.objectContaining({ applePlaceId: 'A1' }) }),
-    ]);
+    const [uid, list, item, fields, statuses] = vi.mocked(saveSharedListItem).mock.calls[0];
+    expect(uid).toBe('owner');
+    expect(list).toMatchObject({ id: 's1', kind: 'shared' });
+    expect(item).toMatchObject({ name: 'Sawada Coffee', picked: expect.objectContaining({ applePlaceId: 'A1' }) });
+    expect(fields).toMatchObject({ statusId: 'st-been', typeIds: [] });
+    expect(statuses).toBe(SHARED_STATUSES);
   });
 
   it('does not store a location on a list that has none', async () => {
     openFromHome();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     await chooseList('Books');
-    await screen.findByRole('tab', { name: 'Want to Read' });
+    await status('Want to Read');
     fireEvent.click(screen.getByRole('button', { name: 'Add to Books' }));
     await waitFor(() => expect(saveCustomListItem).toHaveBeenCalledTimes(1));
     expect(vi.mocked(saveCustomListItem).mock.calls[0][2]).toMatchObject({
@@ -318,13 +347,12 @@ describe('saving', () => {
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     await chooseList('Coffee Shops');
     fireEvent.click(await screen.findByText('Espresso'));
-    await expandMore();
-    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Get the Mean Mug' } });
+    typeNotes('Get the Mean Mug');
     fireEvent.click(screen.getByRole('button', { name: 'Add to Coffee Shops' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/Couldn't add to Coffee Shops: network down/);
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
     expect(value('Name')).toBe('Sawada Coffee');
-    expect(value('Notes')).toBe('Get the Mean Mug');
+    expect(notesShown()).toContain('Get the Mean Mug');
     fireEvent.click(screen.getByRole('button', { name: 'Add to Coffee Shops' }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(vi.mocked(saveCustomListItem).mock.calls[1][3]).toMatchObject({ typeIds: ['espresso'], notes: 'Get the Mean Mug' });
@@ -347,18 +375,17 @@ describe('switching lists', () => {
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     await chooseList('Coffee Shops');
     fireEvent.click(await screen.findByText('Espresso'));
-    fireEvent.click(screen.getByRole('button', { name: '4 stars' }));
-    await expandMore();
-    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Oat milk' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Raise rating' }));
+    typeNotes('Oat milk');
 
     await chooseList('Books'); // 10-point scale: the 5-star rating can't carry over
-    await screen.findByRole('tab', { name: 'Want to Read' });
-    expect(screen.getByText('Rating: Not rated/10')).toBeTruthy();
-    expect(value('Notes')).toBe('Oat milk');
+    await status('Want to Read');
+    expect(screen.getByRole('button', { name: 'Rating: not set. Tap to set' })).toBeTruthy();
+    expect(notesShown()).toContain('Oat milk');
 
     await chooseList('Coffee Shops');
-    await screen.findByRole('tab', { name: 'Want to try' });
-    expect(value('Address')).toBe(sawada.address); // kept while hidden on Books
+    await status('Want to try');
+    expect(addressShown()).toContain(sawada.address); // kept while hidden on Books
     fireEvent.click(screen.getByRole('button', { name: 'Add to Coffee Shops' }));
     await waitFor(() => expect(saveCustomListItem).toHaveBeenCalledTimes(1));
     expect(vi.mocked(saveCustomListItem).mock.calls[0][3]).toMatchObject({ typeIds: [], rating: null, notes: 'Oat milk', statusId: 'try' });
@@ -378,7 +405,8 @@ describe('existing flows', () => {
     expect(await screen.findByRole('heading', { name: 'Add item' })).toBeTruthy();
     await screen.findByRole('button', { name: 'Add to My Restaurants' });
     expect(value('Name')).toBe('');
-    expect(screen.getByLabelText('Search')).toBeTruthy();
+    // The name field searches Apple Maps.
+    expect(document.querySelector('[data-field="Search"]')).toBeTruthy();
   });
 
   it('nothing opens without a place', () => {

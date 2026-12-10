@@ -6,7 +6,8 @@ const CACHE_BUFFER_MS = 5 * 60 * 1000; // 5 minutes buffer before expiry
 
 // Every private image bucket in the app - both need signing since both
 // were created (or later switched to, in restaurant-images's case) private.
-export const IMAGE_BUCKETS = ['restaurant-images', 'custom-list-images'] as const;
+// CP15.1: 'shared-list-images' is private to the two members of a shared list (signed URLs only).
+export const IMAGE_BUCKETS = ['restaurant-images', 'custom-list-images', 'shared-list-images'] as const;
 export type ImageBucket = (typeof IMAGE_BUCKETS)[number];
 
 export interface StorageRef {

@@ -7,7 +7,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { usePlaceAutocomplete, type ResolvedPlace } from '@/hooks/usePlaceAutocomplete';
-import { saveCustomListItem } from '@/lib/listItemSave';
+import { saveCustomListItem, saveSharedListItem } from '@/lib/listItemSave';
+import { isSharedList, type SharedStatus } from '@/lib/sharedLists';
 import { blockedByContentFilter } from '@/lib/contentFilter';
 import { hapticSuccess } from '@/lib/haptics';
 import type { CustomList } from '@/components/lists/CreateListDialog';
@@ -90,9 +91,12 @@ export function QuickAddSheet({ open, onOpenChange, list, types, statuses, statu
     if (blockedByContentFilter(item.name)) return;
     if (!status) { setPhase({ kind: 'error', message: 'This list has no statuses yet. Add one in Customize first.', retry: () => setPhase({ kind: 'idle' }) }); return; }
     setPhase({ kind: 'saving', key });
-    const result = await saveCustomListItem(user.id, list, item, {
-      statusId: status.id, typeIds, priceLevel: null, priceManual: '', rating: null, ratingManual: '', notes: '', photos: [],
-    });
+    // CP15.1: shared lists save through the shared path (added-by, legacy status kept in step).
+    const result = isSharedList(list)
+      ? await saveSharedListItem(user.id, list, item, { statusId: status.id, typeIds }, statuses as SharedStatus[])
+      : await saveCustomListItem(user.id, list, item, {
+        statusId: status.id, typeIds, priceLevel: null, priceManual: '', rating: null, ratingManual: '', notes: '', photos: [],
+      });
     if (result.status === 'duplicate') {
       setPhase({ kind: 'error', message: `${item.name.trim()} is already on ${list.name}.`, retry: () => setPhase({ kind: 'idle' }) });
       return;
@@ -111,7 +115,10 @@ export function QuickAddSheet({ open, onOpenChange, list, types, statuses, statu
       action: {
         label: 'Undo',
         onClick: async () => {
-          const { error } = await supabase.from('custom_list_items').delete().eq('id', result.id);
+          const { error } = isSharedList(list)
+            // Undo removes only what this person just added.
+            ? await supabase.from('shared_list_items').delete().eq('id', result.id).eq('added_by', user.id)
+            : await supabase.from('custom_list_items').delete().eq('id', result.id);
           if (error) toast.error('Couldn’t undo. The item is still on the list.');
           else onSaved(result.id);
         },
@@ -155,7 +162,7 @@ export function QuickAddSheet({ open, onOpenChange, list, types, statuses, statu
           {types.length > 0 && (
             <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar" aria-label="Categories">
               {types.map((t) => (
-                <Chip key={t.id} active={typeIds.includes(t.id)} onClick={() => toggleType(t.id)}>
+                <Chip key={t.id} active={typeIds.includes(t.id)} onClick={() => toggleType(t.id)} className="h-11">
                   {t.icon && <span className="mr-1.5" aria-hidden>{t.icon}</span>}{t.name}
                 </Chip>
               ))}

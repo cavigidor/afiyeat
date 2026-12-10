@@ -384,3 +384,35 @@ export function uploadCustomListPhotos(
     options,
   );
 }
+
+/**
+ * CP15.1: attach photos to a shared-list item. Objects go to the PRIVATE 'shared-list-images' bucket at
+ * <list id>/<item id>/<file>, which only the list's two members can read (signed URLs); records go to
+ * shared_list_item_images (at most 5 per item, checked by the database too).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const untyped = () => supabase as unknown as { from: (t: string) => any };
+export function uploadSharedListPhotos(
+  userId: string,
+  listId: string,
+  itemId: string,
+  files: File[],
+  options?: AttachOptions,
+): Promise<PhotoUploadResult> {
+  return attachPhotos(
+    {
+      bucket: 'shared-list-images',
+      insert: (row) =>
+        untyped()
+          .from('shared_list_item_images')
+          .insert({ id: row.id, item_id: itemId, list_id: listId, user_id: userId, image_url: row.image_url })
+          .select('id, image_url')
+          .single(),
+      find: (id) => untyped().from('shared_list_item_images').select('id, image_url').eq('id', id).maybeSingle(),
+    },
+    listId, // the first folder is the list: that's what the storage policy checks membership against
+    itemId,
+    files,
+    options,
+  );
+}

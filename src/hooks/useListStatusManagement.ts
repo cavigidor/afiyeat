@@ -8,7 +8,13 @@ export interface ManagedListStatus {
   id: string;
   name: string;
   sort_order?: number | null;
+  /** Shared lists (CP15.1): what the status means, separate from its name. Absent on personal lists. */
+  meaning?: 'wish' | 'done' | 'other';
 }
+
+type Meaning = NonNullable<ManagedListStatus['meaning']>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const untyped = () => supabase as unknown as { from: (t: string) => any };
 
 // Add/rename/delete/reorder for a list's own custom statuses - same shape
 // as useListTypeManagement, minus color/icon (a status is just a label and
@@ -19,8 +25,12 @@ export function useListStatusManagement(
   listId: string,
   statuses: ManagedListStatus[],
   onStatusesChange: () => void,
+  /** CP15.1: a two-person shared list (its own tables; each status has a meaning). */
+  shared = false,
 ) {
   const { user } = useAuth();
+  const table = () => (shared ? untyped().from('shared_list_statuses') : supabase.from('custom_list_statuses'));
+  const [newMeaning, setNewMeaning] = useState<Meaning>('wish');
   const [isAdding, setIsAdding] = useState(false);
   const [newStatusName, setNewStatusName] = useState('');
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
@@ -40,17 +50,19 @@ export function useListStatusManagement(
       1 + sortedStatuses.reduce((max, s) => Math.max(max, s.sort_order ?? -1), -1);
 
     try {
-      const { error } = await supabase.from('custom_list_statuses').insert({
+      const { error } = await table().insert({
         list_id: listId,
         user_id: user.id,
         name: newStatusName.trim(),
         sort_order: nextOrder,
+        ...(shared ? { meaning: newMeaning } : {}),
       });
 
       if (error) throw error;
 
       toast.success('Status added!');
       setNewStatusName('');
+      setNewMeaning('wish');
       setIsAdding(false);
       onStatusesChange();
     } catch (error) {
@@ -73,10 +85,8 @@ export function useListStatusManagement(
     if (!editingStatusId || !editName.trim()) return;
 
     try {
-      const { error } = await supabase
-        .from('custom_list_statuses')
-        .update({ name: editName.trim() })
-        .eq('id', editingStatusId);
+      // Renaming changes the label only; on a shared list the meaning (and every item's completion) stays.
+      const { error } = await table().update({ name: editName.trim() }).eq('id', editingStatusId);
 
       if (error) throw error;
 
@@ -93,15 +103,33 @@ export function useListStatusManagement(
   // first in order (excluding the one being deleted) before the row is
   // actually removed - the DB's ON DELETE SET NULL would otherwise leave
   // those items with no status at all.
+  /** Where a deleted status's items go: on a shared list, the first other status with the same meaning. */
+  const fallbackFor = (id: string) => {
+    const gone = sortedStatuses.find((s) => s.id === id);
+    const others = sortedStatuses.filter((s) => s.id !== id);
+    return (shared && gone ? others.find((s) => s.meaning === gone.meaning) : undefined) ?? others[0] ?? null;
+  };
+  /** Why a status can't be deleted (or its meaning changed), or null. */
+  const lastOfMeaning = (id: string) => {
+    const s = sortedStatuses.find((x) => x.id === id);
+    if (!shared || !s || s.meaning === 'other') return null;
+    return sortedStatuses.some((x) => x.id !== id && x.meaning === s.meaning)
+      ? null
+      : `A shared list needs at least one ${s.meaning === 'wish' ? '“want to”' : '“done”'} status.`;
+  };
+
   const handleDeleteStatus = async (id: string) => {
     if (sortedStatuses.length <= 1) {
       toast.error('A list needs at least one status');
       return;
     }
+    const blocked = lastOfMeaning(id);
+    if (blocked) { toast.error(blocked); return; }
 
     try {
-      const fallback = sortedStatuses.find((s) => s.id !== id);
-      if (fallback) {
+      const fallback = fallbackFor(id);
+      // Shared lists: the database moves the items itself (to the same meaning), in the same step.
+      if (fallback && !shared) {
         const { error: reassignError } = await supabase
           .from('custom_list_items')
           .update({ status_id: fallback.id })
@@ -109,7 +137,7 @@ export function useListStatusManagement(
         if (reassignError) throw reassignError;
       }
 
-      const { error } = await supabase.from('custom_list_statuses').delete().eq('id', id);
+      const { error } = await table().delete().eq('id', id);
       if (error) throw error;
       toast.success('Status deleted');
       onStatusesChange();
@@ -130,8 +158,8 @@ export function useListStatusManagement(
 
     try {
       const [{ error: e1 }, { error: e2 }] = await Promise.all([
-        supabase.from('custom_list_statuses').update({ sort_order: neighborOrder }).eq('id', current.id),
-        supabase.from('custom_list_statuses').update({ sort_order: currentOrder }).eq('id', neighbor.id),
+        table().update({ sort_order: neighborOrder }).eq('id', current.id),
+        table().update({ sort_order: currentOrder }).eq('id', neighbor.id),
       ]);
       if (e1 || e2) throw e1 || e2;
       onStatusesChange();
@@ -140,8 +168,25 @@ export function useListStatusManagement(
     }
   };
 
+  /** Shared lists: change what a status means, on purpose (its items' completion follows). */
+  const setMeaning = async (id: string, meaning: Meaning) => {
+    const current = sortedStatuses.find((s) => s.id === id);
+    if (!shared || !current || current.meaning === meaning) return;
+    const blocked = lastOfMeaning(id);
+    if (blocked) { toast.error(blocked); return; }
+    const { error } = await table().update({ meaning }).eq('id', id);
+    if (error) { toast.error(errorMessage(error, 'Failed to update status')); return; }
+    toast.success(meaning === 'done' ? `${current.name} now counts as done` : meaning === 'wish' ? `${current.name} now counts as “want to”` : `${current.name} now counts as neither`);
+    onStatusesChange();
+  };
+
   return {
     sortedStatuses,
+    newMeaning,
+    setNewMeaning,
+    fallbackFor,
+    lastOfMeaning,
+    setMeaning,
     isAdding,
     setIsAdding,
     newStatusName,

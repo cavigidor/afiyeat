@@ -29,13 +29,17 @@ interface ItemSheetProps {
   /** The list's preset fields and this item's values (owner-only). Only filled, shown fields appear. */
   fields?: FieldDef[] | null;
   values?: ItemValues;
+  /** CP15.1: the photo bucket (shared lists keep photos in their own private bucket). */
+  bucket?: 'custom-list-images' | 'shared-list-images';
+  /** CP15.1: shown under the item's details (shared lists: added by, visit date, comments). */
+  extra?: React.ReactNode;
 }
 
 /** One item, read at a glance, with the two things people do most: move it to another status, and edit it. */
-export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDelete, onMove, fields, values }: ItemSheetProps) {
+export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDelete, onMove, fields, values, bucket = 'custom-list-images', extra }: ItemSheetProps) {
   const [moving, setMoving] = useState<string | null>(null);
   const photos = list.show_photos ? item?.images ?? [] : [];
-  const { signedUrls } = useSignedImageUrls(photos.map((p) => p.image_url), 'custom-list-images');
+  const { signedUrls } = useSignedImageUrls(photos.map((p) => p.image_url), bucket);
   if (!item) return null;
   const cats = categoriesOf(item, types);
   const rating = formatRatingOf(item, list);
@@ -53,7 +57,7 @@ export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDele
 
   return (
     <Sheet open={!!item} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="bottom" showCloseButton={false} onOpenAutoFocus={(e) => e.preventDefault()} className="max-h-[90dvh] rounded-t-3xl px-4 pt-3 sm:mx-auto sm:max-w-lg">
+      <SheetContent side="bottom" showCloseButton={false} onOpenAutoFocus={(e) => e.preventDefault()} className="max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-3xl px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:max-w-lg">
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted" aria-hidden />
         {photos.length > 0 && (
           <div className="-mx-4 mb-3 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 no-scrollbar">
@@ -121,6 +125,8 @@ export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDele
             <p className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.notes}</p>
           </div>
         )}
+
+        {extra}
 
         <div className="mt-4 grid grid-cols-[1fr_auto] gap-2">
           <Button className="h-12 rounded-xl text-base" onClick={() => onEdit(item)}>

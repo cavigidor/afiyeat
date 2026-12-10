@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ImagePlus, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
@@ -57,9 +57,11 @@ interface ImageUploadSectionProps {
   /** The photos the place had when the dialog opened - shown until the live list loads. */
   existingImages: ExistingImage[];
   onImagesChange: () => void;
+  /** CP15.1: told how many photos there are, for the editor's summary row. */
+  onCount?: (n: number) => void;
 }
 
-export function ImageUploadSection({ restaurantId, existingImages, onImagesChange }: ImageUploadSectionProps) {
+export function ImageUploadSection({ restaurantId, existingImages, onImagesChange, onCount }: ImageUploadSectionProps) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [pendingCount, setPendingCount] = useState(0);
@@ -73,6 +75,8 @@ export function ImageUploadSection({ restaurantId, existingImages, onImagesChang
     queryFn: () => fetchRestaurantImages(restaurantId),
     placeholderData: existingImages,
   });
+
+  useEffect(() => { onCount?.(images.length); }, [images.length, onCount]);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: restaurantImagesKey(restaurantId) });

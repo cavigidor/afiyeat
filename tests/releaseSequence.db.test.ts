@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
 // CP15 final RC: the complete proposed production sequence (docs/release/cp15/PRODUCTION_CHECKLIST.md,
-// steps 3-9b), replayed in checklist order on every repository migration, each step applied twice (a
+// steps 3-9c), replayed in checklist order on every repository migration, each step applied twice (a
 // re-run must be harmless). Then the resulting database is checked as a whole: row security, grants,
 // which functions signed-out and ordinary callers can run, and that an older app's ordinary reads and
 // writes still work. Isolated (PGlite in-process): never connects anywhere.
@@ -26,6 +26,7 @@ export const SEQUENCE = [
   'apple_maps_cache_access.sql', // 8
   'passport_projection_cp10.sql', // 9
   'official_collections.sql', // 9b
+  'shared_lists_v2.sql', // 9c (CP15.1)
 ];
 
 const U = '7f000000-0000-4000-8000-000000000001';
@@ -69,7 +70,7 @@ describe('the complete sequence', () => {
   it('signed-out callers can\'t read or write the private tables through the API', async () => {
     // API-reachable privileges only. (Supabase's default table grants also include TRUNCATE, REFERENCES
     // and TRIGGER, which PostgREST can't exercise; see the production checklist, section 0.)
-    for (const t of ['feedback_submissions', 'official_collections', 'restaurant_owner_values', 'custom_list_item_owner_values', 'place_cache', 'terms_acceptances']) {
+    for (const t of ['feedback_submissions', 'official_collections', 'restaurant_owner_values', 'custom_list_item_owner_values', 'place_cache', 'terms_acceptances', 'shared_list_statuses', 'shared_list_types', 'shared_list_item_images']) {
       const exists = (await q(`SELECT to_regclass('public.${t}') r`))[0].r;
       expect(exists, t).toBeTruthy();
       const privs = await q<{ p: string }>(`SELECT privilege_type p FROM information_schema.role_table_grants
@@ -105,6 +106,16 @@ describe('the complete sequence', () => {
     // Making it private and visible again, as any list can (only official lists are held private).
     await as(U, () => q(`UPDATE custom_lists SET visibility = 'private' WHERE id = $1`, [list.id]));
     await as(U, () => q(`UPDATE custom_lists SET visibility = 'profile' WHERE id = $1`, [list.id]));
+  });
+
+  it('an older app keeps working with shared lists: create, add, mark visited (CP15.1)', async () => {
+    const B = '7f000000-0000-4000-8000-000000000002';
+    await q(`INSERT INTO auth.users (id, email) VALUES ($1, 'partner@example.test') ON CONFLICT DO NOTHING`, [B]);
+    const list = (await as(U, () => q<{ id: string }>(`INSERT INTO shared_lists (name, user_a, user_b) VALUES ('Old app shared', $1, $2) RETURNING id`, [U, B])))[0];
+    const item = (await as(B, () => q<{ id: string }>(`INSERT INTO shared_list_items (list_id, added_by, name, status) VALUES ($1, $2, 'Old item', 'to_go') RETURNING id`, [list.id, B])))[0];
+    await as(U, () => q(`UPDATE shared_list_items SET status = 'went_to', visited_at = now() WHERE id = $1`, [item.id]));
+    const row = (await as(B, () => q<{ status: string; meaning: string }>(`SELECT i.status, s.meaning FROM shared_list_items i JOIN shared_list_statuses s ON s.id = i.status_id WHERE i.id = $1`, [item.id])))[0];
+    expect(row).toEqual({ status: 'went_to', meaning: 'done' });
   });
 
   it('no new schedule is created by this sequence (the daily pushes stay off)', async () => {

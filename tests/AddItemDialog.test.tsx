@@ -122,10 +122,10 @@ describe('Add Item status retrieval', () => {
     vi.mocked(fetchAddDestinations).mockResolvedValue({ custom: [books, movies], shared: [] });
     vi.mocked(fetchListStatuses).mockImplementation((id) => id === 'books' ? Promise.resolve(statuses) : pending.promise);
     showDialog();
-    await screen.findByRole('tab', { name: 'Want to Read' });
+    await screen.findByRole('radio', { name: 'Want to Read' });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Dune' } });
     const user = userEvent.setup();
-    await user.click(screen.getByRole('combobox'));
+    await user.click(screen.getByRole('combobox', { name: 'Add to' }));
     await user.click(screen.getByRole('option', { name: /Movies/ }));
     await screen.findByText('Loading list statuses…');
     const button = screen.getByRole('button', { name: 'Add to Movies' }) as HTMLButtonElement;
@@ -142,7 +142,7 @@ describe('Add Item save feedback', () => {
   it('shows success when all attachments succeed', async () => {
     vi.mocked(saveCustomListItem).mockResolvedValue({ ...saved, photos: { uploaded: 2, failed: 0 } });
     const { onOpenChange } = showDialog();
-    await screen.findByRole('tab', { name: 'Want to Read' });
+    await screen.findByRole('radio', { name: 'Want to Read' });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Dune' } });
     fireEvent.click(addButton());
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
@@ -153,7 +153,7 @@ describe('Add Item save feedback', () => {
   it('warns about partial attachments without offering to insert the saved item again', async () => {
     vi.mocked(saveCustomListItem).mockResolvedValue({ ...saved, photos: { uploaded: 1, failed: 1 } });
     const { onOpenChange } = showDialog();
-    await screen.findByRole('tab', { name: 'Want to Read' });
+    await screen.findByRole('radio', { name: 'Want to Read' });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Dune' } });
     fireEvent.click(addButton());
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("1 photo couldn't be attached"), expect.anything()));
@@ -167,10 +167,14 @@ describe('Add Item save feedback', () => {
     const pending = deferred<SaveResult>();
     vi.mocked(saveCustomListItem).mockReturnValue(pending.promise);
     const { onOpenChange } = showDialog();
-    await screen.findByRole('tab', { name: 'Want to Read' });
+    await screen.findByRole('radio', { name: 'Want to Read' });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Dune' } });
     fireEvent.click(addButton());
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    // CP15.1: Cancel is disabled while saving, and Escape does nothing either.
+    const cancel = screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(true);
+    fireEvent.click(cancel);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     expect(onOpenChange).not.toHaveBeenCalled();
     await act(async () => pending.resolve(saved));
     expect(onOpenChange).toHaveBeenCalledWith(false);

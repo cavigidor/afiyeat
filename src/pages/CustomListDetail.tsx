@@ -29,8 +29,7 @@ import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
 import { BADGES } from '@/lib/achievements/definitions';
 import { sharedListPath } from '@/lib/navigation';
 import { toast } from 'sonner';
-import { useMapCenter } from '@/hooks/useMapCenter';
-import { PlaceMap, type MapPoint } from '@/components/maps/PlaceMap';
+import { ListMap as CustomListMapComponent } from '@/components/lists/v2/ListMap';
 import { useFollowing } from '@/hooks/useFollowing';
 import { CreateListDialog, type CustomList } from '@/components/lists/CreateListDialog';
 import { AddCustomListItemDialog, type CustomListItem } from '@/components/lists/AddCustomListItemDialog';
@@ -603,6 +602,7 @@ export default function CustomListDetail() {
         list={list}
         items={items}
         statuses={sortedStatuses}
+        types={types}
         following={following}
         onSuccess={(newListId) => navigate(sharedListPath(newListId))}
       />
@@ -637,49 +637,5 @@ export default function CustomListDetail() {
 
       <LocationDeniedDialog open={locationDeniedOpen} onOpenChange={setLocationDeniedOpen} />
     </div>
-  );
-}
-
-interface CustomListMapComponentProps {
-  items: CustomListItem[];
-  types: ManagedListType[];
-  focusedItemId: string | null;
-  onFocusItem: (id: string | null) => void;
-  flyToRef: React.MutableRefObject<((lat: number, lng: number, itemId: string) => void) | null>;
-  flyToMeRef: React.MutableRefObject<(() => void) | null>;
-  onLocationDenied: () => void;
-}
-
-// Pins are coloured and emoji-tagged by the item's first assigned type, so a
-// list with several types is easy to scan. An item can carry more than one
-// type, but a pin shows one: the first (by sort_order) wins.
-function CustomListMapComponent({ items, types, focusedItemId, onFocusItem, flyToRef, flyToMeRef, onLocationDenied }: CustomListMapComponentProps) {
-  const { center } = useMapCenter(items);
-  const points = useMemo<MapPoint[]>(
-    () =>
-      items.map((item) => {
-        const firstType = types.find((t) => (item.type_ids || []).includes(t.id));
-        return {
-          id: item.id,
-          name: item.name,
-          address: item.address,
-          latitude: item.latitude,
-          longitude: item.longitude,
-          color: firstType?.color,
-          icon: firstType?.icon,
-        };
-      }),
-    [items, types],
-  );
-  return (
-    <PlaceMap
-      points={points}
-      center={center}
-      focusedId={focusedItemId}
-      onSelect={onFocusItem}
-      flyToRef={flyToRef}
-      flyToMeRef={flyToMeRef}
-      onLocationDenied={onLocationDenied}
-    />
   );
 }

@@ -67,7 +67,13 @@ const dialog = () => wrap(
     restaurant={{ id: 'r1', name: 'Som Tam', status: 'went_to', notes: 'hidden gem', rating: 9, price_level: 2, folder_ids: [], images: [] }}
   />,
 );
-const save = () => fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+// CP15.1: Cuisine is a page of the compact editor; Save is in the header of the main screen.
+const save = () => {
+  const done = screen.queryByRole('button', { name: 'Done' });
+  if (done) fireEvent.click(done);
+  fireEvent.click(screen.getByTestId('editor-save'));
+};
+const openCuisine = async () => fireEvent.click(await screen.findByTestId('row-cuisine'));
 
 beforeEach(() => {
   db.writes.length = 0;
@@ -81,6 +87,8 @@ describe('Edit My Restaurants place: Cuisine', () => {
   it('shows the saved cuisine and saves a change owner-only, keeping the visit date and the row as before', async () => {
     db.cuisine = 'Thai';
     dialog();
+    expect((await screen.findByTestId('row-cuisine')).textContent).toContain('Thai');
+    await openCuisine();
     const input = await screen.findByDisplayValue('Thai');
     fireEvent.change(input, { target: { value: 'Lao' } });
     save();
@@ -97,13 +105,15 @@ describe('Edit My Restaurants place: Cuisine', () => {
   it('is optional: leaving it untouched writes nothing extra; clearing it removes it', async () => {
     db.cuisine = 'Thai';
     const view = dialog();
-    await screen.findByDisplayValue('Thai');
+    await waitFor(() => expect(screen.getByTestId('row-cuisine').textContent).toContain('Thai'));
     save();
     await waitFor(() => expect(db.writes.filter((w) => w.table === 'restaurants')).toHaveLength(1));
     expect(db.writes.filter((w) => w.table === 'restaurant_owner_values')).toEqual([]);
     view.unmount();
     db.writes.length = 0;
     dialog();
+    await waitFor(() => expect(screen.getByTestId('row-cuisine').textContent).toContain('Thai'));
+    await openCuisine();
     fireEvent.change(await screen.findByDisplayValue('Thai'), { target: { value: '  ' } });
     save();
     await waitFor(() => expect(db.writes).toContainEqual({ table: 'restaurant_owner_values', op: 'delete', payload: 'r1' }));
@@ -112,7 +122,8 @@ describe('Edit My Restaurants place: Cuisine', () => {
   it("a cuisine that can't be saved warns, but the restaurant edit still saved", async () => {
     db.failWrite = true;
     dialog();
-    fireEvent.change(await screen.findByLabelText(/Cuisine/), { target: { value: 'Thai' } });
+    await openCuisine();
+    fireEvent.change(await screen.findByRole('combobox', { name: /Cuisine/ }), { target: { value: 'Thai' } });
     save();
     await waitFor(() => expect(toast.warning).toHaveBeenCalled());
     expect(db.writes.filter((w) => w.table === 'restaurants')).toHaveLength(1);
@@ -122,7 +133,7 @@ describe('Edit My Restaurants place: Cuisine', () => {
     db.missing = true;
     dialog();
     await new Promise((r) => setTimeout(r, 30));
-    expect(screen.queryByLabelText(/Cuisine/)).toBeNull();
+    expect(screen.queryByTestId('row-cuisine')).toBeNull();
     save();
     await waitFor(() => expect(db.writes.filter((w) => w.table === 'restaurants')).toHaveLength(1));
     expect(db.writes.filter((w) => w.table === 'restaurant_owner_values')).toEqual([]);

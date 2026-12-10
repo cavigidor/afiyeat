@@ -101,7 +101,7 @@ export function demoFixtures(): DemoDb {
   const db: DemoDb = {
     profiles: [], follows: [], restaurants: [], restaurant_images: [], folders: [],
     custom_lists: [], custom_list_items: [], custom_list_statuses: [], custom_list_types: [], custom_list_item_images: [],
-    shared_lists: [], shared_list_items: [], shared_list_item_comments: [], blocked_users: [], user_roles: [],
+    shared_lists: [], shared_list_items: [], shared_list_item_comments: [], shared_list_statuses: [], shared_list_types: [], shared_list_item_images: [], blocked_users: [], user_roles: [],
   };
   db.profiles.push(
     { id: id('pr'), user_id: U, username: 'sam_eats', display_name: 'Sam', avatar_emoji: '🦊', avatar_color: '#FF7043', avatar_url: null, bio: 'Always hungry.', is_private: false, referral_code: 'SAMDEMO', timezone: 'America/Chicago', created_at: t(300), updated_at: t(300) },
@@ -220,12 +220,26 @@ export function demoFixtures(): DemoDb {
     ],
   }, db);
 
-  // A two-person shared list with the friend.
+  // A two-person shared list with the friend, with CP15.1 customization (statuses with a meaning, categories).
   const sl = id('sl');
-  db.shared_lists.push({ id: sl, name: 'Date nights', user_a: U, user_b: FRIEND, created_at: t(60), updated_at: t(60) });
+  db.shared_lists.push({
+    id: sl, name: 'Date nights', user_a: U, user_b: FRIEND, created_at: t(60), updated_at: t(60),
+    icon: '🍽️', color: '#E91E63', show_location: true, show_price: true, show_rating: true, show_notes: true, show_photos: true,
+  });
+  const [stGo, stBeen] = [id('ss'), id('ss')];
+  db.shared_list_statuses.push(
+    { id: stGo, list_id: sl, user_id: U, name: 'To Go', meaning: 'wish', sort_order: 0, created_at: t(60) },
+    { id: stBeen, list_id: sl, user_id: U, name: 'Been There', meaning: 'done', sort_order: 1, created_at: t(60) },
+  );
+  const [tyDinner, tyDrinks] = [id('st'), id('st')];
+  db.shared_list_types.push(
+    { id: tyDinner, list_id: sl, user_id: U, name: 'Dinner', color: '#E91E63', icon: '🍝', sort_order: 0, created_at: t(60) },
+    { id: tyDrinks, list_id: sl, user_id: FRIEND, name: 'Drinks', color: '#7E57C2', icon: '🍸', sort_order: 1, created_at: t(60) },
+  );
   db.shared_list_items.push(
-    { id: id('si'), list_id: sl, added_by: FRIEND, name: 'Rooftop at The Vista', address: '150 E Ontario St', ...at(3, 1), apple_place_id: null, notes: 'Sunset!', price_level: 3, rating: null, status: 'to_go', visited_at: null, created_at: t(50), updated_at: t(50) },
-    { id: id('si'), list_id: sl, added_by: U, name: 'Pasta Nonna', address: '330 W Huron St', ...at(-3, -1), apple_place_id: null, notes: null, price_level: 3, rating: 9, status: 'went_to', visited_at: t(20), created_at: t(45), updated_at: t(20) },
+    { id: id('si'), list_id: sl, added_by: FRIEND, name: 'Rooftop at The Vista', address: '150 E Ontario St', ...at(3, 1), apple_place_id: null, notes: 'Sunset!', price_level: 3, rating: null, status: 'to_go', status_id: stGo, type_ids: [tyDrinks], visited_at: null, created_at: t(50), updated_at: t(50) },
+    { id: id('si'), list_id: sl, added_by: U, name: 'Pasta Nonna', address: '330 W Huron St', ...at(-3, -1), apple_place_id: null, notes: null, price_level: 3, rating: 9, status: 'went_to', status_id: stBeen, type_ids: [tyDinner], visited_at: t(20), created_at: t(45), updated_at: t(20) },
+    { id: id('si'), list_id: sl, added_by: U, name: 'Little Goat Diner', address: '820 W Randolph St', ...at(1, -2), apple_place_id: null, notes: null, price_level: 2, rating: null, status: 'to_go', status_id: stGo, type_ids: [tyDinner], visited_at: null, created_at: t(40), updated_at: t(40) },
   );
   return db;
 }
