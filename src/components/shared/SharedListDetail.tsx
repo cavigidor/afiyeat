@@ -31,7 +31,7 @@ import { hapticWarning } from '@/lib/haptics';
 import { getPriceSortValue, getRatingSortValue } from '@/lib/customListValues';
 import { categoriesOf, groupByCategory } from '@/lib/listItemDisplay';
 import { nounOf, viewsFor, type ListView } from '@/lib/listPresets';
-import { fetchSharedItems, fetchSharedList, moveSharedItem, type SharedItem } from '@/lib/sharedLists';
+import { fetchSharedItems, fetchSharedList, moveSharedItem, runSharedPhotoCleanup, SharedItemConflict, type SharedItem } from '@/lib/sharedLists';
 import { cn } from '@/lib/utils';
 
 const isView = (v: string): v is ListView => v === 'list' || v === 'cards' || v === 'grouped' || v === 'map';
@@ -174,8 +174,13 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
 
   const handleMove = async (item: SharedItem, statusId: string) => {
     if (!list) return false;
-    const { error } = await moveSharedItem(list, statuses, item, statusId);
-    if (error) { toast.error('Couldn’t move it. Check your connection and try again.'); return false; }
+    try {
+      await moveSharedItem(list, statuses, item, statusId);
+    } catch (error) {
+      if (error instanceof SharedItemConflict) invalidateItems();
+      toast.error(error instanceof SharedItemConflict ? 'This item changed. Try again after it refreshes.' : 'Couldn’t move it. Check your connection and try again.');
+      return false;
+    }
     const target = statuses.find((s) => s.id === statusId);
     toast.success(target ? `Moved to ${target.name}` : 'Updated');
     invalidateItems();
@@ -184,11 +189,12 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
 
   const handleDeleteItem = async () => {
     if (!deleteItem) return;
-    const { error } = await supabase.from('shared_list_items').delete().eq('id', deleteItem.id);
-    if (error) toast.error('Couldn’t delete it. Check your connection and try again.');
+    const { data, error } = await supabase.from('shared_list_items').delete().eq('id', deleteItem.id).select('id').maybeSingle();
+    if (error || !data) toast.error('Couldn’t delete it. Check your connection and try again.');
     else {
       void hapticWarning();
       toast.success(`${deleteItem.name} removed`);
+      if (list?.v2 && !await runSharedPhotoCleanup()) toast.warning('Photo storage cleanup is queued.');
       setSheetItemId(null);
       invalidateItems();
     }
@@ -196,9 +202,10 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
   };
 
   const handleDeleteList = async () => {
-    const { error } = await supabase.from('shared_lists').delete().eq('id', listId);
-    if (error) { toast.error('Couldn’t delete the list. Check your connection and try again.'); return; }
+    const { data, error } = await supabase.from('shared_lists').delete().eq('id', listId).select('id').maybeSingle();
+    if (error || !data) { toast.error('Couldn’t delete the list. Check your connection and try again.'); return; }
     toast.success('Shared list deleted');
+    if (list?.v2 && !await runSharedPhotoCleanup()) toast.warning('Photo storage cleanup is queued.');
     setDeleteListOpen(false);
     void queryClient.invalidateQueries({ queryKey: ['shared_lists_preview'] });
     onDeleted();

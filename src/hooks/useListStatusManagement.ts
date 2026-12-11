@@ -107,7 +107,10 @@ export function useListStatusManagement(
   const fallbackFor = (id: string) => {
     const gone = sortedStatuses.find((s) => s.id === id);
     const others = sortedStatuses.filter((s) => s.id !== id);
-    return (shared && gone ? others.find((s) => s.meaning === gone.meaning) : undefined) ?? others[0] ?? null;
+    if (!shared || !gone) return others[0] ?? null;
+    return others.find((status) => status.meaning === gone.meaning)
+      ?? others.find((status) => status.meaning === 'wish')
+      ?? null;
   };
   /** Why a status can't be deleted (or its meaning changed), or null. */
   const lastOfMeaning = (id: string) => {

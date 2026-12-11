@@ -43,7 +43,12 @@ export function useAccountDeletion(onDeleted: () => Promise<void> | void) {
         case 'deleted':
           setProblem(null);
           await onDeleted();
+          if (result.cleanupPending) toast.warning('Your account was deleted. Some records still need cleanup.');
           return true;
+        case 'pending':
+          setProblem(null);
+          toast.error('Account deletion is in progress. Try Delete Account again to finish.');
+          return false;
         case 'apple_problem':
           setProblem({ mode, reason: result.reason });
           return false;

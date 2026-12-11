@@ -5,17 +5,37 @@
 -- locations, visit dates or the legacy `status` column (which stayed in step throughout).
 -- Storage objects in 'shared-list-images' are NOT deleted here (list them first, decide separately).
 
+DROP FUNCTION IF EXISTS public.convert_personal_to_shared_list(uuid, uuid, text, jsonb, boolean);
+DROP TABLE IF EXISTS public.shared_list_conversions;
+
 DROP POLICY IF EXISTS "Shared list members read shared photos" ON storage.objects;
 DROP POLICY IF EXISTS "Shared list members upload shared photos" ON storage.objects;
 DROP POLICY IF EXISTS "Shared list members remove shared photos" ON storage.objects;
-DROP FUNCTION IF EXISTS public.shared_list_image_allowed(text, boolean);
+DROP POLICY IF EXISTS "Guard shared photo reads" ON storage.objects;
+DROP POLICY IF EXISTS "Guard shared photo uploads" ON storage.objects;
+DROP POLICY IF EXISTS "Guard shared photo deletes" ON storage.objects;
+DROP POLICY IF EXISTS "Guard shared photo updates" ON storage.objects;
+DROP POLICY IF EXISTS "Guard anonymous shared photos" ON storage.objects;
+DROP TRIGGER IF EXISTS queue_shared_item_objects ON public.shared_list_items;
+DROP TRIGGER IF EXISTS shared_lists_require_active_members ON public.shared_lists;
+DROP FUNCTION IF EXISTS public.shared_lists_require_active_members();
+DROP FUNCTION IF EXISTS public.prepare_shared_account_deletion(uuid);
+DROP FUNCTION IF EXISTS public.queue_shared_photo_orphans();
+DROP TABLE IF EXISTS public.shared_account_deletions;
 
 DROP TRIGGER IF EXISTS shared_list_items_sync ON public.shared_list_items;
 DROP TRIGGER IF EXISTS shared_lists_keep_members ON public.shared_lists;
 DROP TRIGGER IF EXISTS shared_lists_seed_statuses ON public.shared_lists;
 DROP TABLE IF EXISTS public.shared_list_item_images;
+DROP TABLE IF EXISTS public.shared_photo_counts;
+DROP FUNCTION IF EXISTS public.shared_list_item_images_cap();
+DROP FUNCTION IF EXISTS public.queue_shared_photo_deletion();
+DROP FUNCTION IF EXISTS public.shared_photo_upload_allowed(text);
+DROP FUNCTION IF EXISTS public.shared_list_image_allowed(text, boolean);
+DROP TABLE IF EXISTS public.shared_photo_cleanup;
+DROP FUNCTION IF EXISTS public.shared_photo_key(text);
 
-ALTER TABLE public.shared_list_items DROP COLUMN IF EXISTS status_id, DROP COLUMN IF EXISTS type_ids;
+ALTER TABLE public.shared_list_items DROP COLUMN IF EXISTS status_id, DROP COLUMN IF EXISTS type_ids, DROP COLUMN IF EXISTS edit_revision;
 DROP TABLE IF EXISTS public.shared_list_statuses;
 DROP TABLE IF EXISTS public.shared_list_types;
 

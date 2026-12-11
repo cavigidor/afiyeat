@@ -1,7 +1,7 @@
 import { saveRestaurantCuisine } from '@/lib/restaurantDetails';
 import { supabase } from '@/integrations/supabase/client';
 import { uploadCustomListPhotos, uploadRestaurantPhotos, uploadSharedListPhotos, type PhotoUploadResult } from '@/lib/photoUpload';
-import { statusColumns, type SharedList, type SharedStatus } from '@/lib/sharedLists';
+import { statusColumns, type SharedItem, type SharedList, type SharedStatus } from '@/lib/sharedLists';
 import {
   isDuplicateCustomListItem,
   isDuplicateRestaurant,
@@ -246,12 +246,12 @@ export function sharedListItemPayload(
   location: { apple_place_id: string | null; address: string | null; latitude: number | null; longitude: number | null },
   name: string,
   fields: SharedListFields,
-  current?: { visited_at: string | null } | null,
+  current?: Pick<SharedItem, 'visited_at' | 'status_legacy'> | null,
 ) {
   const show = (k: 'show_location' | 'show_price' | 'show_rating' | 'show_notes') => (list ? list[k] : true);
   const status = list && fields.statusId !== undefined
     ? statusColumns(list, statuses, fields.statusId ?? null, current)
-    : fields.status ? { status: fields.status, ...(fields.status === 'went_to' && !current?.visited_at ? { visited_at: new Date().toISOString() } : {}) } : {};
+    : fields.status ? { status: fields.status, ...(fields.status === 'went_to' && (!current || (!list?.v2 && current.status_legacy !== 'went_to' && !current.visited_at)) ? { visited_at: new Date().toISOString() } : {}) } : {};
   return {
     name: name.trim(),
     ...(show('show_location') ? location : {}),

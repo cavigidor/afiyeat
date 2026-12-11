@@ -602,7 +602,6 @@ export default function CustomListDetail() {
         list={list}
         items={items}
         statuses={sortedStatuses}
-        types={types}
         following={following}
         onSuccess={(newListId) => navigate(sharedListPath(newListId))}
       />

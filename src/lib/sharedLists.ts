@@ -35,6 +35,8 @@ export interface SharedList extends CustomList {
 
 export interface SharedItem extends CustomListItem {
   added_by: string;
+  updated_at?: string;
+  edit_revision?: number;
   visited_at: string | null;
   /** Legacy value, kept in step by the database (and the only one on an older backend). */
   status_legacy: 'to_go' | 'went_to';
@@ -134,6 +136,8 @@ export async function fetchSharedItems(list: SharedList): Promise<SharedItem[]> 
       images: images[r.id as string] ?? [],
       created_at: r.created_at as string,
       added_by: r.added_by as string,
+      updated_at: r.updated_at as string,
+      edit_revision: r.edit_revision as number | undefined,
       visited_at: (r.visited_at as string | null) ?? null,
       status_legacy: legacy,
     };
@@ -146,16 +150,77 @@ export async function fetchSharedItems(list: SharedList): Promise<SharedItem[]> 
  * step. On an older backend only the legacy value exists. A visit date is set when an item first becomes
  * "done" and never cleared (the database does the same).
  */
-export function statusColumns(list: SharedList, statuses: SharedStatus[], statusId: string | null, current?: Pick<SharedItem, 'visited_at'> | null) {
+export function statusColumns(list: SharedList, statuses: SharedStatus[], statusId: string | null, current?: Pick<SharedItem, 'visited_at' | 'status_legacy'> | null) {
   const meaning = statuses.find((s) => s.id === statusId)?.meaning ?? 'wish';
   const legacy = meaning === 'done' ? 'went_to' : 'to_go';
-  const visited = meaning === 'done' && !current?.visited_at ? { visited_at: new Date().toISOString() } : {};
+  const visited = meaning === 'done' && (!current || (!list.v2 && current.status_legacy !== 'went_to' && !current.visited_at)) ? { visited_at: new Date().toISOString() } : {};
   return list.v2 ? { status_id: statusId, status: legacy, ...visited } : { status: legacy, ...visited };
 }
 
-/** Move an item to another status. */
+export class SharedItemConflict extends Error {
+  constructor() {
+    super('Someone changed this item. Your input is still here. Reopen the item to review their changes.');
+  }
+}
+
+export async function saveSharedItemChanges(
+  item: SharedItem,
+  patch: Record<string, unknown>,
+  original?: Record<string, unknown>,
+) {
+  const locationKeys = ['address', 'latitude', 'longitude', 'apple_place_id'];
+  const changed = (key: string) => !original || JSON.stringify(patch[key]) !== JSON.stringify(original[key]);
+  const writesLocation = locationKeys.some((key) => key in patch && changed(key));
+  const changes = Object.fromEntries(Object.entries(patch).filter(([key]) =>
+    changed(key) || (writesLocation && locationKeys.includes(key)),
+  ));
+  if (!Object.keys(changes).length) return;
+
+  const table = () => db().from('shared_list_items');
+  const revisionKey = item.edit_revision === undefined ? 'updated_at' : 'edit_revision';
+  const version = item[revisionKey];
+  const write = async (expected: string | number | undefined) => {
+    let query = table().update(changes).eq('list_id', item.list_id).eq('id', item.id);
+    if (expected !== undefined) query = query.eq(revisionKey, expected);
+    return query.select('id').maybeSingle();
+  };
+
+  const first = await write(version);
+  if (first.error) throw first.error;
+  if (first.data) return;
+  if (!original) throw new SharedItemConflict();
+
+  // Automatically rebase only if all the fields we intend to write are unchanged.
+  const fields = [...new Set([...Object.keys(changes), revisionKey])];
+  const latest = await table().select(fields.join(',')).eq('list_id', item.list_id).eq('id', item.id).maybeSingle();
+  if (latest.error) throw latest.error;
+  if (!latest.data || Object.entries(changes).some(([key, value]) =>
+    JSON.stringify(latest.data[key]) !== JSON.stringify(original[key]) &&
+    JSON.stringify(latest.data[key]) !== JSON.stringify(value),
+  )) throw new SharedItemConflict();
+
+  const retry = await write(latest.data[revisionKey]);
+  if (retry.error) throw retry.error;
+  if (!retry.data) throw new SharedItemConflict();
+}
+
 export async function moveSharedItem(list: SharedList, statuses: SharedStatus[], item: SharedItem, statusId: string) {
-  return db().from('shared_list_items').update(statusColumns(list, statuses, statusId, item)).eq('id', item.id) as Promise<Res<null>>;
+  await saveSharedItemChanges(item, statusColumns(list, statuses, statusId, item));
+}
+
+export async function runSharedPhotoCleanup() {
+  try {
+    const { data, error } = await supabase.functions.invoke('shared-photo-cleanup');
+    return !error && data?.pending === false;
+  } catch {
+    return false;
+  }
+}
+
+export async function removeSharedPhotoRecords(itemId: string, ids: string[]) {
+  const { error } = await db().from('shared_list_item_images').delete().eq('item_id', itemId).in('id', ids);
+  if (error) throw error;
+  return runSharedPhotoCleanup();
 }
 
 /** Customization writes (V2 only; the database checks membership). */

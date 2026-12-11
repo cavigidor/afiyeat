@@ -10,6 +10,8 @@ let events: string[];
 let identities: Array<Record<string, unknown>>;
 let discardResults: Array<{ data: unknown; error: unknown }>;
 let deleteError: unknown;
+let stageError: unknown;
+let storageError: unknown;
 let sharedRows: { id: string }[];
 let revokeStatus: number;
 
@@ -28,7 +30,11 @@ function fakeAdmin() {
         deleteUser: async () => { events.push('deleteUser'); return { error: deleteError }; },
       },
     },
-    rpc: async (name: string) => { events.push(`rpc:${name}`); return discardResults.shift() ?? { data: { eligible: true, reasons: [] }, error: null }; },
+    rpc: async (name: string) => {
+      events.push(`rpc:${name}`);
+      if (name === 'prepare_shared_account_deletion') return { data: sharedRows.map((row) => row.id), error: stageError };
+      return discardResults.shift() ?? { data: { eligible: true, reasons: [] }, error: null };
+    },
     from: chain,
     storage: { from: (bucket: string) => ({
       list: async (prefix: string) => {
@@ -38,7 +44,7 @@ function fakeAdmin() {
         if (bucket === 'shared-list-images') return { data: [{ name: 'p.jpg', id: 'obj' }], error: null };
         return { data: [], error: null };
       },
-      remove: async (paths: string[]) => { events.push(`remove:${bucket}:${paths.join(',')}`); return { error: null }; },
+      remove: async (paths: string[]) => { events.push(`remove:${bucket}:${paths.join(',')}`); return { error: storageError }; },
     }) },
   };
 }
@@ -90,6 +96,8 @@ beforeEach(() => {
   identities = [{ provider: 'email', id: USER, identity_data: { sub: USER } }];
   discardResults = [];
   deleteError = null;
+  stageError = null;
+  storageError = null;
   sharedRows = [];
   revokeStatus = 200;
   appleFetch.mockClear();
@@ -111,12 +119,12 @@ describe('capabilities probe', () => {
 });
 
 describe('accounts without Apple (unchanged behaviour)', () => {
-  it('the original call with no body still deletes, then cleans up rows and files', async () => {
+  it('the original call with no body cleans up storage before deleting Auth', async () => {
     const res = await call(undefined);
     expect(res).toEqual({ status: 200, body: { success: true, apple_revocation: 'not_applicable' } });
     expect(events[0]).toBe('getUserById');
-    expect(events[1]).toBe('deleteUser');
-    expect(events).toEqual(expect.arrayContaining(['cleanup:shared_lists', 'cleanup:recipes', 'cleanup:email_otp', 'storage:restaurant-images']));
+    expect(events[1]).toBe('rpc:prepare_shared_account_deletion');
+    expect(events).toEqual(expect.arrayContaining(['rpc:prepare_shared_account_deletion', 'cleanup:recipes', 'cleanup:email_otp', 'storage:restaurant-images']));
     expect(appleFetch).not.toHaveBeenCalled();
   });
 
@@ -124,13 +132,29 @@ describe('accounts without Apple (unchanged behaviour)', () => {
     sharedRows = [{ id: 'list-1' }, { id: 'list-2' }];
     const res = await call(undefined);
     expect(res.status).toBe(200);
-    const select = events.indexOf('select:shared_lists');
-    const del = events.indexOf('cleanup:shared_lists');
-    expect(select).toBeGreaterThan(events.indexOf('deleteUser'));
-    expect(select).toBeLessThan(del);
+    const del = events.indexOf('rpc:prepare_shared_account_deletion');
+    expect(del).toBeLessThan(events.indexOf('deleteUser'));
     expect(events).toContain('remove:shared-list-images:list-1/item-1/p.jpg');
     expect(events).toContain('remove:shared-list-images:list-2/item-1/p.jpg');
     expect(events.indexOf('remove:shared-list-images:list-1/item-1/p.jpg')).toBeGreaterThan(del);
+    expect(events.indexOf('remove:shared-list-images:list-1/item-1/p.jpg')).toBeLessThan(events.indexOf('deleteUser'));
+  });
+
+  it('never touches files if shared-list deletion fails', async () => {
+    stageError = { message: 'transaction rolled back' };
+    sharedRows = [{ id: 'survivor' }];
+    expect((await call()).status).toBe(503);
+    expect(events.some((event) => event.startsWith('storage:'))).toBe(false);
+    expect(events).not.toContain('deleteUser');
+  });
+
+  it('keeps Auth available for a cleanup retry if Storage removal fails', async () => {
+    sharedRows = [{ id: 'already-deleted' }];
+    storageError = { message: 'temporary outage' };
+    expect((await call()).status).toBe(503);
+    expect(events).not.toContain('deleteUser');
+    storageError = null;
+    expect((await call()).status).toBe(200);
   });
 
   it('works without any Apple secrets configured', async () => {
@@ -155,7 +179,7 @@ describe('accounts with Apple', () => {
   it('revokes Apple BEFORE deleting the account', async () => {
     const res = await call({ apple });
     expect(res).toEqual({ status: 200, body: { success: true, apple_revocation: 'revoked' } });
-    expect(events.slice(0, 4)).toEqual(['getUserById', 'apple:token', 'apple:revoke', 'deleteUser']);
+    expect(events.slice(0, 4)).toEqual(['getUserById', 'apple:token', 'apple:revoke', 'rpc:prepare_shared_account_deletion']);
   });
 
   it('if Apple is down nothing is deleted - unless the person chooses to delete anyway', async () => {
@@ -184,10 +208,11 @@ describe('accounts with Apple', () => {
     expect((await call({ continue_without_apple_revocation: true }, { config: null })).body).toEqual({ success: true, apple_revocation: 'skipped' });
   });
 
-  it('if deletion fails after revoking, the account is intact and the reply says so', async () => {
+  it('reports pending deletion after an Auth failure following Apple revocation', async () => {
     deleteError = new Error('db down');
-    expect(await call({ apple })).toEqual({ status: 500, body: { error: 'Failed to delete account', apple_revocation: 'revoked' } });
-    expect(events).not.toContain('cleanup:shared_lists');
+    expect(await call({ apple })).toEqual({ status: 500, body: { error: 'account_deletion_pending', apple_revocation: 'revoked' } });
+    expect(events).toContain('rpc:prepare_shared_account_deletion');
+    expect(events).not.toContain('cleanup:recipes');
   });
 
   it('never logs Apple tokens', async () => {
@@ -228,6 +253,6 @@ describe('discard_new_account ("Already have an Afiyeat account?")', () => {
   it('an eligible new Apple account is revoked, re-checked, then deleted', async () => {
     identities = [appleIdentity];
     expect((await call({ mode: 'discard_new_account', apple })).body).toEqual({ success: true, apple_revocation: 'revoked' });
-    expect(events.slice(0, 6)).toEqual(['getUserById', 'rpc:social_account_discard_check', 'apple:token', 'apple:revoke', 'rpc:social_account_discard_check', 'deleteUser']);
+    expect(events.slice(0, 6)).toEqual(['getUserById', 'rpc:social_account_discard_check', 'apple:token', 'apple:revoke', 'rpc:social_account_discard_check', 'rpc:prepare_shared_account_deletion']);
   });
 });

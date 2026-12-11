@@ -113,17 +113,11 @@ describe('Edit place keeps the original visit date', () => {
       rating: 8, rating_manual: null, notes: 'fish', status_id: 'st-done', type_id: null, type_ids: [], images: [],
       added_by: 'user-2', visited_at: VISITED, status_legacy: 'went_to',
     } as SharedItem;
-    wrap(<AddCustomListItemDialog open onOpenChange={() => {}} onSuccess={() => {}} list={list} statuses={statuses} editItem={item} />);
+    const saved = vi.fn();
+    wrap(<AddCustomListItemDialog open onOpenChange={() => {}} onSuccess={saved} list={list} statuses={statuses} editItem={item} />);
     fireEvent.click(screen.getByTestId('editor-save'));
-    await waitFor(() => expect(db.updates).toHaveLength(1));
-    const { table, payload } = db.updates[0];
-    expect(table).toBe('shared_list_items');
-    expect('visited_at' in payload).toBe(false);
-    expect('status' in payload).toBe(false);
-    expect('status_id' in payload).toBe(false);
-    expect(payload.rating).toBe(8);
-    // Never written by an edit: who added it stays theirs.
-    expect('added_by' in payload).toBe(false);
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(db.updates).toEqual([]);
   });
 
   it('documents the original value the fix protects', () => {

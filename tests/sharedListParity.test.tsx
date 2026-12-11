@@ -126,12 +126,12 @@ describe('the item sheet', () => {
     expect(item('Pasta Nonna').visited_at).toBe(visited);
   });
 
-  it('marking an item done for the first time stamps its visit date', async () => {
+  it('marking an item done delegates visit dating to the database', async () => {
     open(`/my-lists/shared/${list().id}?item=${item('Little Goat Diner').id}`);
     const d = await sheet();
     fireEvent.click(await within(d).findByRole('button', { name: /Been There/ }));
     await waitFor(() => expect(h.writes.length).toBe(1));
-    expect(h.writes[0].body).toMatchObject({ status_id: statusNamed('Been There').id, status: 'went_to', visited_at: expect.any(String) });
+    expect(h.writes[0].body).toMatchObject({ status_id: statusNamed('Been There').id, status: 'went_to' });
   });
 });
 
@@ -195,7 +195,7 @@ describe('an older backend (shared_lists_v2.sql not applied)', () => {
     const d = await sheet();
     fireEvent.click(await within(d).findByRole('button', { name: /Been There/ }));
     await waitFor(() => expect(h.writes.length).toBe(1));
-    expect(h.writes[0].body).toMatchObject({ status: 'went_to', visited_at: expect.any(String) });
+    expect(h.writes[0].body).toMatchObject({ status: 'went_to' });
     expect(h.writes[0].body).not.toHaveProperty('status_id');
   });
 

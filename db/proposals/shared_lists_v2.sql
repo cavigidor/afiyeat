@@ -15,7 +15,7 @@
 --                                                          meaning ONLY if the current one disagrees, so an
 --                                                          old edit never collapses a custom status
 --                            old client inserts (status only) -> status_id = first matching status
---                          Entering a "done" status stamps visited_at only when it's empty; it's never cleared.
+--                          An explicit item transition to "done" can stamp an empty visit date. Existing dates are preserved.
 --   shared_list_item_images new: private, member-only photos (max 5 per item, enforced on insert)
 --   storage bucket shared-list-images: PRIVATE; objects at <list id>/<item id>/<file>; only the two
 --                          members can read/upload/delete, and not photos of moderation-hidden items.
@@ -56,7 +56,7 @@ LANGUAGE plpgsql
 SET search_path = public
 AS $$
 BEGIN
-  IF NEW.user_a IS DISTINCT FROM OLD.user_a OR NEW.user_b IS DISTINCT FROM OLD.user_b THEN
+  IF NEW.id IS DISTINCT FROM OLD.id OR NEW.user_a IS DISTINCT FROM OLD.user_a OR NEW.user_b IS DISTINCT FROM OLD.user_b THEN
     RAISE EXCEPTION 'The members of a shared list can''t be changed.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
@@ -64,7 +64,7 @@ END;
 $$;
 DROP TRIGGER IF EXISTS shared_lists_keep_members ON public.shared_lists;
 CREATE TRIGGER shared_lists_keep_members
-  BEFORE UPDATE OF user_a, user_b ON public.shared_lists
+  BEFORE UPDATE OF id, user_a, user_b ON public.shared_lists
   FOR EACH ROW EXECUTE FUNCTION public.shared_lists_keep_members();
 REVOKE ALL ON FUNCTION public.shared_lists_keep_members() FROM PUBLIC, anon, authenticated;
 
@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS public.shared_list_statuses (
 );
 CREATE INDEX IF NOT EXISTS idx_shared_list_statuses_list ON public.shared_list_statuses (list_id, sort_order);
 ALTER TABLE public.shared_list_statuses ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.shared_list_statuses FROM anon;
+REVOKE ALL ON public.shared_list_statuses FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.shared_list_statuses TO authenticated;
 GRANT ALL ON public.shared_list_statuses TO service_role;
 
@@ -115,7 +115,7 @@ CREATE TABLE IF NOT EXISTS public.shared_list_types (
 );
 CREATE INDEX IF NOT EXISTS idx_shared_list_types_list ON public.shared_list_types (list_id, sort_order);
 ALTER TABLE public.shared_list_types ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.shared_list_types FROM anon;
+REVOKE ALL ON public.shared_list_types FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.shared_list_types TO authenticated;
 GRANT ALL ON public.shared_list_types TO service_role;
 
@@ -140,7 +140,7 @@ LANGUAGE plpgsql
 SET search_path = public
 AS $$
 BEGIN
-  IF NEW.list_id IS DISTINCT FROM OLD.list_id THEN
+  IF NEW.id IS DISTINCT FROM OLD.id OR NEW.user_id IS DISTINCT FROM OLD.user_id OR NEW.list_id IS DISTINCT FROM OLD.list_id THEN
     RAISE EXCEPTION 'It can''t be moved to another list.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
@@ -148,10 +148,10 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.shared_list_children_keep_list() FROM PUBLIC, anon, authenticated;
 DROP TRIGGER IF EXISTS shared_list_types_keep_list ON public.shared_list_types;
-CREATE TRIGGER shared_list_types_keep_list BEFORE UPDATE OF list_id ON public.shared_list_types
+CREATE TRIGGER shared_list_types_keep_list BEFORE UPDATE OF id, user_id, list_id ON public.shared_list_types
   FOR EACH ROW EXECUTE FUNCTION public.shared_list_children_keep_list();
 DROP TRIGGER IF EXISTS shared_list_statuses_keep_list ON public.shared_list_statuses;
-CREATE TRIGGER shared_list_statuses_keep_list BEFORE UPDATE OF list_id ON public.shared_list_statuses
+CREATE TRIGGER shared_list_statuses_keep_list BEFORE UPDATE OF id, user_id, list_id ON public.shared_list_statuses
   FOR EACH ROW EXECUTE FUNCTION public.shared_list_children_keep_list();
 
 -- Deleting a category takes it off its items (they stay, uncategorized if it was their only one).
@@ -162,7 +162,8 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.shared_lists WHERE id = OLD.list_id) THEN
+  UPDATE public.shared_lists SET updated_at = statement_timestamp() WHERE id = OLD.list_id;
+  IF FOUND THEN
     UPDATE public.shared_list_items SET type_ids = array_remove(type_ids, OLD.id)
      WHERE list_id = OLD.list_id AND OLD.id = ANY (type_ids);
   END IF;
@@ -176,6 +177,7 @@ REVOKE ALL ON FUNCTION public.shared_list_types_before_delete() FROM PUBLIC, ano
 -- ---------------------------------------------------------------------
 ALTER TABLE public.shared_list_items
   ADD COLUMN IF NOT EXISTS status_id uuid REFERENCES public.shared_list_statuses(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS edit_revision bigint NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS type_ids  uuid[] NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS idx_shared_list_items_status ON public.shared_list_items (status_id);
 
@@ -187,14 +189,14 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT CASE WHEN p_meaning = 'done' TH
 CREATE OR REPLACE FUNCTION public.shared_first_status(p_list uuid, p_meaning text)
 RETURNS uuid
 LANGUAGE sql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = public
 AS $$
   SELECT id FROM public.shared_list_statuses
    WHERE list_id = p_list AND meaning = p_meaning
    ORDER BY sort_order NULLS LAST, name, id
-   LIMIT 1
+   LIMIT 1 FOR SHARE
 $$;
 REVOKE ALL ON FUNCTION public.shared_first_status(uuid, text) FROM PUBLIC, anon, authenticated;
 
@@ -208,14 +210,30 @@ DECLARE
   v_meaning text;
   v_old_meaning text;
   v_status_list uuid;
+  v_list public.shared_lists%ROWTYPE;
+  v_requested_visit timestamptz := NEW.visited_at;
 BEGIN
+  -- Serialize reference changes with status/category removals for this list.
+  SELECT * INTO v_list FROM public.shared_lists WHERE id = NEW.list_id FOR SHARE;
   IF TG_OP = 'UPDATE' THEN
-    IF NEW.added_by IS DISTINCT FROM OLD.added_by THEN
+    NEW.edit_revision := OLD.edit_revision + 1;
+    IF NOT v_list.show_notes THEN NEW.notes := OLD.notes; END IF;
+    IF NOT v_list.show_price THEN NEW.price_level := OLD.price_level; END IF;
+    IF NOT v_list.show_rating THEN NEW.rating := OLD.rating; END IF;
+    IF NOT v_list.show_location THEN
+      NEW.address := OLD.address;
+      NEW.latitude := OLD.latitude;
+      NEW.longitude := OLD.longitude;
+      NEW.apple_place_id := OLD.apple_place_id;
+    END IF;
+    IF NEW.id IS DISTINCT FROM OLD.id OR NEW.added_by IS DISTINCT FROM OLD.added_by THEN
       RAISE EXCEPTION 'Who added an item can''t be changed.' USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.list_id IS DISTINCT FROM OLD.list_id THEN
       RAISE EXCEPTION 'An item can''t be moved to another shared list.' USING ERRCODE = 'check_violation';
     END IF;
+  ELSE
+    NEW.edit_revision := 0;
   END IF;
 
   IF NEW.status IS NULL OR NEW.status NOT IN ('to_go', 'went_to') THEN
@@ -226,13 +244,13 @@ BEGIN
   IF NEW.type_ids IS NULL THEN NEW.type_ids := '{}'; END IF;
   IF EXISTS (
     SELECT 1 FROM unnest(NEW.type_ids) t(id)
-     WHERE NOT EXISTS (SELECT 1 FROM public.shared_list_types c WHERE c.id = t.id AND c.list_id = NEW.list_id)
+     WHERE NOT EXISTS (SELECT 1 FROM public.shared_list_types c WHERE c.id = t.id AND c.list_id = NEW.list_id FOR KEY SHARE)
   ) THEN
     RAISE EXCEPTION 'A category from another list can''t be used here.' USING ERRCODE = 'check_violation';
   END IF;
 
   IF NEW.status_id IS NOT NULL THEN
-    SELECT list_id, meaning INTO v_status_list, v_meaning FROM public.shared_list_statuses WHERE id = NEW.status_id;
+    SELECT list_id, meaning INTO v_status_list, v_meaning FROM public.shared_list_statuses WHERE id = NEW.status_id FOR SHARE;
     IF v_status_list IS DISTINCT FROM NEW.list_id THEN
       RAISE EXCEPTION 'A status from another list can''t be used here.' USING ERRCODE = 'check_violation';
     END IF;
@@ -246,12 +264,16 @@ BEGIN
     ELSE
       NEW.status := public.shared_status_legacy(v_meaning);
     END IF;
-    IF v_meaning = 'done' AND NEW.visited_at IS NULL THEN NEW.visited_at := now(); END IF;
     RETURN NEW;
   END IF;
 
   -- UPDATE
+  -- Legacy status also tells us the meaning during backfill, when OLD.status_id is null.
+  -- The status-configuration trigger changes the legacy projection without recording a visit.
   SELECT meaning INTO v_old_meaning FROM public.shared_list_statuses WHERE id = OLD.status_id;
+  IF OLD.status_id IS NULL THEN
+    v_old_meaning := CASE WHEN OLD.status = 'went_to' THEN 'done' ELSE 'wish' END;
+  END IF;
   IF NEW.status_id IS DISTINCT FROM OLD.status_id THEN
     -- A current build chose a status: the legacy column follows its meaning.
     IF NEW.status_id IS NULL THEN
@@ -269,9 +291,11 @@ BEGIN
     v_meaning := v_old_meaning;
   END IF;
 
-  -- Entering "done" records a visit date only if there isn't one; a date is never cleared.
-  IF v_meaning = 'done' AND COALESCE(v_old_meaning, '') <> 'done' AND NEW.visited_at IS NULL THEN
-    NEW.visited_at := now();
+  -- Legacy editor payloads sometimes send null or "now" on every save.
+  NEW.visited_at := OLD.visited_at;
+  IF v_meaning = 'done' AND v_old_meaning IS DISTINCT FROM 'done'
+      AND OLD.visited_at IS NULL AND OLD.status_id IS NOT NULL THEN
+    NEW.visited_at := COALESCE(v_requested_visit, statement_timestamp());
   END IF;
   RETURN NEW;
 END;
@@ -319,9 +343,10 @@ AS $$
 DECLARE
   v_target uuid;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.shared_lists WHERE id = OLD.list_id) THEN
-    RETURN COALESCE(NEW, OLD); -- the list itself is going
-  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.meaning = OLD.meaning THEN RETURN NEW; END IF;
+  -- Writing a parent version also makes concurrent changes fail safely at repeatable read.
+  UPDATE public.shared_lists SET updated_at = statement_timestamp() WHERE id = OLD.list_id;
+  IF NOT FOUND THEN RETURN COALESCE(NEW, OLD); END IF;
   IF OLD.meaning IN ('wish', 'done')
      AND (TG_OP = 'DELETE' OR NEW.meaning IS DISTINCT FROM OLD.meaning)
      AND NOT EXISTS (SELECT 1 FROM public.shared_list_statuses
@@ -332,7 +357,7 @@ BEGIN
   IF TG_OP = 'DELETE' THEN
     SELECT id INTO v_target FROM public.shared_list_statuses
      WHERE list_id = OLD.list_id AND id <> OLD.id
-     ORDER BY (meaning = OLD.meaning) DESC, sort_order NULLS LAST, name, id
+     ORDER BY (meaning = OLD.meaning) DESC, (meaning = 'wish') DESC, sort_order NULLS LAST, name, id
      LIMIT 1;
     UPDATE public.shared_list_items SET status_id = v_target WHERE status_id = OLD.id;
     RETURN OLD;
@@ -385,36 +410,119 @@ CREATE TABLE IF NOT EXISTS public.shared_list_item_images (
   image_url  text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
 CREATE INDEX IF NOT EXISTS idx_shared_list_item_images_item ON public.shared_list_item_images (item_id);
 ALTER TABLE public.shared_list_item_images ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.shared_list_item_images FROM anon;
+REVOKE ALL ON public.shared_list_item_images FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, DELETE ON public.shared_list_item_images TO authenticated;
 GRANT ALL ON public.shared_list_item_images TO service_role;
 
--- Visible to members, and only while the item itself is visible to them (moderation hiding applies:
--- the subquery runs under the caller's own row security on shared_list_items).
+-- Normalize the existing URL shape to its object key. New records can use bare keys.
+CREATE OR REPLACE FUNCTION public.shared_photo_key(p_url text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path = ''
+AS $$
+  SELECT regexp_replace(p_url, '^https?://[^/?#]+/storage/v1/object/public/shared-list-images/', '')
+$$;
+REVOKE ALL ON FUNCTION public.shared_photo_key(text) FROM PUBLIC, anon, authenticated;
+CREATE UNIQUE INDEX IF NOT EXISTS shared_list_image_object
+  ON public.shared_list_item_images (public.shared_photo_key(image_url));
+
+CREATE TABLE IF NOT EXISTS public.shared_photo_cleanup (
+  path text PRIMARY KEY,
+  list_id uuid NOT NULL,
+  queued_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS shared_photo_cleanup_list ON public.shared_photo_cleanup (list_id, queued_at);
+ALTER TABLE public.shared_photo_cleanup ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.shared_photo_cleanup FROM PUBLIC, anon, authenticated;
+GRANT SELECT, DELETE ON public.shared_photo_cleanup TO service_role;
+
+-- Match Storage permissions to membership, blocks, moderation and field visibility.
+-- A write locks the item through commit, so removal can discover every uploaded object.
+CREATE OR REPLACE FUNCTION public.shared_list_image_allowed(p_name text, p_write boolean)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_parts text[] := string_to_array(p_name, '/');
+  v_uuid text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+  v_user uuid := auth.uid();
+  v_list uuid;
+  v_item uuid;
+  v_added_by uuid;
+  v_visible boolean;
+BEGIN
+  IF v_user IS NULL OR cardinality(v_parts) IS DISTINCT FROM 3
+     OR v_parts[1] !~ v_uuid OR v_parts[2] !~ v_uuid
+     OR v_parts[3] !~ '^[a-zA-Z0-9_-]{1,100}[.](jpg|jpeg|png|webp|heic|heif)$' THEN
+    RETURN false;
+  END IF;
+  v_list := v_parts[1]::uuid;
+  v_item := v_parts[2]::uuid;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.shared_lists l
+     WHERE l.id = v_list AND l.show_photos AND v_user IN (l.user_a, l.user_b)
+       AND NOT public.is_blocked_pair(l.user_a, l.user_b)
+  ) THEN RETURN false; END IF;
+
+  IF p_write THEN
+    SELECT added_by INTO v_added_by FROM public.shared_list_items
+      WHERE id = v_item AND list_id = v_list FOR NO KEY UPDATE;
+  ELSE
+    SELECT added_by INTO v_added_by FROM public.shared_list_items WHERE id = v_item AND list_id = v_list;
+  END IF;
+  IF NOT FOUND THEN RETURN false; END IF;
+  v_visible := v_user = v_added_by OR NOT public.is_moderation_hidden('shared_list_item', v_item, v_added_by);
+  RETURN v_visible AND NOT EXISTS (SELECT 1 FROM public.shared_photo_cleanup WHERE path = p_name);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.shared_list_image_allowed(text, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.shared_list_image_allowed(text, boolean) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.shared_photo_key(text) TO authenticated;
+
 DROP POLICY IF EXISTS "Members see shared photos" ON public.shared_list_item_images;
 CREATE POLICY "Members see shared photos" ON public.shared_list_item_images FOR SELECT TO authenticated
-  USING (public.is_shared_list_member(list_id, auth.uid())
-         AND EXISTS (SELECT 1 FROM public.shared_list_items i WHERE i.id = item_id AND i.list_id = shared_list_item_images.list_id));
+  USING (public.shared_list_image_allowed(public.shared_photo_key(image_url), false));
 DROP POLICY IF EXISTS "Members add shared photos" ON public.shared_list_item_images;
 CREATE POLICY "Members add shared photos" ON public.shared_list_item_images FOR INSERT TO authenticated
-  WITH CHECK (public.is_shared_list_member(list_id, auth.uid()) AND user_id = auth.uid()
-              AND EXISTS (SELECT 1 FROM public.shared_list_items i WHERE i.id = item_id AND i.list_id = shared_list_item_images.list_id)
-              AND image_url LIKE '%/shared-list-images/' || list_id::text || '/' || item_id::text || '/%');
+  WITH CHECK (
+    user_id = auth.uid()
+    AND split_part(public.shared_photo_key(image_url), '/', 1) = list_id::text
+    AND split_part(public.shared_photo_key(image_url), '/', 2) = item_id::text
+    AND public.shared_list_image_allowed(public.shared_photo_key(image_url), true)
+  );
 DROP POLICY IF EXISTS "Members remove shared photos" ON public.shared_list_item_images;
 CREATE POLICY "Members remove shared photos" ON public.shared_list_item_images FOR DELETE TO authenticated
-  USING (public.is_shared_list_member(list_id, auth.uid()));
+  USING (public.shared_list_image_allowed(public.shared_photo_key(image_url), true));
 
--- At most five photos per item (the app's picker limit). Older photos are never removed by this.
+-- Lock the item (and version it through a separate counter row) before counting.
+-- The counter UPDATE serializes repeatable-read transactions too.
+CREATE TABLE IF NOT EXISTS public.shared_photo_counts (
+  item_id uuid PRIMARY KEY REFERENCES public.shared_list_items(id) ON DELETE CASCADE,
+  count integer NOT NULL CHECK (count BETWEEN 0 AND 5)
+);
+ALTER TABLE public.shared_photo_counts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.shared_photo_counts FROM PUBLIC, anon, authenticated, service_role;
+INSERT INTO public.shared_photo_counts (item_id, count)
+SELECT item_id, count(*) FROM public.shared_list_item_images GROUP BY item_id ON CONFLICT (item_id) DO NOTHING;
+
 CREATE OR REPLACE FUNCTION public.shared_list_item_images_cap()
-RETURNS trigger
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
+DECLARE
+  v_path text := public.shared_photo_key(NEW.image_url);
 BEGIN
-  IF (SELECT count(*) FROM public.shared_list_item_images WHERE item_id = NEW.item_id) >= 5 THEN
+  IF auth.uid() IS DISTINCT FROM NEW.user_id
+     OR split_part(v_path, '/', 1) <> NEW.list_id::text OR split_part(v_path, '/', 2) <> NEW.item_id::text
+     OR NOT public.shared_list_image_allowed(v_path, true)
+     OR NOT EXISTS (
+       SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'shared-list-images' AND o.name = v_path
+         AND COALESCE(o.owner_id, o.owner::text) = NEW.user_id::text
+     ) THEN
+    RAISE EXCEPTION 'The photo must point to your upload for this item.' USING ERRCODE = 'check_violation';
+  END IF;
+  INSERT INTO public.shared_photo_counts AS c (item_id, count) VALUES (NEW.item_id, 1)
+    ON CONFLICT (item_id) DO UPDATE SET count = c.count + 1 WHERE c.count < 5;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'An item can have up to 5 photos.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
@@ -425,49 +533,252 @@ DROP TRIGGER IF EXISTS shared_list_item_images_cap ON public.shared_list_item_im
 CREATE TRIGGER shared_list_item_images_cap BEFORE INSERT ON public.shared_list_item_images
   FOR EACH ROW EXECUTE FUNCTION public.shared_list_item_images_cap();
 
--- Storage: a private bucket; objects at <list id>/<item id>/<file>.
-INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES ('shared-list-images', 'shared-list-images', false, 8388608, ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
-ON CONFLICT (id) DO UPDATE SET public = false;
-
--- May the caller use this object path? Members only; reading also requires the item to be visible
--- (not moderation-hidden for this viewer). Malformed paths are refused (never cast blindly).
-CREATE OR REPLACE FUNCTION public.shared_list_image_allowed(p_name text, p_write boolean)
-RETURNS boolean
-LANGUAGE plpgsql
-STABLE
-SECURITY DEFINER
-SET search_path = public
+CREATE OR REPLACE FUNCTION public.queue_shared_photo_deletion()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
-DECLARE
-  v_parts text[] := string_to_array(p_name, '/');
-  v_list uuid;
-  v_item uuid;
-  v_added_by uuid;
-  v_uuid text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 BEGIN
-  IF auth.uid() IS NULL OR array_length(v_parts, 1) <> 3
-     OR v_parts[1] !~ v_uuid OR v_parts[2] !~ v_uuid THEN
-    RETURN false;
+  IF TG_TABLE_NAME = 'shared_list_item_images' THEN
+    UPDATE public.shared_photo_counts SET count = count - 1 WHERE item_id = OLD.item_id;
+    INSERT INTO public.shared_photo_cleanup (path, list_id)
+      VALUES (public.shared_photo_key(OLD.image_url), OLD.list_id) ON CONFLICT DO NOTHING;
+  ELSE
+    -- Include uploads interrupted before their metadata was attached.
+    INSERT INTO public.shared_photo_cleanup (path, list_id)
+      SELECT name, OLD.list_id FROM storage.objects
+       WHERE bucket_id = 'shared-list-images' AND name LIKE OLD.list_id::text || '/' || OLD.id::text || '/%'
+      ON CONFLICT DO NOTHING;
   END IF;
-  v_list := v_parts[1]::uuid;
-  v_item := v_parts[2]::uuid;
-  IF NOT public.is_shared_list_member(v_list, auth.uid()) THEN RETURN false; END IF;
-  SELECT added_by INTO v_added_by FROM public.shared_list_items WHERE id = v_item AND list_id = v_list;
-  IF NOT FOUND THEN RETURN false; END IF;
-  IF p_write THEN RETURN true; END IF;
-  RETURN auth.uid() = v_added_by OR NOT public.is_moderation_hidden('shared_list_item', v_item, v_added_by);
+  RETURN OLD;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.shared_list_image_allowed(text, boolean) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.shared_list_image_allowed(text, boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.queue_shared_photo_deletion() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS queue_shared_photo_deletion ON public.shared_list_item_images;
+CREATE TRIGGER queue_shared_photo_deletion AFTER DELETE ON public.shared_list_item_images
+  FOR EACH ROW EXECUTE FUNCTION public.queue_shared_photo_deletion();
+DROP TRIGGER IF EXISTS queue_shared_item_objects ON public.shared_list_items;
+CREATE TRIGGER queue_shared_item_objects AFTER DELETE ON public.shared_list_items
+  FOR EACH ROW EXECUTE FUNCTION public.queue_shared_photo_deletion();
+
+-- Private bucket. Never expose UPDATE or DELETE through a broad Storage policy.
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('shared-list-images', 'shared-list-images', false, 8388608, ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
+ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = EXCLUDED.file_size_limit, allowed_mime_types = EXCLUDED.allowed_mime_types;
 
 DROP POLICY IF EXISTS "Shared list members read shared photos" ON storage.objects;
 CREATE POLICY "Shared list members read shared photos" ON storage.objects FOR SELECT TO authenticated
-  USING (bucket_id = 'shared-list-images' AND public.shared_list_image_allowed(name, false));
+  USING (bucket_id = 'shared-list-images' AND EXISTS (
+    SELECT 1 FROM public.shared_list_item_images i WHERE public.shared_photo_key(i.image_url) = name
+  ));
+DROP POLICY IF EXISTS "Guard shared photo reads" ON storage.objects;
+CREATE POLICY "Guard shared photo reads" ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated
+  USING (bucket_id <> 'shared-list-images' OR EXISTS (
+    SELECT 1 FROM public.shared_list_item_images i WHERE public.shared_photo_key(i.image_url) = name
+  ));
+CREATE OR REPLACE FUNCTION public.shared_photo_upload_allowed(p_name text)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  IF NOT public.shared_list_image_allowed(p_name, true) THEN RETURN false; END IF;
+  RETURN (
+    SELECT count(*) < 5 FROM storage.objects o
+      WHERE o.bucket_id = 'shared-list-images' AND o.name LIKE regexp_replace(p_name, '[^/]+$', '') || '%'
+        AND o.name <> p_name
+        AND NOT EXISTS (SELECT 1 FROM public.shared_photo_cleanup WHERE path = o.name)
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION public.shared_photo_upload_allowed(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.shared_photo_upload_allowed(text) TO authenticated;
+
 DROP POLICY IF EXISTS "Shared list members upload shared photos" ON storage.objects;
 CREATE POLICY "Shared list members upload shared photos" ON storage.objects FOR INSERT TO authenticated
-  WITH CHECK (bucket_id = 'shared-list-images' AND public.shared_list_image_allowed(name, true));
+  WITH CHECK (bucket_id = 'shared-list-images' AND public.shared_photo_upload_allowed(name));
+DROP POLICY IF EXISTS "Guard shared photo uploads" ON storage.objects;
+CREATE POLICY "Guard shared photo uploads" ON storage.objects AS RESTRICTIVE FOR INSERT TO authenticated
+  WITH CHECK (bucket_id <> 'shared-list-images' OR public.shared_photo_upload_allowed(name));
 DROP POLICY IF EXISTS "Shared list members remove shared photos" ON storage.objects;
-CREATE POLICY "Shared list members remove shared photos" ON storage.objects FOR DELETE TO authenticated
-  USING (bucket_id = 'shared-list-images' AND public.shared_list_image_allowed(name, true));
+DROP POLICY IF EXISTS "Guard shared photo deletes" ON storage.objects;
+CREATE POLICY "Guard shared photo deletes" ON storage.objects AS RESTRICTIVE FOR DELETE TO authenticated, anon
+  USING (bucket_id <> 'shared-list-images');
+DROP POLICY IF EXISTS "Guard shared photo updates" ON storage.objects;
+CREATE POLICY "Guard shared photo updates" ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated, anon
+  USING (bucket_id <> 'shared-list-images') WITH CHECK (bucket_id <> 'shared-list-images');
+DROP POLICY IF EXISTS "Guard anonymous shared photos" ON storage.objects;
+CREATE POLICY "Guard anonymous shared photos" ON storage.objects AS RESTRICTIVE FOR ALL TO anon
+  USING (bucket_id <> 'shared-list-images') WITH CHECK (bucket_id <> 'shared-list-images');
+
+-- Keep the deletion set across retries. The SQL transaction captures every member-list ID;
+-- PostgREST's response page size cannot truncate the set.
+ALTER TABLE public.shared_photo_cleanup ADD COLUMN IF NOT EXISTS removed_at timestamptz,
+  ADD COLUMN IF NOT EXISTS last_attempt_at timestamptz;
+GRANT UPDATE (removed_at, last_attempt_at) ON public.shared_photo_cleanup TO service_role;
+
+CREATE TABLE IF NOT EXISTS public.shared_account_deletions (
+  user_id uuid PRIMARY KEY,
+  list_ids uuid[] NOT NULL
+);
+ALTER TABLE public.shared_account_deletions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.shared_account_deletions FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.shared_lists_require_active_members()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  -- Match the account-deletion lock order for both possible invitation directions.
+  PERFORM 1 FROM auth.users WHERE id IN (NEW.user_a, NEW.user_b) ORDER BY id FOR KEY SHARE;
+  IF (SELECT count(*) FROM auth.users WHERE id IN (NEW.user_a, NEW.user_b)) <> 2
+     OR EXISTS (SELECT 1 FROM public.shared_account_deletions WHERE user_id IN (NEW.user_a, NEW.user_b)) THEN
+    RAISE EXCEPTION 'Both shared-list members need active accounts.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.shared_lists_require_active_members() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS shared_lists_require_active_members ON public.shared_lists;
+CREATE TRIGGER shared_lists_require_active_members BEFORE INSERT ON public.shared_lists
+  FOR EACH ROW EXECUTE FUNCTION public.shared_lists_require_active_members();
+
+CREATE OR REPLACE FUNCTION public.prepare_shared_account_deletion(p_user_id uuid)
+RETURNS uuid[] LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_ids uuid[];
+BEGIN
+  PERFORM 1 FROM auth.users WHERE id = p_user_id FOR UPDATE;
+  SELECT list_ids INTO v_ids FROM public.shared_account_deletions WHERE user_id = p_user_id;
+  IF FOUND THEN RETURN v_ids; END IF;
+
+  WITH deleted AS (
+    DELETE FROM public.shared_lists WHERE user_a = p_user_id OR user_b = p_user_id RETURNING id
+  )
+  SELECT COALESCE(array_agg(id ORDER BY id), '{}') INTO v_ids FROM deleted;
+
+  INSERT INTO public.shared_account_deletions (user_id, list_ids) VALUES (p_user_id, v_ids);
+  RETURN v_ids;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.prepare_shared_account_deletion(uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.prepare_shared_account_deletion(uuid) TO service_role;
+
+-- Maintenance finds interrupted uploads even when the item still exists. Lock the item
+-- before checking again, so attachment and cleanup cannot both claim the same object.
+CREATE OR REPLACE FUNCTION public.queue_shared_photo_orphans()
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_object record;
+BEGIN
+  FOR v_object IN
+    SELECT o.name FROM storage.objects o
+      WHERE o.bucket_id = 'shared-list-images' AND o.created_at < now() - interval '24 hours'
+        AND split_part(o.name, '/', 1) ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        AND split_part(o.name, '/', 2) ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        AND NOT EXISTS (SELECT 1 FROM public.shared_photo_cleanup WHERE path = o.name)
+        AND NOT EXISTS (SELECT 1 FROM public.shared_list_item_images i WHERE public.shared_photo_key(i.image_url) = o.name)
+      ORDER BY o.created_at LIMIT 100
+  LOOP
+    PERFORM 1 FROM public.shared_list_items WHERE id = split_part(v_object.name, '/', 2)::uuid FOR NO KEY UPDATE;
+    INSERT INTO public.shared_photo_cleanup (path, list_id)
+      SELECT v_object.name, split_part(v_object.name, '/', 1)::uuid
+       WHERE NOT EXISTS (SELECT 1 FROM public.shared_list_item_images i WHERE public.shared_photo_key(i.image_url) = v_object.name)
+      ON CONFLICT DO NOTHING;
+  END LOOP;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.queue_shared_photo_orphans() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.queue_shared_photo_orphans() TO service_role;
+
+-- Conversion publishes one complete database snapshot. This receipt is private to the
+-- source owner and survives a lost response so a retry finds the same shared list.
+CREATE TABLE IF NOT EXISTS public.shared_list_conversions (
+  source_id uuid NOT NULL REFERENCES public.custom_lists(id) ON DELETE CASCADE,
+  recipient_id uuid NOT NULL,
+  shared_id uuid NOT NULL REFERENCES public.shared_lists(id) ON DELETE CASCADE,
+  item_map jsonb NOT NULL,
+  PRIMARY KEY (source_id, recipient_id)
+);
+ALTER TABLE public.shared_list_conversions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.shared_list_conversions FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.convert_personal_to_shared_list(
+  p_source uuid, p_recipient uuid, p_name text, p_meanings jsonb, p_copy_notes boolean
+)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_user uuid := auth.uid();
+  v_source public.custom_lists%ROWTYPE;
+  v_list uuid;
+  v_item_map jsonb;
+  v_status_map jsonb := '{}';
+  v_type_map jsonb := '{}';
+  v_row record;
+  v_id uuid;
+BEGIN
+  IF v_user IS NULL OR p_recipient IS NULL OR p_recipient = v_user
+     OR public.is_blocked_pair(v_user, p_recipient) THEN
+    RAISE EXCEPTION 'This list cannot be shared with that account.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  SELECT * INTO v_source FROM public.custom_lists WHERE id = p_source AND user_id = v_user FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Personal list unavailable.' USING ERRCODE = 'insufficient_privilege'; END IF;
+
+  SELECT shared_id, item_map INTO v_list, v_item_map FROM public.shared_list_conversions
+    WHERE source_id = p_source AND recipient_id = p_recipient;
+  IF FOUND THEN RETURN jsonb_build_object('listId', v_list, 'items', v_item_map, 'reused', true); END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.custom_list_statuses
+     WHERE list_id = p_source AND COALESCE(p_meanings->>id::text, '') NOT IN ('wish', 'done', 'other')
+  ) THEN
+    RAISE EXCEPTION 'Review the current status mapping and try again.' USING ERRCODE = 'check_violation';
+  END IF;
+
+  INSERT INTO public.shared_lists (name, user_a, user_b, icon, color, show_location, show_price, show_rating, show_notes, show_photos)
+  VALUES (btrim(p_name), v_user, p_recipient, v_source.icon, v_source.color, v_source.show_location,
+          v_source.show_price, v_source.show_rating, v_source.show_notes, v_source.show_photos)
+  RETURNING id INTO v_list;
+
+  FOR v_row IN SELECT id, name, sort_order FROM public.custom_list_statuses WHERE list_id = p_source
+  LOOP
+    INSERT INTO public.shared_list_statuses (list_id, user_id, name, meaning, sort_order)
+      VALUES (v_list, v_user, left(btrim(v_row.name), 40), p_meanings->>v_row.id::text, v_row.sort_order) RETURNING id INTO v_id;
+    v_status_map := v_status_map || jsonb_build_object(v_row.id, v_id);
+  END LOOP;
+  DELETE FROM public.shared_list_statuses s WHERE s.list_id = v_list
+    AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(v_status_map) m WHERE m.value = s.id::text)
+    AND EXISTS (
+      SELECT 1 FROM public.shared_list_statuses mapped
+       WHERE mapped.list_id = v_list AND mapped.meaning = s.meaning
+         AND EXISTS (SELECT 1 FROM jsonb_each_text(v_status_map) m WHERE m.value = mapped.id::text)
+    );
+
+  FOR v_row IN SELECT id, name, color, icon, sort_order FROM public.custom_list_types WHERE list_id = p_source
+  LOOP
+    INSERT INTO public.shared_list_types (list_id, user_id, name, color, icon, sort_order)
+      VALUES (v_list, v_user, left(btrim(v_row.name), 40), v_row.color, v_row.icon, v_row.sort_order) RETURNING id INTO v_id;
+    v_type_map := v_type_map || jsonb_build_object(v_row.id, v_id);
+  END LOOP;
+
+  WITH source_items AS MATERIALIZED (
+    SELECT i.*, gen_random_uuid() AS shared_item_id FROM public.custom_list_items i
+      WHERE i.list_id = p_source AND i.user_id = v_user
+  ), copied AS (
+    INSERT INTO public.shared_list_items (id, list_id, added_by, name, apple_place_id, status_id, status, visited_at, notes, type_ids)
+      SELECT i.shared_item_id, v_list, v_user, i.name, i.apple_place_id, (v_status_map->>i.status_id::text)::uuid,
+             CASE WHEN i.status = 'done' THEN 'went_to' ELSE 'to_go' END, i.completed_at,
+             CASE WHEN p_copy_notes AND v_source.show_notes THEN i.notes END,
+             ARRAY(SELECT DISTINCT (v_type_map->>t.id::text)::uuid
+               FROM unnest(i.type_ids || ARRAY[i.type_id]) AS t(id) WHERE v_type_map ? t.id::text)
+        FROM source_items i
+      RETURNING id
+  )
+  SELECT COALESCE(jsonb_object_agg(s.id, c.id), '{}') INTO v_item_map
+    FROM copied c JOIN source_items s ON s.shared_item_id = c.id;
+
+  INSERT INTO public.shared_list_conversions (source_id, recipient_id, shared_id, item_map)
+    VALUES (p_source, p_recipient, v_list, v_item_map);
+  RETURN jsonb_build_object('listId', v_list, 'items', v_item_map, 'reused', false);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.convert_personal_to_shared_list(uuid, uuid, text, jsonb, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.convert_personal_to_shared_list(uuid, uuid, text, jsonb, boolean) TO authenticated;

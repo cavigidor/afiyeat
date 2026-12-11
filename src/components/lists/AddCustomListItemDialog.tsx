@@ -21,7 +21,7 @@ import { DetailsFields } from '@/components/lists/v2/DetailsFields';
 import { NAME_LABELS, visibleFields, type FieldDef } from '@/lib/presetFields';
 import { clearDetailsDraft, readDetailsDraft, saveDetailsDraft, saveItemValues, validateValues, type FieldValue, type ItemValues } from '@/lib/itemDetails';
 import { presetForIcon } from '@/lib/listPresets';
-import { isSharedList, type SharedItem, type SharedStatus } from '@/lib/sharedLists';
+import { isSharedList, removeSharedPhotoRecords, saveSharedItemChanges, SharedItemConflict, type SharedItem, type SharedStatus } from '@/lib/sharedLists';
 import { EditorAlert, EditorShell, PriceSegments, Stepper } from '@/components/editor/CompactEditor';
 import { LocationPage, NotesPage, NumberField, PhotosPage } from '@/components/editor/EditorParts';
 import { EditorFields } from '@/components/editor/EditorFields';
@@ -262,6 +262,7 @@ export function AddCustomListItemDialog({
     try {
       let photos: PhotoUploadResult = { uploaded: 0, failed: 0 };
       let savedId: string;
+      let photoCleanupPending = false;
       const values = { statusId, typeIds, priceLevel, priceManual, rating, ratingManual, notes, photos: images };
       // "Use only the address": keep what's typed, drop the Apple link.
       const placeFor = unlinked ? null : picked;
@@ -286,17 +287,28 @@ export function AddCustomListItemDialog({
         const itemId = editItem!.id;
         savedId = itemId;
         if (shared) {
-          // The status is written only when it changed, so an unchanged item keeps its meaning and visit date.
-          const statusChanged = statusId !== editItem!.status_id;
+          const item = editItem as SharedItem;
+          const baseLocation = locationColumns(null, item, {
+            address: item.address ?? '', latitude: item.latitude, longitude: item.longitude,
+          });
+          const initialStatus = item.status_id ?? sortedStatuses[0]?.id ?? null;
+          const original = sharedListItemPayload(shared, statuses as SharedStatus[], baseLocation, item.name, {
+            statusId: initialStatus, typeIds: item.type_ids, priceLevel: item.price_level, rating: item.rating, notes: item.notes,
+          }, item);
           const payload = sharedListItemPayload(shared, statuses as SharedStatus[], location, name, {
-            ...(statusChanged ? { statusId } : {}), typeIds, priceLevel, rating, notes,
-          }, editItem as SharedItem);
-          const { error } = await supabase.from('shared_list_items').update(payload as never).eq('id', itemId);
-          if (error) throw error;
+            ...(statusId !== initialStatus ? { statusId } : {}), typeIds, priceLevel, rating, notes,
+          }, item);
+          await saveSharedItemChanges(item, payload, original);
           if (location.apple_place_id) void resolveApplePlaces([location.apple_place_id]);
-          if (removedImageIds.length > 0) {
-            await (supabase as unknown as { from: (t: string) => { delete: () => { in: (c: string, v: string[]) => Promise<unknown> } } })
-              .from('shared_list_item_images').delete().in('id', removedImageIds);
+          if (removedImageIds.length > 0 && shared.show_photos) {
+            try {
+              photoCleanupPending = !await removeSharedPhotoRecords(itemId, removedImageIds);
+              setRemovedImageIds([]);
+            } catch {
+              setSaveError('Your item is saved. The selected photos couldn’t be removed. Tap Save to retry.');
+              onSuccess();
+              return;
+            }
           }
           if (images.length > 0 && shared.v2 && shared.show_photos) photos = await uploadSharedListPhotos(user.id, shared.id, itemId, images);
         } else {
@@ -328,11 +340,13 @@ export function AddCustomListItemDialog({
         }
         clearDetailsDraft(savedId);
       }
+      if (photoCleanupPending) toast.warning('Saved. Removed photos are queued for storage cleanup.');
       if (warning) toast.warning(warning);
-      else toast.success(isEditing ? 'Saved' : `Added to ${list.name}`);
+      else if (!photoCleanupPending) toast.success(isEditing ? 'Saved' : `Added to ${list.name}`);
       close();
       onSuccess();
-    } catch {
+    } catch (error) {
+      if (error instanceof SharedItemConflict) { setSaveError(error.message); return; }
       // Nothing typed is lost: the editor stays open with everything in it.
       setSaveError(isEditing ? 'Couldn’t save your changes. Check your connection and try again.' : 'Couldn’t add it. Check your connection and try again.');
     } finally {

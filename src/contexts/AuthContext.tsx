@@ -3,6 +3,7 @@ import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { releaseThisDevice } from '@/lib/pushPermission';
 import { clearSocialAuthLeftovers } from '@/lib/socialAuth/socialAuth';
+import { setSignedImageAccount } from '@/lib/storage';
 import { clearApplePlaceMemory } from '@/lib/appleMaps';
 
 interface AuthContextType {
@@ -22,8 +23,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let resolved = false;
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (_event, session) => {
+        resolved = true;
+        setSignedImageAccount(session?.user.id ?? null);
         setSession(session);
         setUser(session?.user ?? null);
         setLoading(false);
@@ -31,12 +35,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
 
     supabase.auth.getSession().then(({ data: { session } }) => {
+      if (resolved) return;
+      setSignedImageAccount(session?.user.id ?? null);
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
     });
 
-    return () => subscription.unsubscribe();
+    return () => { resolved = true; subscription.unsubscribe(); };
   }, []);
 
   const signUp = async (email: string, password: string, username: string) => {

@@ -14,7 +14,7 @@ const SQL = read('shared_lists_v2.sql');
 const id = (n: number) => `5a000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const A = id(1), B = id(2), STRANGER = id(3);
 const LIST = id(10), OTHER_LIST = id(11);
-const ITEM_TOGO = id(20), ITEM_BEEN = id(21), ITEM_OTHER = id(22);
+const ITEM_TOGO = id(20), ITEM_BEEN = id(21), ITEM_OTHER = id(22), ITEM_NULL = id(23);
 const VISITED = '2025-05-04T18:30:00+00:00';
 
 let db: PGlite;
@@ -45,6 +45,7 @@ beforeAll(async () => {
     ($2, $4, $6, 'Elske', 'went_to', 9, 3, 'Anniversary', $7, NULL),
     ($3, $8, $6, 'Elsewhere', 'to_go', NULL, NULL, NULL, NULL, NULL)`, [ITEM_TOGO, ITEM_BEEN, ITEM_OTHER, LIST, A, B, VISITED, OTHER_LIST]);
   await q(`INSERT INTO shared_list_item_comments (list_id, item_id, user_id, comment) VALUES ($1, $2, $3, 'Yes!')`, [LIST, ITEM_TOGO, B]).catch(() => undefined);
+  await q("INSERT INTO shared_list_items (id, list_id, added_by, name, status) VALUES ($1, $2, $3, 'History unknown', 'went_to')", [ITEM_NULL, LIST, A]);
   await db.exec(SQL);
   await db.exec(SQL); // safe twice
 }, 180_000);
@@ -58,8 +59,30 @@ describe('existing shared lists after the change', () => {
     expect(togo).toMatchObject({ status: 'to_go', status_id: st[0].id, visited_at: null, notes: 'Ask for the window', type_ids: [] });
     expect(been).toMatchObject({ status: 'went_to', status_id: st[1].id, rating: 9, notes: 'Anniversary' });
     expect(new Date(been.visited_at!).toISOString()).toBe(new Date(VISITED).toISOString());
-    expect((await q(`SELECT count(*)::int n FROM shared_list_items`))[0].n).toBe(3);
+    expect((await q(`SELECT count(*)::int n FROM shared_list_items`))[0].n).toBe(4);
     expect((await q(`SELECT count(*)::int n FROM shared_list_statuses WHERE list_id = $1`, [LIST]))[0].n).toBe(2); // not doubled by the second run
+  });
+
+  it('preserves a historical null through backfill, old edits, and completed-status moves', async () => {
+    const [fourthStatus] = await q<{ id: string }>(
+      "INSERT INTO shared_list_statuses (list_id, user_id, name, meaning) VALUES ($1, $2, 'Done again', 'done') RETURNING id",
+      [LIST, A],
+    );
+    expect((await item(ITEM_NULL)).visited_at).toBeNull();
+    await as(A, () => q("UPDATE shared_list_items SET name = 'Older edit', status = 'went_to', visited_at = now() WHERE id = $1", [ITEM_NULL]));
+    await as(B, () => q("UPDATE shared_list_items SET status_id = $2 WHERE id = $1", [ITEM_NULL, fourthStatus.id]));
+    expect((await item(ITEM_NULL)).visited_at).toBeNull();
+    await q('DELETE FROM shared_list_statuses WHERE id = $1', [fourthStatus.id]);
+    await q('DELETE FROM shared_list_items WHERE id = $1', [ITEM_NULL]);
+  });
+
+  it('preserves hidden values on older-client writes and lets visible fields be cleared', async () => {
+    await q('UPDATE shared_lists SET show_notes=false, show_price=false, show_location=false, show_rating=false WHERE id=$1', [LIST]);
+    await as(B, () => q('UPDATE shared_list_items SET notes=NULL, address=NULL, price_level=NULL, rating=NULL WHERE id IN ($1, $2)', [ITEM_TOGO, ITEM_BEEN]));
+    expect(await item(ITEM_TOGO)).toMatchObject({ notes: 'Ask for the window' });
+    expect(await item(ITEM_BEEN)).toMatchObject({ rating: 9 });
+    expect((await q('SELECT address, price_level FROM shared_list_items WHERE id=$1', [ITEM_TOGO]))[0]).toEqual({ address: '1 Main St', price_level: 2 });
+    await q('UPDATE shared_lists SET show_notes=true, show_price=true, show_location=true, show_rating=true WHERE id=$1', [LIST]);
   });
 
   it('default customization matches what shared lists showed before (no photos until turned on)', async () => {
@@ -180,12 +203,13 @@ describe('older builds and the website keep working', () => {
     // Already done (Loved it): old client sends went_to again with its own date -> nothing collapses.
     await as(B, () => q(`UPDATE shared_list_items SET status = 'went_to', visited_at = visited_at WHERE id = $1`, [ITEM_BEEN]));
     expect((await item(ITEM_BEEN)).status_id).toBe(loved.id);
-    // A wish -> first done status.
+    // A wish -> first done status, preserving any date from a previous visit.
+    const previous = (await item(ITEM_TOGO)).visited_at ?? VISITED;
     await as(A, () => q(`UPDATE shared_list_items SET status = 'went_to', visited_at = $2 WHERE id = $1`, [ITEM_TOGO, VISITED]));
     const r = await item(ITEM_TOGO);
     expect(r.status_id).toBe(st.filter((s) => s.meaning === 'done')[0].id);
     await as(A, () => q(`UPDATE shared_list_items SET status = 'to_go' WHERE id = $1`, [ITEM_TOGO]));
-    expect(new Date((await item(ITEM_TOGO)).visited_at!).toISOString()).toBe(new Date(VISITED).toISOString()); // kept
+    expect(new Date((await item(ITEM_TOGO)).visited_at!).toISOString()).toBe(new Date(previous).toISOString()); // kept
   });
 
   it('an old edit (name, rating, notes) never touches categories or the custom status', async () => {
@@ -210,7 +234,8 @@ describe('private shared photos', () => {
   const url = (p: string) => `https://x.supabase.co/storage/v1/object/public/shared-list-images/${p}`;
 
   it('members can store and read an item\'s photos; others can\'t, not even by guessing the path', async () => {
-    await as(A, () => q(`INSERT INTO storage.objects (bucket_id, name) VALUES ('shared-list-images', $1)`, [path(LIST, ITEM_BEEN)]));
+    await q('UPDATE shared_lists SET show_photos=true WHERE id=$1', [LIST]);
+    await as(A, () => q(`INSERT INTO storage.objects (bucket_id, name, owner_id) VALUES ('shared-list-images', $1, $2)`, [path(LIST, ITEM_BEEN), A]));
     await as(A, () => q(`INSERT INTO shared_list_item_images (item_id, list_id, user_id, image_url) VALUES ($1, $2, $3, $4)`, [ITEM_BEEN, LIST, A, url(path(LIST, ITEM_BEEN))]));
     expect((await as(B, () => q(`SELECT name FROM storage.objects WHERE bucket_id = 'shared-list-images'`))).length).toBe(1);
     expect((await as(B, () => q(`SELECT id FROM shared_list_item_images WHERE item_id = $1`, [ITEM_BEEN]))).length).toBe(1);
@@ -226,13 +251,23 @@ describe('private shared photos', () => {
     expect(await err(as(A, () => q(`INSERT INTO storage.objects (bucket_id, name) VALUES ('shared-list-images', $1)`, [path(OTHER_LIST, ITEM_OTHER)])))).toMatch(/row-level security/);
     expect(await err(as(A, () => q(`INSERT INTO storage.objects (bucket_id, name) VALUES ('shared-list-images', $1)`, [path(LIST, ITEM_OTHER)])))).toMatch(/row-level security/);
     expect(await err(as(A, () => q(`INSERT INTO storage.objects (bucket_id, name) VALUES ('shared-list-images', 'not-a-uuid/x/y.jpg')`)))).toMatch(/row-level security/);
-    expect(await err(as(A, () => q(`INSERT INTO shared_list_item_images (item_id, list_id, user_id, image_url) VALUES ($1, $2, $3, 'https://elsewhere/x.jpg')`, [ITEM_BEEN, LIST, A])))).toMatch(/row-level security/);
-    expect(await err(as(A, () => q(`INSERT INTO shared_list_item_images (item_id, list_id, user_id, image_url) VALUES ($1, $2, $3, $4)`, [ITEM_BEEN, LIST, B, url(path(LIST, ITEM_BEEN, 'b.jpg'))])))).toMatch(/row-level security/); // as someone else
+    expect(await err(as(A, () => q(`INSERT INTO shared_list_item_images (item_id, list_id, user_id, image_url) VALUES ($1, $2, $3, 'https://elsewhere/x.jpg')`, [ITEM_BEEN, LIST, A])))).toMatch(/row-level security|must point/);
+    expect(await err(as(A, () => q(`INSERT INTO shared_list_item_images (item_id, list_id, user_id, image_url) VALUES ($1, $2, $3, $4)`, [ITEM_BEEN, LIST, B, url(path(LIST, ITEM_BEEN, 'b.jpg'))])))).toMatch(/row-level security|must point/); // as someone else
   });
 
   it('at most five photos per item', async () => {
-    for (let i = 0; i < 4; i++) await as(B, () => q(`INSERT INTO shared_list_item_images (item_id, list_id, user_id, image_url) VALUES ($1, $2, $3, $4)`, [ITEM_BEEN, LIST, B, url(path(LIST, ITEM_BEEN, `${i}.jpg`))]));
-    expect(await err(as(B, () => q(`INSERT INTO shared_list_item_images (item_id, list_id, user_id, image_url) VALUES ($1, $2, $3, $4)`, [ITEM_BEEN, LIST, B, url(path(LIST, ITEM_BEEN, 'six.jpg'))])))).toMatch(/up to 5 photos/);
+    for (let i = 0; i <= 4; i++) {
+      const key = path(LIST, ITEM_BEEN, `${i}.jpg`);
+      const upload = as(B, () => q("INSERT INTO storage.objects (bucket_id, name, owner_id) VALUES ('shared-list-images', $1, $2)", [key, B]));
+      if (i < 4) {
+        await upload;
+        await as(B, () => q('INSERT INTO shared_list_item_images (item_id, list_id, user_id, image_url) VALUES ($1, $2, $3, $4)', [ITEM_BEEN, LIST, B, url(key)]));
+      } else {
+        expect(await err(upload)).toMatch(/row-level security/);
+        await q("INSERT INTO storage.objects (bucket_id, name, owner_id) VALUES ('shared-list-images', $1, $2)", [key, B]);
+        expect(await err(as(B, () => q('INSERT INTO shared_list_item_images (item_id, list_id, user_id, image_url) VALUES ($1, $2, $3, $4)', [ITEM_BEEN, LIST, B, url(key)])))).toMatch(/up to 5 photos/);
+      }
+    }
   });
 
   it('photos of a moderation-hidden item are hidden from the other member too', async () => {
@@ -242,6 +277,52 @@ describe('private shared photos', () => {
     // The person who added it still sees their own (as for the item itself).
     expect((await as(B, () => q(`SELECT id FROM shared_list_item_images WHERE item_id = $1`, [ITEM_BEEN]))).length).toBe(5);
     await q(`DELETE FROM moderation_hidden WHERE content_id = $1`, [ITEM_BEEN]);
+  });
+});
+
+describe('conversion and cleanup receipts', () => {
+  it('copies one complete snapshot, preserves mapped history and categories, and returns the same IDs on retry', async () => {
+    const source = id(60), done = id(61), wish = id(62), other = id(63), category = id(64);
+    const completed = id(66), wishlist = id(67), ambiguous = id(68);
+    await q("INSERT INTO custom_lists (id, user_id, name) VALUES ($1,$2,'Personal')", [source, A]);
+    await q("INSERT INTO custom_list_statuses (id, list_id, user_id, name, sort_order) VALUES ($1,$4,$5,'Done',0),($2,$4,$5,'Wishlist',1),($3,$4,$5,'Someday',2)", [done, wish, other, source, A]);
+    await q("INSERT INTO custom_list_types (id, list_id, user_id, name) VALUES ($1,$2,$3,'Dinner')", [category, source, A]);
+    await q(`INSERT INTO custom_list_items (id,list_id,user_id,name,status_id,completed_at,address,latitude,apple_place_id,notes,rating,type_id) VALUES
+      ($1,$4,$5,'Old visit',$6,$10,'Apple address',42,'apple-id','private note',8,$9),
+      ($2,$4,$5,'Wishlist',$7,NULL,NULL,NULL,NULL,NULL,NULL,NULL),
+      ($3,$4,$5,'Ambiguous',$8,NULL,NULL,NULL,NULL,NULL,NULL,NULL)`, [completed, wishlist, ambiguous, source, A, done, wish, other, category, VISITED]);
+    const inputs = [source, B, 'Shared Snapshot', JSON.stringify({ [done]: 'done', [wish]: 'wish', [other]: 'other' })];
+    const convert = () => q<{ result: { listId: string; items: Record<string, string>; reused: boolean } }>(
+      'SELECT convert_personal_to_shared_list($1,$2,$3,$4,false) AS result', inputs,
+    );
+    expect(await err(as(STRANGER, convert))).toMatch(/unavailable/);
+    expect(await err(as(A, () => q("SELECT convert_personal_to_shared_list($1,$2,$3,'{}',false)", inputs.slice(0,3))))).toMatch(/status mapping/);
+    const [{ result }] = await as(A, convert);
+    expect((await as(A, convert))[0].result).toEqual({ ...result, reused: true });
+    expect((await item(result.items[completed])).status).toBe('went_to');
+    expect(new Date((await item(result.items[completed])).visited_at!).toISOString()).toBe(new Date(VISITED).toISOString());
+    expect(await item(result.items[wishlist])).toMatchObject({ status: 'to_go', visited_at: null });
+    expect(await item(result.items[ambiguous])).toMatchObject({ status: 'to_go', visited_at: null });
+    expect((await q('SELECT address, latitude, apple_place_id, notes, rating FROM shared_list_items WHERE id=$1', [result.items[completed]]))[0])
+      .toEqual({ address: null, latitude: null, apple_place_id: 'apple-id', notes: null, rating: null });
+    expect((await q("SELECT name FROM shared_list_types WHERE id = ANY((SELECT type_ids FROM shared_list_items WHERE id=$1)::uuid[])", [result.items[completed]]))[0].name).toBe('Dinner');
+    expect((await q('SELECT notes FROM custom_list_items WHERE id=$1', [completed]))[0].notes).toBe('private note');
+  });
+
+  it('keeps photo cleanup transactional and revokes signing on block or hide', async () => {
+    await q('INSERT INTO blocked_users (blocker_id, blocked_id) VALUES ($1,$2)', [A, B]);
+    expect(await as(B, () => q("SELECT name FROM storage.objects WHERE bucket_id='shared-list-images'"))).toEqual([]);
+    await q('DELETE FROM blocked_users WHERE blocker_id=$1 AND blocked_id=$2', [A, B]);
+
+    const [photo] = await q<{ id: string; name: string }>('SELECT id, public.shared_photo_key(image_url) AS name FROM shared_list_item_images WHERE item_id=$1 LIMIT 1', [ITEM_BEEN]);
+    await db.exec('BEGIN');
+    await q('DELETE FROM shared_list_item_images WHERE id=$1', [photo.id]);
+    expect(await q('SELECT path FROM shared_photo_cleanup WHERE path=$1', [photo.name])).toHaveLength(1);
+    await db.exec('ROLLBACK');
+    expect(await q('SELECT path FROM shared_photo_cleanup WHERE path=$1', [photo.name])).toHaveLength(0);
+    await as(B, () => q('DELETE FROM shared_list_item_images WHERE id=$1', [photo.id]));
+    expect(await q('SELECT path FROM shared_photo_cleanup WHERE path=$1', [photo.name])).toHaveLength(1);
+    expect(await as(A, () => q('SELECT name FROM storage.objects WHERE name=$1', [photo.name]))).toHaveLength(0);
   });
 });
 

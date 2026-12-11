@@ -16,10 +16,10 @@
 //      nothing is deleted and the app is told why; the person may then choose to delete
 //      anyway (TN3194: the deletion must still be honoured) and remove Afiyeat from their
 //      Apple Account settings themselves.
-//      If revocation succeeds but deletion then fails, the account is intact and the person
-//      can simply try again (they'll be asked to confirm with Apple once more).
-//   4. Delete the auth user (cascades through the user's rows), then the rows and files the
-//      cascade doesn't reach - unchanged from before.
+//   4. Stage shared-list erasure in one database transaction, remove the confirmed
+//      lists' photos and the account's personal Storage objects, then delete the Auth user.
+//      The durable deletion set lets a failed attempt resume before Auth is removed.
+//   5. Finish rows that do not cascade from Auth and report anything left to clean up.
 import { revokeAppleAuthorization, validateReauth, type AppleConfig } from './apple.ts';
 
 export const corsHeaders = {
@@ -68,7 +68,7 @@ const REMOVE_BATCH = 500;
 async function collectUserFilePaths(admin: Client, bucket: string, prefix: string): Promise<string[]> {
   const paths: string[] = [];
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: PAGE_SIZE, offset });
+    const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: PAGE_SIZE, offset, sortBy: { column: 'name', order: 'asc' } });
     if (error) throw new Error(`list ${bucket}/${prefix} failed: ${error.message}`);
     if (!data || data.length === 0) break;
 
@@ -228,50 +228,30 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
         }
       }
 
-      // 4. Delete the auth user first. This cascades (via each table's own
-      //    ON DELETE CASCADE back to auth.users) through profiles, folders,
-      //    restaurants, restaurant_images, follows, device_tokens,
-      //    engagement_reminders, custom_lists and their items/types/statuses/
-      //    images, blocks, reports, roles, passport stamps and terms
-      //    acceptances - and, once their proposals are applied, Shape Afiyeat
-      //    feedback (CP7), notification consents, the account push switch and
-      //    daily-push records (CP8), and My Restaurants cuisine details (CP9),
-      //    all of which reference auth.users or restaurants ON DELETE CASCADE
-      //    (tests/socialSignInSafety.db.test.ts). Referrals keep their row with
-      //    the user reference set to NULL.
-      //
-      //    Doing this first means a failure here leaves everything intact and
-      //    the user can simply try again - nothing has been half-deleted.
-      const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
-      if (deleteError) {
-        console.error('Failed to delete user:', deleteError);
-        return json(500, { error: 'Failed to delete account', apple_revocation: appleRevocation });
+      // Storage objects can belong to their uploading Auth user. Erase files via the
+      // Storage API before Auth deletion, only after the shared-list database deletion commits.
+      const staged = await admin.rpc('prepare_shared_account_deletion', { p_user_id: userId });
+      if (staged.error || !Array.isArray(staged.data)) {
+        await recordCleanupFailure(admin, userId, 'shared_lists:prepare', staged.error?.message ?? 'Missing deletion receipt');
+        return json(503, { error: 'Couldn’t prepare account deletion. Try again.', apple_revocation: appleRevocation });
       }
 
-      // 5. Rows with no foreign key back to auth.users, which the cascade
-      //    above doesn't reach. Each is checked; failures are recorded rather
-      //    than ignored, because the account is already gone and can't retry.
-      //   - shared_lists (user_a/user_b): a two-person list can't meaningfully
-      //     survive one member leaving, so the whole list goes, cascading to
-      //     its items and comments.
-      //   - recipes, cellar_items (user_id): no FK on this column.
-      //   - email_otp / otp_rate_limits: keyed by email, not user id.
-      // CP15.1: the shared lists' ids, read before they're deleted, so their private photos
-      // (shared-list-images/<listId>/...) can be removed in step 6. Best effort: a failed read is recorded.
-      let sharedListIds: string[] = [];
+      const sharedListIds: string[] = staged.data;
       try {
-        const { data, error } = await admin.from('shared_lists').select('id').or(`user_a.eq.${userId},user_b.eq.${userId}`);
-        if (error) await recordCleanupFailure(admin, userId, 'shared_lists:ids', error.message);
-        else sharedListIds = ((data ?? []) as { id: string }[]).map((r) => r.id);
-      } catch (err) {
-        await recordCleanupFailure(admin, userId, 'shared_lists:ids', String(err));
+        for (const listId of sharedListIds) await removeUserFiles(admin, SHARED_IMAGE_BUCKET, listId);
+        for (const bucket of IMAGE_BUCKETS) await removeUserFiles(admin, bucket, userId);
+      } catch (error) {
+        await recordCleanupFailure(admin, userId, 'storage:before_auth', String(error));
+        return json(503, { error: 'account_deletion_pending', apple_revocation: appleRevocation });
+      }
+
+      const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
+      if (deleteError) {
+        await recordCleanupFailure(admin, userId, 'auth:delete', deleteError.message);
+        return json(500, { error: 'account_deletion_pending', apple_revocation: appleRevocation });
       }
 
       const rowCleanups: Array<{ step: string; run: () => PromiseLike<{ error: { message: string } | null }> }> = [
-        {
-          step: 'shared_lists',
-          run: () => admin.from('shared_lists').delete().or(`user_a.eq.${userId},user_b.eq.${userId}`),
-        },
         { step: 'recipes', run: () => admin.from('recipes').delete().eq('user_id', userId) },
         { step: 'cellar_items', run: () => admin.from('cellar_items').delete().eq('user_id', userId) },
       ];
@@ -282,38 +262,18 @@ export function createDeleteAccountHandler(deps: DeleteAccountDeps) {
         );
       }
 
+      let cleanupPending = false;
       for (const { step, run } of rowCleanups) {
         try {
           const { error } = await run();
-          if (error) await recordCleanupFailure(admin, userId, step, error.message);
+          if (error) throw error;
         } catch (err) {
-          await recordCleanupFailure(admin, userId, step, String(err));
+          cleanupPending = true;
+          const detail = (err as { message?: string })?.message ?? String(err);
+          await recordCleanupFailure(admin, userId, step, detail);
         }
       }
-
-      // 6. Image files. Every page of every folder level is listed, and any
-      //    listing or removal error is recorded for follow-up.
-      for (const bucket of IMAGE_BUCKETS) {
-        try {
-          await removeUserFiles(admin, bucket, userId);
-        } catch (err) {
-          await recordCleanupFailure(admin, userId, `storage:${bucket}`, String(err));
-        }
-      }
-
-      // Shared-list photos are stored by list, not by person: remove each deleted list's folder.
-      // A backend without the shared-list photo bucket has nothing to remove.
-      for (const listId of sharedListIds) {
-        try {
-          await removeUserFiles(admin, SHARED_IMAGE_BUCKET, listId);
-        } catch (err) {
-          if (!/bucket not found|not found/i.test(String(err))) {
-            await recordCleanupFailure(admin, userId, `storage:${SHARED_IMAGE_BUCKET}:${listId}`, String(err));
-          }
-        }
-      }
-
-      return json(200, { success: true, apple_revocation: appleRevocation });
+      return json(200, { success: true, apple_revocation: appleRevocation, ...(cleanupPending ? { cleanup_pending: true } : {}) });
     } catch (error) {
       console.error('Error in delete-account function:', error);
       return json(500, { error: 'An unexpected error occurred' });

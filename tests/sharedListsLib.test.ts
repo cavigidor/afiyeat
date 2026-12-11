@@ -33,8 +33,8 @@ describe('statusColumns: label vs meaning', () => {
     expect(statusColumns(base, statuses, 'o', null)).toEqual({ status_id: 'o', status: 'to_go' });
   });
   it('never replaces or clears an existing visit date', () => {
-    expect(statusColumns(base, statuses, 'd', { visited_at: '2026-01-01' })).toEqual({ status_id: 'd', status: 'went_to' });
-    expect(statusColumns(base, statuses, 'w', { visited_at: '2026-01-01' })).toEqual({ status_id: 'w', status: 'to_go' });
+    expect(statusColumns(base, statuses, 'd', { visited_at: '2026-01-01', status_legacy: 'went_to' })).toEqual({ status_id: 'd', status: 'went_to' });
+    expect(statusColumns(base, statuses, 'w', { visited_at: '2026-01-01', status_legacy: 'went_to' })).toEqual({ status_id: 'w', status: 'to_go' });
   });
   it('an older backend writes only the legacy column', () => {
     const old = { ...base, v2: false };

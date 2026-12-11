@@ -36,3 +36,6 @@ verify_jwt = true
 # Called by Apple (server-to-server notifications), which sends no Supabase JWT;
 # the function verifies Apple's signed payload itself.
 verify_jwt = false
+
+[functions.shared-photo-cleanup]
+verify_jwt = true

@@ -13,8 +13,7 @@ written and tested against the repository's migration history (`supabase/migrati
 journal) in isolated databases, never against production. Step 1 confirms that history; **any difference from
 what a step expects stops the sequence at that step.**
 
-**CP15.1** adds step **9c** (shared lists V2: statuses, categories, fields, private photos) and a
-`delete-account` change (11b). Everything else is unchanged from the CP15 final RC.
+**CP15.1** adds shared-list database and Storage changes in **9c**, the cleanup worker in **11f**, and the revised `delete-account` in **11b**.
 
 **Tested as a whole:** `tests/releaseSequence.db.test.ts` replays every repository migration, then steps 3a–9c
 below **in this order, each twice**, and checks row security on every public table, API-reachable grants, which
@@ -193,19 +192,16 @@ harness (`supabase/tests/daily-notifications/run.sh`, 16 checks).
 - **Rollback:** `official_collections_rollback.sql` before anything is designated; after that, forward-fix (it drops the designations; the lists stay as their owner's private lists).
 - **Publishing:** later, separately approved, verified content only (`docs/release/cp11/AFIYEAT_PICKS.md`). Don't publish demo content.
 
-## 9c. Shared lists V2 — `db/proposals/shared_lists_v2.sql` (**new in CP15.1**)
-- **Requires:** 3b (`is_blocked_pair` and the hardened shared-list policies are used unchanged). Independent of 4–9b; placed last so the tested sequence stays in this order.
-- **Effect (additive only; no column, row or policy of the existing shared tables is removed or replaced):**
-  - `shared_lists` gains `icon`, `color`, `show_location/price/rating/notes` (default on) and `show_photos` (default off), and a name-length check (NOT VALID: existing names are never rejected).
-  - New `shared_list_statuses` (name + **meaning**: wish / done / other) and `shared_list_types` (categories), member-only, anon revoked. Every list keeps at least one "wish" and one "done" status.
-  - `shared_list_items` gains `status_id` and `type_ids`. **The old `status` column stays** and is kept in step both ways by trigger `shared_list_items_sync`: an older app writing `to_go`/`went_to` moves the item to a status with that meaning only if its current status means something else (custom statuses aren't collapsed); a new app's status choice writes the legacy value too. Entering a "done" status stamps `visited_at` only if empty; nothing clears it.
-  - **Frozen by trigger:** `user_a`/`user_b` (membership), and each item's `added_by` and `list_id`. Status and category ids must belong to the same list.
-  - New private bucket **`shared-list-images`** (`public = false`, 8 MB, images only) and `shared_list_item_images` (max 5 per item; older photos are never deleted). Storage reads/writes only by the list's two members, paths `<list>/<item>/<file>`; photos of a moderation-hidden item are hidden from the other member.
-  - **Backfill:** every existing list gets "To Go" (wish) and "Been There" (done); every existing item gets `status_id` from its legacy status. Item ids, list ids, membership, visit dates unchanged.
-- **Verify:** preflight 15 before (expect `exists = false` everywhere) and after: `shared_list_items` rows without `status_id` = 0; lists without a wish or done status = 0; bucket `shared-list-images` `public = false`.
-- **Existing users / older apps:** shared lists look and work as before (To Go / Been There); the website and 1.0 keep reading and writing `status`.
-- **Rollback:** `shared_lists_v2_rollback.sql` **only before anyone customizes a shared list or adds a shared photo** (it drops the new tables and columns; legacy data stays; the bucket is left for manual review). After that, forward-fix.
-- **Order with 11b:** deploy the updated `delete-account` (11b) after this step, so deleting an account also removes its shared lists' photos.
+## 9c. Shared lists V2 and safety corrections — `db/proposals/shared_lists_v2.sql`
+
+- **Requires:** 3b and the production-equivalent migration sequence. Back up database **and** Storage, run preflight §15, and retain the before/after counts of legacy statuses and dated/undated visits. If the earlier CP15.1 proposal is already present anywhere, compare its historical visit dates with a pre-proposal backup before moving forward.
+- Apply this proposal as one transaction. It seeds a wishlist and completed status for each list, maps the existing items by their legacy status, and preserves each original visit date including null. The legacy status column remains available to the website and old app. The database protects hidden field values and validates same-list references and immutable identities.
+- The private `shared-list-images` bucket requires a visible item, an unblocked membership and a matching photo record for reads. The app requests signed download URLs for up to 60 seconds, keyed to the active account. Revocation stops **new** requests. Previously issued bearer URLs can work until expiry or object removal, and already downloaded bytes can persist. Supabase callers with Storage signing access can request their own expiry. Keep the bucket private and client-facing Storage privileges at the documented minimum. [Supabase Storage signed downloads](https://supabase.com/docs/guides/storage/serving/downloads)
+- Database deletion records shared photo paths transactionally. An interrupted upload can be picked up by the maintenance sweep after 24 hours. Use the Storage API through 11f to remove files. Keep queue entries as tombstones so a pending retry cannot delete a newly reused key.
+- Conversion publishes the list, status mapping, categories and items in one transaction. The source and recipient identify the same active shared copy on retry. Notes and supported photos require opt-in. Photo copies follow separately, with a result and retry for incomplete transfers.
+- **Verify:** preflight §15 catalog, grants and bucket settings. Compare visit-date counts against the backup, check that no items are missing their mapped status and every list has a wishlist and completed status. Exercise two accounts plus an unrelated account on isolated Supabase Auth and Storage before rollout.
+- **Deployment order:** 9c → shared photo cleanup (11f) → updated `delete-account` (11b) → iPhone candidate. Keep these steps in the same maintenance window. Verify the cleanup worker and the service-credential maintenance invocation before enabling the candidate.
+- **Rollback:** `shared_lists_v2_rollback.sql` is for pre-use only. Once users have shared customizations, conversions or photos, fix forward. The rollback leaves the Storage bucket and objects in place.
 
 ---
 
@@ -225,12 +221,16 @@ harness (`supabase/tests/daily-notifications/run.sh`, 16 checks).
 | # | Function | Requires | Effect / verify | Rollback |
 |---|---|---|---|---|
 | 11a | `send-push` | 6a, 10 | Consent policy for all senders; production APNs with sandbox fallback. Verify in step 14 only. | Redeploy previous version from `main`. |
-| 11b | `delete-account` | 7a, **9c**, 10 | Revokes Apple tokens (TN3194), safe discard of incomplete accounts. **CP15.1:** also removes the deleted shared lists' photos (`shared-list-images/<list>/…`; nothing to do on a backend without 9c). Verify with a **dedicated test account** (acceptance 14). | Redeploy previous. |
+| 11b | `delete-account` | 7a, **9c, 11f**, 10 | Revokes Apple tokens and stages all shared-list IDs in the database before irreversible Auth deletion. Shared-list photo folders are eligible only after the database deletion commits. Verify using dedicated accounts with real uploaded Storage objects. | Fix forward once account deletion receipts exist. |
 | 11c | `apple-account-events` | 7b, 10 | New; no JWT; verifies Apple's signed notifications; 503 when Apple's keys can't be fetched (Apple retries). Then 13b. | Remove 13b endpoint, undeploy. |
 | 11d | `search-events` | — | **No change; keep deployed** (section 0). | — |
 | 11e | `apple-maps` | **8**, 10 | Signed-in only, server-side visibility check (fail closed), no server cache, partial results at quota. Verify: open a saved Apple-only place in the app → address with map. | Redeploy previous (its 1-hour cache would return — avoid). |
+| 11f | `shared-photo-cleanup` | **9c**, 10 | Drains committed deletion records through the Storage API. Invoke as service role to sweep interrupted uploads and drain the queue. | Pause the maintenance call and fix forward. |
 
-No other function changes. Apart from the CP15.1 `delete-account` change above, unchanged since the preliminary CP15 commit `03161d8` (checked by diff); `search-events` is byte-identical to `main`.
+Run 11f periodically using the configured service credential, stored outside the repo. Repeat while work is pending. Track old rows in `shared_photo_cleanup` and outstanding entries in `account_deletion_cleanup`. A failed removal leaves the account available to retry. Shared list rows may already be gone once the deletion receipt commits. Review any unexpected Storage bucket or owner path before resolving failed Auth deletion through operator tooling.
+
+Supabase Storage assigns the uploading user's ID to `owner_id` and uses `owner` on older schemas. The upstream Storage migration removes the legacy Auth ownership foreign key, while the Auth documentation still warns that stored objects can prevent deletion. Check the environment's catalog and verify the Auth API with an isolated account owning uploads. [Storage ownership](https://supabase.com/docs/guides/storage/security/ownership), [Auth user deletion](https://supabase.com/docs/guides/auth/managing-user-data#deleting-users), [Storage migration 0017](https://github.com/supabase/storage/blob/master/migrations/tenant/0017-drop-owner-foreign-key.sql).
+
 
 ## 12. Scheduler — **stays off**
 The 7 AM good-morning fact, 8 AM explore-your-city and 5 PM evening pushes are **not** scheduled by any step above.

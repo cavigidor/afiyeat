@@ -52,6 +52,8 @@ export interface PhotoUploadResult {
 }
 
 export interface AttachOptions {
+  /** Stable identities for photos copied by a retryable conversion. */
+  photoIds?: string[];
   /** Milliseconds before an upload / insert / lookup is treated as an unclear outcome. */
   timeouts?: Partial<typeof DEFAULT_TIMEOUTS>;
 }
@@ -284,9 +286,19 @@ async function attachPhotos(
     if (result.firstError === undefined) result.firstError = error;
   };
 
-  for (const file of files) {
-    const path = `${userId}/${ownerId}/${crypto.randomUUID()}.${photoExtension(file)}`;
-    const row: AttachedPhoto = { id: crypto.randomUUID(), image_url: toStoredImageUrl(target.bucket, path) };
+
+  for (const [index, file] of files.entries()) {
+    const stableId = options?.photoIds?.[index];
+    const path = `${userId}/${ownerId}/${stableId ?? crypto.randomUUID()}.${photoExtension(file)}`;
+    const row: AttachedPhoto = { id: stableId ?? crypto.randomUUID(), image_url: toStoredImageUrl(target.bucket, path) };
+    if (stableId) {
+      const existing = await lookup(target.find, stableId, t.lookup);
+      if (existing.kind === 'found') {
+        result.uploaded++;
+        result.added!.push(existing.row);
+        continue;
+      }
+    }
 
     let uploaded = false;
     try {
@@ -310,7 +322,9 @@ async function attachPhotos(
         // The database refused the only attempt, so nothing references the
         // object uploaded a moment ago: safe to remove it.
         console.error('Photo record rejected:', first.error);
-        await supabase.storage.from(target.bucket).remove([path]).catch(() => undefined);
+        if (target.bucket !== 'shared-list-images') {
+          await supabase.storage.from(target.bucket).remove([path]).catch(() => undefined);
+        }
         fail(first.error);
         continue;
       }

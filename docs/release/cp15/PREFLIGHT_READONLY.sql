@@ -263,17 +263,29 @@ SELECT bucket_id, count(*) AS objects, pg_size_pretty(sum(COALESCE((metadata->>'
   FROM storage.objects GROUP BY 1 ORDER BY 1;
 
 -- ---------------------------------------------------------------------
--- 15. CP15.1: shared lists V2 (checklist 9c). Before 9c: everything false / 0. Counts only.
+-- 15. CP15.1: shared lists V2 (checklist 9c). Review catalog, grants and counts.
 -- ---------------------------------------------------------------------
 SELECT t AS object, to_regclass('public.' || t) IS NOT NULL AS exists
-  FROM unnest(ARRAY['shared_list_statuses', 'shared_list_types', 'shared_list_item_images']) AS t;
+  FROM unnest(ARRAY['shared_list_statuses', 'shared_list_types', 'shared_list_item_images', 'shared_photo_cleanup', 'shared_photo_counts', 'shared_account_deletions', 'shared_list_conversions']) AS t;
 SELECT column_name, table_name FROM information_schema.columns
  WHERE table_schema = 'public' AND ((table_name = 'shared_lists' AND column_name IN ('icon', 'color', 'show_location', 'show_price', 'show_rating', 'show_notes', 'show_photos'))
-    OR (table_name = 'shared_list_items' AND column_name IN ('status_id', 'type_ids')))
+    OR (table_name = 'shared_list_items' AND column_name IN ('status_id', 'type_ids', 'edit_revision')))
  ORDER BY 2, 1;
 SELECT f AS function_name, to_regproc('public.' || f) IS NOT NULL AS exists
-  FROM unnest(ARRAY['shared_list_items_sync', 'shared_list_image_allowed', 'shared_status_legacy', 'shared_first_status']) AS f;
-SELECT id, public FROM storage.buckets WHERE id = 'shared-list-images';
+  FROM unnest(ARRAY['shared_list_items_sync', 'shared_list_image_allowed', 'shared_status_legacy', 'shared_first_status', 'shared_photo_upload_allowed', 'prepare_shared_account_deletion', 'convert_personal_to_shared_list', 'queue_shared_photo_orphans']) AS f;
+SELECT id, public, file_size_limit, allowed_mime_types FROM storage.buckets WHERE id = 'shared-list-images';
+SELECT policyname, permissive, cmd, roles FROM pg_policies
+ WHERE schemaname = 'storage' AND tablename = 'objects'
+   AND (qual ILIKE '%shared-list-images%' OR with_check ILIKE '%shared-list-images%') ORDER BY policyname;
+SELECT grantee, table_name, privilege_type FROM information_schema.role_table_grants
+ WHERE table_schema = 'public' AND table_name IN ('shared_list_item_images', 'shared_photo_cleanup', 'shared_photo_counts', 'shared_account_deletions', 'shared_list_conversions')
+ ORDER BY table_name, grantee, privilege_type;
+SELECT column_name, data_type FROM information_schema.columns
+ WHERE table_schema = 'storage' AND table_name = 'objects' AND column_name IN ('owner', 'owner_id');
+SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
+ WHERE conrelid = 'storage.objects'::regclass AND confrelid = 'auth.users'::regclass;
+SELECT bucket_id, count(*) AS user_owned_objects FROM storage.objects
+ WHERE COALESCE(owner_id, owner::text) IS NOT NULL GROUP BY bucket_id ORDER BY bucket_id;
 -- What the backfill will map (legacy status -> To Go / Been There) and visit dates it must keep.
 SELECT status, count(*) AS items, count(*) FILTER (WHERE visited_at IS NOT NULL) AS with_visit_date
   FROM public.shared_list_items GROUP BY 1 ORDER BY 1;
@@ -284,5 +296,26 @@ SELECT count(*) AS shared_lists,
 -- Items whose added_by isn't a member any more (kept as they are; counts only).
 SELECT count(*) AS items_added_by_non_member FROM public.shared_list_items i JOIN public.shared_lists l ON l.id = i.list_id
  WHERE i.added_by NOT IN (l.user_a, l.user_b);
+
+DO $cp15_1$
+DECLARE
+  v_missing bigint;
+  v_bad_lists bigint;
+  v_pending bigint;
+BEGIN
+  IF to_regclass('public.shared_list_statuses') IS NULL THEN RETURN; END IF;
+  EXECUTE 'SELECT count(*) FROM public.shared_list_items WHERE status_id IS NULL' INTO v_missing;
+  EXECUTE $query$
+    SELECT count(*) FROM public.shared_lists l
+     WHERE NOT EXISTS (SELECT 1 FROM public.shared_list_statuses s WHERE s.list_id = l.id AND s.meaning = 'wish')
+        OR NOT EXISTS (SELECT 1 FROM public.shared_list_statuses s WHERE s.list_id = l.id AND s.meaning = 'done')
+  $query$ INTO v_bad_lists;
+  IF to_regclass('public.shared_photo_cleanup') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FROM public.shared_photo_cleanup WHERE removed_at IS NULL' INTO v_pending;
+  END IF;
+  RAISE NOTICE 'CP15.1: unmapped items %, lists missing required meanings %, pending photo objects %',
+    v_missing, v_bad_lists, v_pending;
+END;
+$cp15_1$;
 
 ROLLBACK;

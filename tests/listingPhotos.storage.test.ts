@@ -15,6 +15,7 @@ import {
   parseStorageRef,
   peekSignedUrl,
   resolveImageUrl,
+  setSignedImageAccount,
   toStoredImageUrl,
 } from '@/lib/storage';
 import { photoExtension, photoUploadSummary, photoUploadWarning, uploadCustomListPhotos, uploadRestaurantPhotos } from '@/lib/photoUpload';
@@ -26,6 +27,7 @@ const jpeg = (name = 'photo.jpg') => new File(['jpeg-bytes'], name, { type: 'ima
 
 beforeEach(() => {
   fake.current = createFakeSupabase();
+  setSignedImageAccount(null);
   clearSignedUrlCache();
 });
 
@@ -125,6 +127,37 @@ describe('signing for display', () => {
   it('passes external images through untouched, without a storage call', async () => {
     expect(await getSignedUrl('https://images.example.com/x.jpg')).toBe('https://images.example.com/x.jpg');
     expect(fake.current.state.signCount).toBe(0);
+  });
+});
+
+describe('shared photo signing lifecycle', () => {
+  const path = `${OWNER}/item/photo.jpg`;
+  const bucket = 'shared-list-images';
+
+  it('caps the app signature lifetime and never serves a cached signature to the next account', async () => {
+    setSignedImageAccount(OWNER);
+    fake.current.seed(bucket, path);
+    const first = await getSignedUrl(path, bucket);
+    expect(first).toContain('&e=60');
+    expect(peekSignedUrl(path, bucket)).toBe(first);
+    setSignedImageAccount(STRANGER);
+    fake.current.state.viewer = STRANGER;
+    expect(peekSignedUrl(path, bucket)).toBeNull();
+    expect(await getSignedUrl(path, bucket)).toBeNull();
+  });
+
+  it('drops a signing response that arrives after sign-out or an account switch', async () => {
+    setSignedImageAccount(OWNER);
+    const storage = fake.current.client.storage.from(bucket);
+    vi.spyOn(fake.current.client.storage, 'from').mockReturnValueOnce(storage);
+    let finish!: (value: { data: { signedUrl: string }; error: null }) => void;
+    storage.createSignedUrl.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = resolveImageUrl(path, bucket);
+    setSignedImageAccount(null);
+    setSignedImageAccount(STRANGER);
+    finish({ data: { signedUrl: 'https://cdn.test/old-account' }, error: null });
+    expect(await pending).toEqual({ url: null, failure: 'forbidden' });
+    expect(peekSignedUrl(path, bucket)).toBeNull();
   });
 });
 

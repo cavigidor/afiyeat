@@ -27,7 +27,8 @@ export type DeletionMode = 'delete' | 'discard_new_account';
 export type AppleProblem = 'cancelled' | 'unavailable' | 'failed' | 'mismatch';
 
 export type DeletionResult =
-  | { status: 'deleted'; appleRevocation?: 'revoked' | 'skipped' | 'not_applicable' }
+  | { status: 'deleted'; appleRevocation?: 'revoked' | 'skipped' | 'not_applicable'; cleanupPending?: boolean }
+  | { status: 'pending' }
   | { status: 'apple_problem'; reason: AppleProblem }
   | { status: 'not_discardable' }
   | { status: 'unavailable' }
@@ -116,8 +117,11 @@ export async function deleteMyAccount({
   // Original behaviour, unchanged: plain delete of an account without Apple.
   if (mode === 'delete' && !apple) {
     const { data, error } = await supabase.functions.invoke('delete-account');
-    if (error || (data && data.error)) return { status: 'error' };
-    return { status: 'deleted', appleRevocation: 'not_applicable' };
+    if (error || data?.error) {
+      const reply = await errorBody(error, data);
+      return { status: reply.error === 'account_deletion_pending' ? 'pending' : 'error' };
+    }
+    return { status: 'deleted', appleRevocation: 'not_applicable', ...(data?.cleanup_pending ? { cleanupPending: true } : {}) };
   }
 
   const capabilities = await deleteAccountCapabilities();
@@ -143,9 +147,10 @@ export async function deleteMyAccount({
   }
 
   const { data, error } = await supabase.functions.invoke('delete-account', { body });
-  if (!error && data?.success) return { status: 'deleted', appleRevocation: data.apple_revocation };
+  if (!error && data?.success) return { status: 'deleted', appleRevocation: data.apple_revocation, ...(data.cleanup_pending ? { cleanupPending: true } : {}) };
 
   const reply = await errorBody(error, data);
+  if (reply.error === 'account_deletion_pending') return { status: 'pending' };
   if (reply.error === 'account_not_discardable') return { status: 'not_discardable' };
   if (reply.error === 'discard_check_unavailable') return { status: 'unavailable' };
   if (reply.error && reply.error in APPLE_ERRORS) return { status: 'apple_problem', reason: APPLE_ERRORS[reply.error] };

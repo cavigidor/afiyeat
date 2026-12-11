@@ -2,7 +2,17 @@ import { supabase } from '@/integrations/supabase/client';
 
 // Cache for signed URLs to reduce API calls
 const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
-const CACHE_BUFFER_MS = 5 * 60 * 1000; // 5 minutes buffer before expiry
+const CACHE_BUFFER_MS = 5 * 60 * 1000;
+const SHARED_PHOTO_TTL = 60;
+let imageAccount: string | null = null;
+let accountGeneration = 0;
+
+export function setSignedImageAccount(account: string | null) {
+  if (imageAccount === account) return;
+  imageAccount = account;
+  accountGeneration++;
+  clearSignedUrlCache();
+}
 
 // Every private image bucket in the app - both need signing since both
 // were created (or later switched to, in restaurant-images's case) private.
@@ -106,26 +116,40 @@ function classifySignError(err: unknown): SignFailure {
 }
 
 function cacheKey(ref: StorageRef) {
-  return `${ref.bucket}/${ref.path}`;
+  return `${imageAccount ?? ""}/${ref.bucket}/${ref.path}`;
+}
+
+function cachedUrl(ref: StorageRef, expiresIn?: number) {
+  const cached = signedUrlCache.get(cacheKey(ref));
+  const remaining = (cached?.expiresAt ?? 0) - Date.now();
+  const buffer = ref.bucket === 'shared-list-images' ? 5_000 : CACHE_BUFFER_MS;
+  return cached && remaining > buffer && (expiresIn === undefined || remaining <= expiresIn * 1000)
+    ? cached.url
+    : null;
 }
 
 /** Signs one private-bucket object, with caching, reporting why it failed. */
 export async function signImageRef(ref: StorageRef, expiresIn: number = 3600): Promise<SignResult> {
-  const key = cacheKey(ref);
-  const cached = signedUrlCache.get(key);
-  if (cached && cached.expiresAt > Date.now() + CACHE_BUFFER_MS) {
-    return { url: cached.url };
+  if (ref.bucket === 'shared-list-images') {
+    if (!imageAccount) return { url: null, failure: 'forbidden' };
+    expiresIn = Math.min(expiresIn, SHARED_PHOTO_TTL);
   }
+  const generation = accountGeneration;
+  const key = cacheKey(ref);
+  const cached = cachedUrl(ref, expiresIn);
+  if (cached) return { url: cached };
 
   try {
+    const started = Date.now();
     const { data, error } = await supabase.storage.from(ref.bucket).createSignedUrl(ref.path, expiresIn);
+    if (generation !== accountGeneration) return { url: null, failure: 'forbidden' };
     if (error || !data?.signedUrl) {
       const failure = classifySignError(error);
       console.warn(`Couldn't sign ${key} (${failure}):`, error);
       return { url: null, failure };
     }
 
-    signedUrlCache.set(key, { url: data.signedUrl, expiresAt: Date.now() + expiresIn * 1000 });
+    signedUrlCache.set(key, { url: data.signedUrl, expiresAt: started + expiresIn * 1000 });
     return { url: data.signedUrl };
   } catch (error) {
     console.error('Error getting signed URL:', error);
@@ -156,7 +180,8 @@ export async function resolveImageUrl(
 ): Promise<SignResult> {
   if (!urlOrPath) return { url: null, failure: 'missing' };
   const ref = parseStorageRef(urlOrPath, defaultBucket);
-  if (!ref) return { url: urlOrPath };
+  if (defaultBucket === 'shared-list-images' && ref?.bucket !== defaultBucket) return { url: null, failure: 'forbidden' };
+  if (!ref) return defaultBucket === 'shared-list-images' ? { url: null, failure: 'forbidden' } : { url: urlOrPath };
   return signImageRef(ref);
 }
 
@@ -181,13 +206,9 @@ export async function getSignedUrl(
 export function peekSignedUrl(urlOrPath: string | null | undefined, defaultBucket?: ImageBucket): string | null {
   if (!urlOrPath) return null;
   const ref = parseStorageRef(urlOrPath, defaultBucket);
-  if (!ref) return urlOrPath; // Not one of our private buckets - usable as-is.
-
-  const cached = signedUrlCache.get(cacheKey(ref));
-  if (cached && cached.expiresAt > Date.now() + CACHE_BUFFER_MS) {
-    return cached.url;
-  }
-  return null;
+  if (defaultBucket === 'shared-list-images' && ref?.bucket !== defaultBucket) return null;
+  if (!ref) return defaultBucket === 'shared-list-images' ? null : urlOrPath;
+  return cachedUrl(ref);
 }
 
 /**
