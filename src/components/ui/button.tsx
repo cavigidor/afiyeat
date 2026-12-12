@@ -3,6 +3,7 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
+import { useNewDesign } from "@/design/design";
 
 const buttonVariants = cva(
   "active-press inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-[color,background-color,border-color,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:active:scale-100 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
@@ -39,7 +40,12 @@ export interface ButtonProps
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild = false, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
-    return <Comp className={cn(buttonVariants({ variant, size, className }))} ref={ref} {...props} />;
+    // CP16A proposed design: default, small and icon buttons are 44 pt tall (Apple's minimum touch
+    // target); a caller's own height still wins because its classes come last.
+    const newDesign = useNewDesign();
+    const target = !newDesign ? "" : size === "icon" ? "h-11 w-11" : size === "lg" ? "" : "h-11";
+    const sized = target ? cn(target, className) : className;
+    return <Comp className={cn(buttonVariants({ variant, size, className: sized }))} ref={ref} {...props} />;
   },
 );
 Button.displayName = "Button";

@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
+import { useNewDesign } from '@/design/design';
 
 export interface EditorPage { id: string; title: string; content: ReactNode }
 
@@ -125,9 +126,11 @@ export function EditorShell({ open, onClose, title, saveLabel = 'Save', saveAria
 
 /** A small label above a control. */
 export function FieldLabel({ children, htmlFor, id, trailing }: { children: ReactNode; htmlFor?: string; id?: string; trailing?: ReactNode }) {
+  const newDesign = useNewDesign();
   return (
     <div className="mb-1 flex min-h-[20px] items-center justify-between gap-2">
-      <label htmlFor={htmlFor} id={id} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{children}</label>
+      {/* CP16A proposed design: sentence-case labels, no tracking (no small capitals everywhere). */}
+      <label htmlFor={htmlFor} id={id} className={newDesign ? 'type-label' : 'text-xs font-semibold uppercase tracking-wide text-muted-foreground'}>{children}</label>
       {trailing}
     </div>
   );

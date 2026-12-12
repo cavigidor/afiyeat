@@ -16,6 +16,8 @@ import type { BadgeProgress } from '@/lib/achievements/compute';
 import { recentlyEarned } from '@/lib/achievements/seen';
 import { presetForIcon } from '@/lib/listPresets';
 import { explorePath } from '@/lib/exploreFilters';
+import { useNewDesign } from '@/design/design';
+import { cn } from '@/lib/utils';
 
 /** Where a badge's button goes: the person's list of that kind, else somewhere to find some. */
 function actionFor(badge: BadgeDef, lists: { id: string; icon: string | null }[]): { label: string; path: string } {
@@ -58,6 +60,7 @@ export default function Achievements() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const goBack = useGoBack('/profile');
+  const newDesign = useNewDesign();
   const [params, setParams] = useSearchParams();
   const { data, isLoading, isError, refetch, isFetching } = useAchievements();
   const [openId, setOpenId] = useState<string | null>(params.get('badge'));
@@ -98,8 +101,8 @@ export default function Achievements() {
       <Navbar />
       <main className="container max-w-2xl space-y-5 px-4 py-4 sm:px-6 sm:py-8">
         <div className="flex items-center gap-2">
-          <button type="button" onClick={goBack} aria-label="Back" className="-ml-1.5 rounded-full p-1.5 active-press"><ArrowLeft className="h-5 w-5" /></button>
-          <h1 className="text-2xl font-bold">Achievements</h1>
+          <button type="button" onClick={goBack} aria-label="Back" className={newDesign ? '-ml-3 inline-flex h-11 w-11 items-center justify-center rounded-full active-press' : '-ml-1.5 rounded-full p-1.5 active-press'}><ArrowLeft className="h-5 w-5" /></button>
+          <h1 className={newDesign ? 'type-page-title' : 'text-2xl font-bold'}>Achievements</h1>
         </div>
 
         {isLoading ? (
@@ -115,12 +118,20 @@ export default function Achievements() {
           </div>
         ) : (
           <>
-            <section aria-label="Overall progress" className="flex items-center gap-4 rounded-2xl border bg-card p-4">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary"><Trophy className="h-6 w-6" /></span>
+            <section aria-label="Overall progress" className={newDesign ? 'flex items-center gap-4' : 'flex items-center gap-4 rounded-2xl border bg-card p-4'}>
+              {!newDesign && <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary"><Trophy className="h-6 w-6" /></span>}
               <div className="min-w-0 flex-1">
-                <p className="font-semibold">{data.unlockedFamilies} of {data.badges.length} badges unlocked</p>
-                <p className="text-xs text-muted-foreground">{data.tiersEarned} of {data.totalTiers} tiers earned</p>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Overall progress" aria-valuemin={0} aria-valuemax={data.totalTiers} aria-valuenow={data.tiersEarned}>
+                {newDesign ? (
+                  // CP16A proposed design: the number leads; no card, no decorative icon tile.
+                  <p className="flex items-baseline gap-2">
+                    <span className="type-number">{data.unlockedFamilies}<span className="text-muted-foreground"> / {data.badges.length}</span></span>
+                    <span className="type-body">badges unlocked</span>
+                  </p>
+                ) : (
+                  <p className="font-semibold">{data.unlockedFamilies} of {data.badges.length} badges unlocked</p>
+                )}
+                <p className={newDesign ? 'type-meta mt-0.5' : 'text-xs text-muted-foreground'}>{data.tiersEarned} of {data.totalTiers} tiers earned</p>
+                <div className={cn('overflow-hidden rounded-full bg-muted', newDesign ? 'mt-2 h-1.5' : 'mt-1.5 h-2')} role="progressbar" aria-label="Overall progress" aria-valuemin={0} aria-valuemax={data.totalTiers} aria-valuenow={data.tiersEarned}>
                   <div className="h-full rounded-full bg-primary" style={{ width: `${(data.tiersEarned / data.totalTiers) * 100}%` }} />
                 </div>
               </div>
@@ -132,10 +143,11 @@ export default function Achievements() {
               </p>
             ) : featured && featured.items.length > 0 ? (
               <section aria-label={featured.title} className="space-y-2">
-                <h2 className="text-base font-semibold">{featured.title}</h2>
+                <h2 className={newDesign ? 'type-section' : 'text-base font-semibold'}>{featured.title}</h2>
                 <div className="grid grid-cols-3 gap-2">
                   {featured.items.map((p) => (
-                    <button key={p.badge.id} type="button" onClick={() => openBadge(p.badge.id)} className="flex min-w-0 flex-col items-center gap-1 rounded-2xl border bg-card px-1.5 py-2.5 text-center active-press">
+                    <button key={p.badge.id} type="button" onClick={() => openBadge(p.badge.id)}
+                      className={cn('flex min-w-0 flex-col items-center gap-1 px-1.5 py-2.5 text-center active-press', newDesign ? 'rounded-lg hover:bg-muted' : 'rounded-2xl border bg-card')}>
                       <BadgeArt emblem={p.badge.emblem} hue={p.badge.hue} tier={p.tier} size={48} />
                       <span className="w-full truncate text-xs font-semibold">{p.badge.name}</span>
                       <span className="text-[11px] text-muted-foreground">{TIER_NAMES[p.tier]}</span>
@@ -147,14 +159,15 @@ export default function Achievements() {
 
             {(['general', 'preset'] as const).map((group) => (
               <section key={group} aria-label={group === 'general' ? 'General' : 'By list type'} className="space-y-2">
-                <h2 className="text-base font-semibold">{group === 'general' ? 'General' : 'By list type'}</h2>
-                <div className="grid grid-cols-3 gap-1 rounded-2xl border bg-card p-2 sm:grid-cols-4">
+                <h2 className={newDesign ? 'type-section' : 'text-base font-semibold'}>{group === 'general' ? 'General' : 'By list type'}</h2>
+                {/* CP16A proposed design: the badge art is the visual; no box around the grid. */}
+                <div className={newDesign ? '-mx-1.5 grid grid-cols-3 gap-1 sm:grid-cols-4' : 'grid grid-cols-3 gap-1 rounded-2xl border bg-card p-2 sm:grid-cols-4'}>
                   {data.badges.filter((b) => b.badge.group === group).map((p) => <Tile key={p.badge.id} p={p} onOpen={() => openBadge(p.badge.id)} />)}
                 </div>
               </section>
             ))}
 
-            <p className="text-center text-xs text-muted-foreground">Only you can see your achievements.</p>
+            <p className={newDesign ? 'type-caption text-center' : 'text-center text-xs text-muted-foreground'}>Only you can see your achievements.</p>
           </>
         )}
       </main>

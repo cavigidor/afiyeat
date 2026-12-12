@@ -33,6 +33,7 @@ import { PRIVACY_VERSION, PROVIDER_LABEL, TERMS_VERSION } from '@/lib/socialAuth
 import { forgetAppleName, readAppleName } from '@/lib/socialAuth/socialAuth';
 import { useAccountDeletion } from '@/components/auth/useAccountDeletion';
 import logo from '@/assets/logo.png';
+import { useAuthTypography } from '@/design/useAuthTypography';
 
 // complete_account_setup() isn't in the generated types until the backend
 // proposal is applied and Lovable regenerates them.
@@ -71,6 +72,7 @@ export function AccountSetupGate({ children }: { children: ReactNode }) {
 }
 
 function AccountSetupScreen() {
+  useAuthTypography(); // CP16: sign-in/sign-up keep Poppins
   const { user, signOut } = useAuth();
   const { status, needs, savedUsername, refresh } = useAccountSetup();
   const navigate = useNavigate();

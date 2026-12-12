@@ -8,6 +8,7 @@ import { postAuthDestination } from '@/lib/passport';
 import { completeWebCallback } from '@/lib/socialAuth/socialAuth';
 import { friendlyAuthError, isCancellation, type PendingFlow } from '@/lib/socialAuth/callback';
 import { PROVIDER_LABEL } from '@/lib/socialAuth/config';
+import { useAuthTypography } from '@/design/useAuthTypography';
 
 /**
  * Finishes a Sign in with Apple / Continue with Google started on the
@@ -15,6 +16,7 @@ import { PROVIDER_LABEL } from '@/lib/socialAuth/config';
  * left to replay and offers the way back instead.
  */
 export default function AuthCallback() {
+  useAuthTypography(); // CP16: sign-in/sign-up keep Poppins
   const navigate = useNavigate();
   const started = useRef(false);
   const [failure, setFailure] = useState<{ message: string; intent: PendingFlow['intent'] } | null>(null);

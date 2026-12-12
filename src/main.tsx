@@ -10,8 +10,17 @@ console.info(`[Afiyeat] build ${BUILD_COMMIT} (${BUILD_TIME})`);
 
 import "./index.css";
 
-createRoot(document.getElementById("root")!).render(
-  <HelmetProvider>
-    <App />
-  </HelmetProvider>
-);
+const render = () =>
+  createRoot(document.getElementById("root")!).render(
+    <HelmetProvider>
+      <App />
+    </HelmetProvider>
+  );
+
+// CP16A: the design preview exists only in the demo build. VITE_DEMO is replaced at build time, so in
+// every other build this branch - and the preview module with its fonts - is removed entirely.
+if (import.meta.env.VITE_DEMO === "1") {
+  import("@/design/preview").then((m) => m.startDesignPreview()).catch(() => undefined).finally(render);
+} else {
+  render();
+}

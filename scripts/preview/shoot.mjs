@@ -19,6 +19,9 @@ const WIDTHS = opt('--widths', '320,390').split(',').map(Number);
 // CP15.1: a real viewport height for every scene (e.g. --height 568 for an iPhone SE); scenes may still set their own.
 const HEIGHT = Number(opt('--height', '0')) || null;
 const ONLY = opt('--only', '') ? opt('--only').split(',') : null;
+// CP16A: render under a design (current | host | satoshi), theme (light | dark) and text scale, with the
+// preview switcher hidden - the same scenes and demo data for every design.
+const DESIGN = { design: opt('--design', 'current'), theme: opt('--theme', 'light'), text: Number(opt('--text', '1')), switcher: false, editorial: opt('--editorial', '0') === '1' };
 const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
 if (!existsSync(path.join(ROOT, 'index.html'))) { console.error('Run npm run build:demo first.'); process.exit(2); }
 
@@ -46,6 +49,7 @@ try {
       page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`${scene.name}@${width}: ${m.text()}`); });
       page.on('request', (r) => { const u = r.url(); if (!u.startsWith('http://127.0.0.1') && !u.startsWith('data:') && !u.startsWith('blob:')) consoleErrors.push(`${scene.name}@${width}: EXTERNAL REQUEST ${u}`); });
       await page.setViewport({ width, height: scene.height ?? HEIGHT ?? 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await page.evaluateOnNewDocument((c) => { try { localStorage.setItem('afiyeat-design-preview-v1', JSON.stringify(c)); } catch {} }, DESIGN);
       try {
         await page.goto(`${base}?reset#${scene.path}`, { waitUntil: 'networkidle0' });
         await page.evaluate(() => history.replaceState(null, '', location.pathname + location.hash));

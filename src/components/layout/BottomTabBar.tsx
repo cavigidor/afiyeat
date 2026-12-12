@@ -6,6 +6,7 @@ import { hapticTap } from '@/lib/haptics';
 import { PRIMARY_TABS } from '@/lib/navigation';
 import { usePendingRequests } from '@/lib/followRequests';
 import { useActiveTab } from '@/hooks/useActiveTab';
+import { useNewDesign } from '@/design/design';
 
 /**
  * Primary navigation on mobile - a fixed iOS-style bottom tab bar:
@@ -22,6 +23,7 @@ export function BottomTabBar() {
   // Owned screens select their tab; shared sub-screens (search, people,
   // profiles) keep the tab they were opened from - see resolveActiveTab.
   const activeTab = useActiveTab();
+  const newDesign = useNewDesign();
   // The one count that's real today: follow requests waiting on you.
   // There's no read/unread state for anything else, so nothing else badges.
   const { data: pendingRequests = [] } = usePendingRequests(user?.id);
@@ -41,7 +43,11 @@ export function BottomTabBar() {
 
   return (
     <nav
-      className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 border-t border-border/40 pb-safe"
+      className={cn(
+        'md:hidden fixed bottom-0 left-0 right-0 z-50 pb-safe',
+        // CP16A proposed design: solid, with a hairline - no frosted glass over scrolling content.
+        newDesign ? 'bg-background border-t border-border' : 'bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 border-t border-border/40',
+      )}
       aria-label="Primary"
     >
       <div className="grid grid-cols-4">
@@ -59,12 +65,13 @@ export function BottomTabBar() {
                 if (!active) void hapticTap();
               }}
               className={cn(
-                'active-press flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] transition-[color,transform] duration-150 ease-out active:opacity-60',
+                'active-press flex flex-col items-center justify-center gap-0.5 transition-[color,transform] duration-150 ease-out active:opacity-60',
+                newDesign ? 'min-h-[52px] py-1.5 text-[0.6875rem] font-medium' : 'py-2 text-[11px]',
                 active ? 'text-primary' : 'text-muted-foreground',
               )}
             >
               <span className="relative">
-                <Icon className={cn('h-5 w-5', active && 'fill-primary/10')} />
+                <Icon className={cn(newDesign ? 'h-6 w-6' : 'h-5 w-5', active && !newDesign && 'fill-primary/10')} strokeWidth={newDesign ? (active ? 2.1 : 1.6) : undefined} />
                 {badge > 0 && (
                   <span
                     aria-hidden

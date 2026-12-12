@@ -1,3 +1,4 @@
+import { useNewDesign } from '@/design/design';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -112,6 +113,7 @@ const toExplorePlace = (i: ExploreMapItem): ExplorePlace =>
  * city or neighbourhood instead.
  */
 export default function Explore() {
+  const newDesign = useNewDesign();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -295,10 +297,11 @@ export default function Explore() {
         dot: i.saved.length
           ? { background: 'hsl(var(--primary))', svgPath: BOOKMARK }
           : i.community
-            ? { background: '#B7791F', svgPath: STAR }
-            : { background: '#475569', svgPath: PIN },
+            // CP16A proposed design: the palette's star and ink tones (each pin also has its own glyph).
+            ? { background: newDesign ? 'hsl(var(--star))' : '#B7791F', svgPath: STAR }
+            : { background: newDesign ? 'hsl(var(--muted-foreground))' : '#475569', svgPath: PIN },
       })),
-    [items],
+    [items, newDesign],
   );
 
   // Turning on Saved frames what's saved (it can be anywhere, not just this area).
@@ -494,14 +497,14 @@ export default function Explore() {
                       size="sm"
                       variant={savedOnly ? 'default' : 'secondary'}
                       aria-pressed={savedOnly}
-                      className="h-9 rounded-full shadow-md"
+                      className={newDesign ? 'h-11 rounded-full shadow-lg' : 'h-9 rounded-full shadow-md'}
                       onClick={() => { setSavedOnly((v) => !v); setSelectedId(null); }}
                     >
                       <Bookmark className={cn('mr-1.5 h-3.5 w-3.5', savedOnly && 'fill-current')} />
                       Saved
                     </Button>
                     {items.length > 0 && (
-                      <Button size="sm" variant="secondary" className="h-9 rounded-full shadow-md" onClick={() => setResultsView('list')}>
+                      <Button size="sm" variant="secondary" className={newDesign ? 'h-11 rounded-full shadow-lg' : 'h-9 rounded-full shadow-md'} onClick={() => setResultsView('list')}>
                         <ListIcon className="mr-1.5 h-3.5 w-3.5" />
                         {items.length} {items.length === 1 ? 'result' : 'results'}
                       </Button>
@@ -511,7 +514,7 @@ export default function Explore() {
                     size="icon"
                     variant="secondary"
                     aria-label="Go to my location"
-                    className="pointer-events-auto h-10 w-10 rounded-full shadow-md"
+                    className={newDesign ? 'pointer-events-auto h-11 w-11 rounded-full shadow-lg' : 'pointer-events-auto h-10 w-10 rounded-full shadow-md'}
                     onClick={() => void locateMe()}
                     disabled={locating}
                   >

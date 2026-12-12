@@ -338,7 +338,15 @@ export function createDemoFetch(opts: DemoBackendOptions): (input: RequestInfo |
         const handler = opts.rpc?.[fn];
         return json(handler ? await handler((body as Record<string, unknown>) ?? Object.fromEntries(url.searchParams), db) : []);
       }
-      if (p.startsWith('/rest/v1/')) return await rest(method, p.slice('/rest/v1/'.length), url.searchParams, headers, body);
+      if (p.startsWith('/rest/v1/')) {
+        // CP16A (demo only): fail reads of the tables named in localStorage 'afiyeat-demo-fail'
+        // (comma-separated), to show and screenshot the app's real error states.
+        const table = p.slice('/rest/v1/'.length).split('?')[0];
+        let failing: string[] = [];
+        try { failing = (globalThis.localStorage?.getItem('afiyeat-demo-fail') ?? '').split(',').filter(Boolean); } catch { /* no storage */ }
+        if (failing.includes(table)) return pgError(503, 'DEMO', 'Simulated failure (demo)');
+        return await rest(method, p.slice('/rest/v1/'.length), url.searchParams, headers, body);
+      }
       if (p.startsWith('/auth/v1/')) {
         const what = p.slice('/auth/v1/'.length);
         if (what === 'user') return json(session.user);

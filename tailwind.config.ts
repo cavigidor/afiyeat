@@ -96,19 +96,10 @@ export default {
   			'2xl': 'var(--shadow-2xl)'
   		},
   		fontFamily: {
-  			sans: [
-  				'Poppins',
-  				'ui-sans-serif',
-  				'system-ui',
-  				'-apple-system',
-  				'BlinkMacSystemFont',
-  				'Segoe UI',
-  				'Roboto',
-  				'Helvetica Neue',
-  				'Arial',
-  				'Noto Sans',
-  				'sans-serif'
-  			],
+  			// The stack lives in --font-sans (index.css: Poppins first, exactly as before).
+  			sans: ['var(--font-sans)'],
+  			// Sign-in / sign-up keep Poppins whatever the app's typeface (CP16 requirement).
+  			auth: ['var(--font-auth)'],
   			serif: [
   				'Merriweather',
   				'ui-serif',

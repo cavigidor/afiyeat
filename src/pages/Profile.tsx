@@ -1,3 +1,4 @@
+import { useNewDesign } from '@/design/design';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
@@ -142,6 +143,7 @@ async function fetchFollowingListFor(userId: string): Promise<FollowUser[]> {
 }
 
 export default function Profile() {
+  const newDesign = useNewDesign();
   const { user, loading: authLoading, signOut } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -371,7 +373,7 @@ export default function Profile() {
       <Navbar />
 
       <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-2xl">
-        <h1 className="text-2xl sm:text-3xl font-bold mb-4 sm:mb-6">Profile</h1>
+        <h1 className={newDesign ? "type-page-title mb-4 sm:mb-6" : "text-2xl sm:text-3xl font-bold mb-4 sm:mb-6"}>Profile</h1>
 
         {/* Pending Requests Banner */}
         {pendingRequests.length > 0 && (

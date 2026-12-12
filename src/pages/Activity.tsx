@@ -1,3 +1,4 @@
+import { useNewDesign } from '@/design/design';
 import { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -73,6 +74,7 @@ function ActivityRow({ item }: { item: ActivityItem }) {
  * to find people sits at the top, since that's what fills this screen.
  */
 export default function Activity() {
+  const newDesign = useNewDesign();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const { data: requests = [] } = usePendingRequests(user?.id);
@@ -101,8 +103,8 @@ export default function Activity() {
 
       <main className="container max-w-2xl py-4 sm:py-8 px-4 sm:px-6 space-y-6">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl sm:text-3xl font-bold">Activity</h1>
-          <Button asChild size="sm" variant="outline" className="rounded-full gap-1.5">
+          <h1 className={newDesign ? 'type-page-title' : 'text-2xl sm:text-3xl font-bold'}>Activity</h1>
+          <Button asChild size="sm" variant={newDesign ? 'ghost' : 'outline'} className={newDesign ? 'h-11 gap-1.5 text-primary' : 'rounded-full gap-1.5'}>
             <Link to="/friends">
               <UserPlus className="h-4 w-4" />
               Find people
@@ -122,6 +124,20 @@ export default function Activity() {
               <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
           ) : feed.length === 0 ? (
+            newDesign ? (
+              // CP16A proposed design: an open empty state (no card, no icon disc), one filled action.
+              <div className="px-2 py-12 text-center">
+                <Bell className="mx-auto mb-3 h-7 w-7 text-muted-foreground" strokeWidth={1.5} aria-hidden />
+                <h3 className="type-section mb-1">Nothing new yet</h3>
+                <p className="type-body mx-auto mb-5 max-w-xs text-muted-foreground">
+                  New followers and what friends add to your shared lists will show up here.
+                </p>
+                <div className="flex flex-col items-center gap-1">
+                  <Button asChild className="h-11 px-5"><Link to="/friends">Find people to follow</Link></Button>
+                  <Button asChild variant="ghost" className="h-11 text-primary"><Link to="/my-lists?tab=shared">Start a shared list</Link></Button>
+                </div>
+              </div>
+            ) : (
             <div className="rounded-2xl border bg-card px-6 py-12 text-center shadow-sm">
               <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-primary">
                 <Bell className="h-6 w-6" />
@@ -139,6 +155,7 @@ export default function Activity() {
                 </Button>
               </div>
             </div>
+            )
           ) : (
             <ul className="divide-y rounded-2xl border bg-card shadow-sm overflow-hidden">
               {feed.map((item) => (

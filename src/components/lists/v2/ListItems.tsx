@@ -9,6 +9,7 @@ import { formatPriceOf, formatRatingOf } from '@/lib/customListValues';
 import { categoriesOf, subtitleOf } from '@/lib/listItemDisplay';
 import { ListGlyph } from './ListGlyph';
 import { cn } from '@/lib/utils';
+import { useNewDesign } from '@/design/design';
 
 const BUCKET = 'custom-list-images' as const;
 
@@ -34,10 +35,11 @@ export function ItemThumb({ item, list, types, size = 44, className }: {
 }
 
 export function RatingBadge({ value, className }: { value: string | null; className?: string }) {
+  const newDesign = useNewDesign();
   if (!value) return null;
   return (
-    <span className={cn('inline-flex shrink-0 items-center gap-1 font-semibold tabular-nums', className)}>
-      <Star className="h-4 w-4 fill-amber-400 text-amber-500" aria-hidden />
+    <span className={cn('inline-flex shrink-0 items-center gap-1 tabular-nums', newDesign ? 'font-medium' : 'font-semibold', className)}>
+      <Star className={newDesign ? 'h-4 w-4 fill-[hsl(var(--star))] text-[hsl(var(--star))]' : 'h-4 w-4 fill-amber-400 text-amber-500'} aria-hidden />
       <span><span className="sr-only">Rated </span>{value}</span>
     </span>
   );
@@ -49,12 +51,13 @@ export const ItemRow = memo(function ItemRow({ item, list, types, onOpen, detail
   detail?: string;
 }) {
   const subtitle = [detail, subtitleOf(item, list, types)].filter(Boolean).join(' · ');
+  const newDesign = useNewDesign();
   return (
-    <button type="button" onClick={onOpen} className="flex w-full min-w-0 items-center gap-3 px-1 py-2.5 text-left transition-colors hover:bg-muted/40 active-press">
+    <button type="button" onClick={onOpen} className={cn('flex w-full min-w-0 items-center gap-3 px-1 text-left transition-colors hover:bg-muted/40 active-press', newDesign ? 'min-h-[60px] py-2' : 'py-2.5')}>
       <ItemThumb item={item} list={list} types={types} />
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold leading-snug line-clamp-2 [overflow-wrap:anywhere]">{item.name}</span>
-        {subtitle && <span className="mt-0.5 block truncate text-sm text-muted-foreground">{subtitle}</span>}
+        <span className={cn('block line-clamp-2 [overflow-wrap:anywhere]', newDesign ? 'type-item-name' : 'font-semibold leading-snug')}>{item.name}</span>
+        {subtitle && <span className={cn('mt-0.5 block truncate', newDesign ? 'type-meta' : 'text-sm text-muted-foreground')}>{subtitle}</span>}
       </span>
       <RatingBadge value={formatRatingOf(item, list)} />
     </button>
@@ -70,6 +73,7 @@ export const ItemCard = memo(function ItemCard({ item, list, types, onOpen }: {
   const rating = formatRatingOf(item, list);
   return (
     <button type="button" onClick={onOpen} className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-card text-left shadow-sm active-press">
+      {/* Cards stay in the proposed design: photo-rich items are where a card helps. */}
       <span className="relative block aspect-square w-full bg-muted">
         {signedUrl ? (
           <img src={signedUrl} alt="" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" loading="lazy" />

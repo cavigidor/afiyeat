@@ -5,6 +5,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { ListView, ViewOption } from '@/lib/listPresets';
 import { cn } from '@/lib/utils';
+import { useNewDesign } from '@/design/design';
 
 export interface Segment { id: string; label: string; count: number }
 
@@ -13,6 +14,27 @@ export interface Segment { id: string; label: string; count: number }
  * sideways as pills, so long status sets never squash or wrap.
  */
 export function StatusSegments({ segments, value, onChange }: { segments: Segment[]; value: string | null; onChange: (id: string) => void }) {
+  const newDesign = useNewDesign();
+  if (segments.length <= 3 && newDesign) {
+    // CP16A proposed design: one line per segment, the count beside the name (saves a line).
+    return (
+      <div role="tablist" aria-label="Status" className="grid gap-1 rounded-lg bg-muted p-1" style={{ gridTemplateColumns: `repeat(${segments.length}, minmax(0, 1fr))` }}>
+        {segments.map((s) => {
+          const active = s.id === value;
+          return (
+            <button
+              key={s.id} type="button" role="tab" aria-selected={active} aria-label={`${s.label}, ${s.count}`} onClick={() => onChange(s.id)}
+              className={cn("relative flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-[0.9375rem] font-medium transition-colors duration-150 active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']",
+                active ? 'bg-card text-foreground shadow-[0_0_0_1px_hsl(var(--border))]' : 'text-muted-foreground')}
+            >
+              <span className="truncate">{s.label}</span>
+              <span className="tabular-nums text-muted-foreground">{s.count}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
   if (segments.length <= 3) {
     return (
       <div role="tablist" aria-label="Status" className="grid gap-1 rounded-2xl bg-muted p-1" style={{ gridTemplateColumns: `repeat(${segments.length}, minmax(0, 1fr))` }}>
@@ -43,12 +65,18 @@ export function StatusSegments({ segments, value, onChange }: { segments: Segmen
 }
 
 export function Chip({ active, onClick, children, role, className, ariaLabel }: { active?: boolean; onClick: () => void; children: React.ReactNode; role?: string; className?: string; ariaLabel?: string }) {
+  const newDesign = useNewDesign();
   return (
     <button
       type="button" role={role} aria-label={ariaLabel} aria-selected={role === 'tab' ? !!active : undefined} aria-pressed={role ? undefined : !!active} onClick={onClick}
       className={cn(
-        'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium transition-colors duration-150 active-press',
-        active ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-foreground hover:bg-muted',
+        newDesign
+          // CP16A proposed design: quiet fill, no outline; 40 pt tall with a 44 pt touch area.
+          ? "relative inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-[0.9375rem] font-medium transition-colors duration-150 active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']"
+          : 'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm font-medium transition-colors duration-150 active-press',
+        newDesign
+          ? (active ? 'bg-foreground text-background' : 'bg-muted text-foreground hover:bg-accent')
+          : (active ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-foreground hover:bg-muted'),
         className,
       )}
     >
@@ -110,10 +138,13 @@ export type SortKey = 'recent' | 'name' | 'rating' | 'price_asc' | 'price_desc';
 
 export function SortChip({ value, onChange, options }: { value: SortKey; onChange: (s: SortKey) => void; options: { key: SortKey; label: string }[] }) {
   const current = options.find((o) => o.key === value) ?? options[0];
+  const newDesign = useNewDesign();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" aria-label={`Sort: ${current.label}. Change sort`} className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-dashed bg-card px-3.5 text-sm font-medium text-muted-foreground active-press">
+        <button type="button" aria-label={`Sort: ${current.label}. Change sort`} className={newDesign
+          ? "relative inline-flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-muted px-3.5 text-[0.9375rem] font-medium text-foreground active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']"
+          : 'inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-dashed bg-card px-3.5 text-sm font-medium text-muted-foreground active-press'}>
           {current.label}
           <ChevronDown className="h-3.5 w-3.5" />
         </button>

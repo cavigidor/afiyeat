@@ -1,3 +1,4 @@
+import { useNewDesign } from '@/design/design';
 import { useState } from 'react';
 import { MapPin, Pencil, Trash2, StickyNote } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
@@ -37,6 +38,7 @@ interface ItemSheetProps {
 
 /** One item, read at a glance, with the two things people do most: move it to another status, and edit it. */
 export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDelete, onMove, fields, values, bucket = 'custom-list-images', extra }: ItemSheetProps) {
+  const newDesign = useNewDesign();
   const [moving, setMoving] = useState<string | null>(null);
   const photos = list.show_photos ? item?.images ?? [] : [];
   const { signedUrls } = useSignedImageUrls(photos.map((p) => p.image_url), bucket);
@@ -85,10 +87,12 @@ export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDele
         </div>
 
         {statuses.length > 0 && (
-          <div role="group" aria-label="Status" className="mt-4 grid gap-1 rounded-2xl bg-muted p-1" style={{ gridTemplateColumns: `repeat(${Math.min(statuses.length, 3)}, minmax(0, 1fr))` }}>
+          <div role="group" aria-label="Status" className={cn('mt-4 grid gap-1 bg-muted p-1', newDesign ? 'rounded-lg' : 'rounded-2xl')} style={{ gridTemplateColumns: `repeat(${Math.min(statuses.length, 3)}, minmax(0, 1fr))` }}>
             {statuses.map((s) => (
               <button key={s.id} type="button" aria-pressed={s.id === item.status_id} onClick={() => void move(s.id)}
-                className={cn('flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-sm font-medium transition-all active-press', s.id === item.status_id ? 'bg-background shadow-sm' : 'text-muted-foreground')}>
+                className={newDesign
+                  ? cn("relative flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-[0.9375rem] font-medium transition-colors active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']", s.id === item.status_id ? 'bg-card text-foreground shadow-[0_0_0_1px_hsl(var(--border))]' : 'text-muted-foreground')
+                  : cn('flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-sm font-medium transition-all active-press', s.id === item.status_id ? 'bg-background shadow-sm' : 'text-muted-foreground')}>
                 {moving === s.id && <Spinner className="h-3.5 w-3.5 animate-spin" />}
                 <span className="truncate">{s.name}</span>
               </button>

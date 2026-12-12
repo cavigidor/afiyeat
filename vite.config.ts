@@ -43,7 +43,9 @@ export default defineConfig(({ mode }) => ({
     alias: [
       ...(mode === "demo"
         ? [{ find: /^@\/integrations\/supabase\/client$/, replacement: path.resolve(__dirname, "./src/demo/demoClient.ts") }]
-        : []),
+        // CP16A: outside the demo build the design preview (its switcher, tokens and font files) is
+        // swapped for an empty stub, so none of it can reach the production bundle or the iOS app.
+        : [{ find: /^@\/design\/preview$/, replacement: path.resolve(__dirname, "./src/design/preview.disabled.ts") }]),
       { find: "@", replacement: path.resolve(__dirname, "./src") },
     ],
   },

@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom';
+import { useNewDesign } from '@/design/design';
+import { cn } from '@/lib/utils';
 import { X, Star, Bookmark, Plus, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
@@ -18,6 +20,7 @@ interface PlacePreviewProps {
  * and Save. Saving goes through the existing Add to a list form (CP4 makes it one tap).
  */
 export function PlacePreview({ item, onClose, onSave, onMore }: PlacePreviewProps) {
+  const newDesign = useNewDesign();
   const rating = item.community ? toNumber(item.community.avg_rating) : null;
   const ratingCount = item.community ? toNumber(item.community.rating_count) ?? 0 : 0;
   const mine = item.saved[0] ?? null;
@@ -35,7 +38,7 @@ export function PlacePreview({ item, onClose, onSave, onMore }: PlacePreviewProp
             {[category, item.address].filter(Boolean).join(' · ')}
           </p>
         </div>
-        <button type="button" aria-label="Close preview" onClick={onClose} className="-m-1 rounded-full p-1.5 text-muted-foreground active-press">
+        <button type="button" aria-label="Close preview" onClick={onClose} className={newDesign ? '-m-2.5 inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground active-press' : '-m-1 rounded-full p-1.5 text-muted-foreground active-press'}>
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -64,7 +67,7 @@ export function PlacePreview({ item, onClose, onSave, onMore }: PlacePreviewProp
       </div>
 
       <div className="mt-3 flex items-center gap-2">
-        <Button size="sm" className="h-9 min-w-0 flex-1 rounded-full" onClick={onSave} aria-label={mine ? 'Add to another list' : 'Save to a list'}>
+        <Button size="sm" className={cn(newDesign ? "h-11" : "h-9", "min-w-0 flex-1 rounded-full")} onClick={onSave} aria-label={mine ? 'Add to another list' : 'Save to a list'}>
           <Plus className="mr-1 h-4 w-4 shrink-0" />
           <span className="truncate">{mine ? 'Add to list' : 'Save'}</span>
         </Button>
@@ -75,10 +78,10 @@ export function PlacePreview({ item, onClose, onSave, onMore }: PlacePreviewProp
           name={item.name}
           variant="outline"
           iconOnly
-          className="h-9 w-9 shrink-0 rounded-full"
+          className={newDesign ? "h-11 w-11 shrink-0 rounded-full" : "h-9 w-9 shrink-0 rounded-full"}
         />
         {item.community && (
-          <Button size="sm" variant="outline" className="h-9 shrink-0 rounded-full px-3" onClick={onMore} aria-label="Who's been here">
+          <Button size="sm" variant="outline" className={cn(newDesign ? "h-11" : "h-9", "shrink-0 rounded-full px-3")} onClick={onMore} aria-label="Who's been here">
             Details
             <ChevronRight className="ml-0.5 h-4 w-4" />
           </Button>

@@ -1,3 +1,4 @@
+import { useNewDesign } from '@/design/design';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -114,6 +115,7 @@ export function AfiyeatPicksPage() {
 
 /** One item: its name and editorial note; for a place, its Apple details with an Apple map when opened. */
 function CollectionItemRow({ item, isPlace, onSave }: { item: OfficialCollectionItem; isPlace: boolean; onSave: () => void }) {
+  const newDesign = useNewDesign();
   const [open, setOpen] = useState(false);
   const { user } = useAuth();
   const canOpen = isPlace && (!!item.apple_place_id || item.latitude != null);
@@ -131,7 +133,7 @@ function CollectionItemRow({ item, isPlace, onSave }: { item: OfficialCollection
   const lng = item.apple_place_id ? apple.data?.longitude ?? null : item.longitude;
 
   return (
-    <li className="rounded-2xl border bg-card p-3" data-testid="official-item">
+    <li className={newDesign ? 'border-b border-border py-3' : 'rounded-2xl border bg-card p-3'} data-testid="official-item">
       <div className="flex items-start gap-2">
         <button
           type="button"
@@ -146,7 +148,7 @@ function CollectionItemRow({ item, isPlace, onSave }: { item: OfficialCollection
           </p>
           {item.note && <p className="mt-0.5 text-sm text-muted-foreground">{item.note}</p>}
         </button>
-        <Button size="sm" variant="outline" className="h-9 shrink-0 rounded-full" onClick={onSave} aria-label={`Save ${item.name} to my lists`}>
+        <Button size="sm" variant={newDesign ? 'secondary' : 'outline'} className={newDesign ? 'h-11 shrink-0 rounded-full px-4' : 'h-9 shrink-0 rounded-full'} onClick={onSave} aria-label={`Save ${item.name} to my lists`}>
           <BookmarkPlus className="mr-1 h-4 w-4" />
           Save
         </Button>
@@ -181,6 +183,7 @@ function CollectionItemRow({ item, isPlace, onSave }: { item: OfficialCollection
 
 /** /picks/:listId: one published collection. Items save into the person's own lists (wishlist status). */
 export function OfficialCollectionPage() {
+  const newDesign = useNewDesign();
   const { listId } = useParams<{ listId: string }>();
   const { user, loading } = useSignedIn();
   const goBack = useGoBack('/picks');
@@ -217,6 +220,25 @@ export function OfficialCollectionPage() {
           </div>
         ) : (
           <>
+            {newDesign ? (
+              // CP16A proposed design: a small cover beside the title instead of a full-width banner.
+              <header className="space-y-2">
+                <div className="flex items-start gap-3">
+                  <CollectionCover collection={data} className="h-16 w-16 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <OfficialBadge />
+                    <h1 className="type-title type-editorial mt-0.5 [overflow-wrap:anywhere]">{data.title}</h1>
+                    <p className="type-meta">
+                      {[preset ? `${preset.icon} ${preset.label}` : null, data.city, data.status === 'draft' ? 'Draft - only admins see this' : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                </div>
+                <p className="type-body">{data.description}</p>
+                <p className="type-caption">Saving adds an item to your own list as something to try, not as done.</p>
+              </header>
+            ) : (
             <header className="space-y-3">
               <CollectionCover collection={data} className="h-28 w-full" />
               <div className="flex flex-wrap items-center gap-2">
@@ -233,10 +255,11 @@ export function OfficialCollectionPage() {
                 Curated by Afiyeat. Saving adds an item to your own list as something to try - not as done.
               </p>
             </header>
+            )}
             {data.items.length === 0 ? (
               <p className="rounded-xl bg-card px-6 py-10 text-center text-muted-foreground">Nothing here yet.</p>
             ) : (
-              <ul className="space-y-2">
+              <ul className={newDesign ? 'border-t border-border' : 'space-y-2'}>
                 {data.items.map((item) => (
                   <CollectionItemRow key={item.id} item={item} isPlace={isPlace} onSave={() => setSaving(quickSaveItemFrom(item, data.preset_key))} />
                 ))}

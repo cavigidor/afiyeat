@@ -1,3 +1,4 @@
+import { useNewDesign } from '@/design/design';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -22,6 +23,16 @@ export const collectionPath = (listId: string) => `/picks/${listId}`;
 
 /** "Official Afiyeat": shown on every official collection, never on anything a member made. */
 export function OfficialBadge({ className, onDark = false }: { className?: string; onDark?: boolean }) {
+  const newDesign = useNewDesign();
+  if (newDesign) {
+    // CP16A proposed design: the same words and check mark, in sentence case, without a pill.
+    return (
+      <span className={cn('inline-flex items-center gap-1 text-[0.8125rem] font-medium', onDark ? 'text-white' : 'text-primary', className)} data-testid="official-badge">
+        <BadgeCheck className="h-4 w-4" aria-hidden />
+        {OFFICIAL_LABEL}
+      </span>
+    );
+  }
   return (
     <span
       className={cn(
@@ -38,8 +49,26 @@ export function OfficialBadge({ className, onDark = false }: { className?: strin
 }
 
 /** A collection's cover tile: Afiyeat colours, the preset's glyph and the Afiyeat mark. */
+// CP16A proposed design: one flat tone per cover (no gradients), from the forest/ink/paper palette.
+const FLAT_COVERS: Record<string, string> = {
+  classic: 'bg-[#194B38] text-white',
+  sunrise: 'bg-[#8A5A1F] text-white',
+  evening: 'bg-[#2F2A3A] text-white',
+  garden: 'bg-[#3E6B52] text-white',
+  ink: 'bg-[#191B18] text-white',
+};
+
 export function CollectionCover({ collection, className }: { collection: Pick<OfficialCollectionSummary, 'cover' | 'preset_key'>; className?: string }) {
   const preset = presetByKey(collection.preset_key);
+  const newDesign = useNewDesign();
+  if (newDesign) {
+    return (
+      <div className={cn('relative flex items-center justify-center overflow-hidden rounded-lg', FLAT_COVERS[collection.cover ?? ''] ?? FLAT_COVERS.classic, className)} aria-hidden>
+        <span className="text-3xl">{preset?.icon ?? '✨'}</span>
+        <img src={logo} alt="" className="absolute bottom-1.5 right-1.5 h-4 w-4 rounded-sm bg-white/90 p-0.5" />
+      </div>
+    );
+  }
   return (
     <div className={cn('relative flex items-center justify-center overflow-hidden rounded-xl', coverOf(collection.cover).className, className)} aria-hidden>
       <span className="text-3xl drop-shadow-sm">{preset?.icon ?? '✨'}</span>
@@ -90,6 +119,7 @@ export function AfiyeatPicksSection() {
   const { data = [] } = useOfficialCollections();
   const [preset, setPreset] = useState<string | null>(null);
   const presets = useMemo(() => presetsWithCollections(data), [data]);
+  const newDesign = useNewDesign();
   const shown = preset ? data.filter((c) => c.preset_key === preset) : data;
   if (data.length === 0) return null;
   return (
@@ -116,7 +146,10 @@ export function AfiyeatPicksSection() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setPreset(key)}
-                className={cn(
+                className={newDesign
+                  ? cn("relative flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[0.9375rem] font-medium active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']",
+                    active ? 'bg-foreground text-background' : 'bg-muted text-foreground')
+                  : cn(
                   'flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium active-press',
                   active ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-foreground/80',
                 )}
@@ -143,6 +176,7 @@ export function AfiyeatPicksSection() {
 
 /** Explore's compact entry: a small pill, only when there are collections (for this chip, if any). */
 export function AfiyeatPicksPill({ preset }: { preset: string | null }) {
+  const newDesign = useNewDesign();
   const navigate = useNavigate();
   const { data = [] } = useOfficialCollections();
   const forPreset = preset ? data.filter((c) => c.preset_key === preset) : [];
@@ -152,7 +186,10 @@ export function AfiyeatPicksPill({ preset }: { preset: string | null }) {
     <button
       type="button"
       onClick={() => navigate(picksPath(target))}
-      className="flex shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-card px-3 py-1.5 text-xs font-semibold text-primary shadow-sm active-press"
+      className={newDesign
+        // CP16A proposed design: a quiet text button (44 pt tall), not a second outlined pill.
+        ? 'flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[0.875rem] font-medium text-primary active-press'
+        : 'flex shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-card px-3 py-1.5 text-xs font-semibold text-primary shadow-sm active-press'}
       aria-label={`${OFFICIAL_NAME}${target ? ` for ${presetByKey(target)?.label}` : ''}`}
       data-testid="afiyeat-picks-pill"
     >

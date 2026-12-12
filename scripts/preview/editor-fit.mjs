@@ -213,6 +213,9 @@ try {
         localStorage.clear();
         if (scale !== 1) document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = `${16 * scale}px`; });
       }, TEXT);
+      // CP16A: --design host|satoshi|current, set after the clear above (the preview switcher hidden; it
+      // applies the same text scale itself, so the two agree).
+      await page.evaluateOnNewDocument((d, scale) => { try { localStorage.setItem('afiyeat-design-preview-v1', JSON.stringify({ design: d, theme: 'light', text: scale, switcher: false })); } catch {} }, opt('--design', 'current'), TEXT);
       try {
         await sc.run(page);
         await sleep(500);

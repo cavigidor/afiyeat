@@ -31,6 +31,7 @@ import { errorMessage } from '@/lib/utils';
 import { SocialSignInButtons } from '@/components/auth/SocialSignInButtons';
 import { useSocialProviders } from '@/lib/socialAuth/providers';
 import { signInWithProvider } from '@/lib/socialAuth/socialAuth';
+import { useAuthTypography } from '@/design/useAuthTypography';
 
 const signInSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -72,6 +73,7 @@ interface PendingSignUp {
 }
 
 export default function Auth() {
+  useAuthTypography(); // CP16: sign-in/sign-up keep Poppins
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();

@@ -33,6 +33,7 @@ import { categoriesOf, groupByCategory } from '@/lib/listItemDisplay';
 import { nounOf, viewsFor, type ListView } from '@/lib/listPresets';
 import { fetchSharedItems, fetchSharedList, moveSharedItem, runSharedPhotoCleanup, SharedItemConflict, type SharedItem } from '@/lib/sharedLists';
 import { cn } from '@/lib/utils';
+import { useNewDesign } from '@/design/design';
 
 const isView = (v: string): v is ListView => v === 'list' || v === 'cards' || v === 'grouped' || v === 'map';
 const isSort = (v: string): v is SortKey => ['recent', 'name', 'rating', 'price_asc', 'price_desc'].includes(v);
@@ -53,6 +54,7 @@ interface SharedListDetailProps {
  * Rendered by pages/SharedListDetail.tsx at /my-lists/shared/:listId.
  */
 export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetailProps) {
+  const newDesign = useNewDesign();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -300,15 +302,21 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
       <div className="mt-1 flex items-center gap-3">
         <ListGlyph icon={list.icon} color={list.color} size="lg" />
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold leading-tight tracking-tight line-clamp-2 [overflow-wrap:anywhere]">{list.name}</h1>
-          <p className="flex items-center gap-1.5 truncate text-sm text-muted-foreground">
+          <h1 className={cn('line-clamp-2 [overflow-wrap:anywhere]', newDesign ? 'type-title' : 'text-2xl font-bold leading-tight tracking-tight')}>{list.name}</h1>
+          <p className={cn('flex items-center gap-1.5 truncate', newDesign ? 'type-meta' : 'text-sm text-muted-foreground')}>
             <AnimalAvatar emoji={partner?.avatar_emoji} color={partner?.avatar_color} className="h-5 w-5" emojiClassName="text-[10px]" />
             <span className="truncate">With {partnerName}</span>
+            {newDesign && (
+              // CP16A proposed design: privacy stated in words on the summary line, not as a pill.
+              <><span aria-hidden>·</span><Users className="h-3.5 w-3.5 shrink-0" aria-hidden /><span className="shrink-0">Only you two</span></>
+            )}
           </p>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold" aria-label="Only the two of you can see this list">
-          <Users className="h-3.5 w-3.5" /><span className="hidden min-[360px]:inline">Just you two</span>
-        </span>
+        {!newDesign && (
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold" aria-label="Only the two of you can see this list">
+            <Users className="h-3.5 w-3.5" /><span className="hidden min-[360px]:inline">Just you two</span>
+          </span>
+        )}
       </div>
 
       {searchOpen && (

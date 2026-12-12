@@ -1,0 +1,10 @@
+universal-add-restaurant   390x508  overflow  207px  save visible (Add)  small 0
+universal-add-custom       390x508  overflow  131px  save visible (Add)  small 0
+universal-add-shared       390x508  overflow  213px  save visible (Add)  small 0
+restaurant-add             390x508  overflow   79px  save visible (Add)  small 0
+restaurant-edit            390x508  overflow  129px  save visible (Save)  small 0
+custom-edit                390x508  overflow    0px  save visible (Save)  small 0
+custom-edit-books          390x508  overflow    0px  save visible (Save)  small 0
+shared-add                 390x508  overflow    0px  save HIDDEN  (-)  small 0
+shared-edit                390x508  overflow   81px  save visible (Save)  small 0
+quick-add-place            390x508  overflow    0px  save HIDDEN  (-)  small 0

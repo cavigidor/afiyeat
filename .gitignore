@@ -33,3 +33,7 @@ ios/App/DerivedData
 lovable-sql/
 dist-demo
 preview-shots
+
+# CP16A design preview: the owner's own Satoshi download (ITF Free Font License) - never committed.
+.design-preview-fonts/
+dist-demo/design-preview-fonts/

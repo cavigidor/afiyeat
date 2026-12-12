@@ -13,7 +13,9 @@
     "test": "vitest run",
     "build:demo": "vite build --mode demo --outDir dist-demo",
     "preview:shots": "node scripts/preview/shoot.mjs",
-    "preview:flows": "node scripts/preview/flows.mjs"
+    "preview:flows": "node scripts/preview/flows.mjs",
+    "design:preview": "node scripts/design-preview/launch.mjs",
+    "design:compare": "node scripts/preview/design-compare.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.0",
@@ -26,6 +28,8 @@
     "@capacitor/push-notifications": "^8.1.1",
     "@capacitor/splash-screen": "^8.0.1",
     "@capacitor/status-bar": "^8.0.2",
+    "@fontsource-variable/eb-garamond": "^5.3.1",
+    "@fontsource-variable/host-grotesk": "^5.3.1",
     "@fontsource/poppins": "^5.3.0",
     "@hookform/resolvers": "^3.10.0",
     "@radix-ui/react-alert-dialog": "^1.1.14",
