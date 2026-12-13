@@ -27,6 +27,7 @@ import { saveListFields, type ListFieldsState } from '@/lib/itemDetails';
 import { VIEW_ICONS } from './viewIcons';
 import { ListGlyph } from './ListGlyph';
 import { cn } from '@/lib/utils';
+import { GuestListSetting } from '@/components/guest/GuestVisibilitySettings';
 
 type Page = 'main' | 'fields' | 'categories' | 'statuses' | 'visibility' | 'views' | 'icon';
 
@@ -298,6 +299,8 @@ function VisibilityPage({ list, isPrivateAccount, onSaved }: { list: CustomList;
       <Button className="h-12 w-full rounded-xl" disabled={saving || value === current} onClick={() => void save()}>
         {saving ? <><Spinner className="mr-2 h-4 w-4 animate-spin" />Saving…</> : value === current ? 'No change' : 'Save'}
       </Button>
+      {/* CP17: a separate, owner-only switch for people without an account (saved at once). */}
+      {!isPrivateAccount && <GuestListSetting list={list} />}
     </div>
   );
 }

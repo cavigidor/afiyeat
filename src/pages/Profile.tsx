@@ -12,6 +12,7 @@ import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { ANIMAL_AVATARS, type AnimalAvatarPreset } from '@/lib/animalAvatars';
 import { Card, CardContent } from '@/components/ui/card';
 import { SettingsGroup, SettingsRow } from '@/components/ui/settings-group';
+import { GuestProfileSetting } from '@/components/guest/GuestVisibilitySettings';
 import { Switch } from '@/components/ui/switch';
 import {
   Form,
@@ -510,6 +511,8 @@ export default function Profile() {
                         </FormItem>
                       )}
                     />
+                    {/* CP17: saved at once, separately from this form. */}
+                    <GuestProfileSetting isPrivate={!!profile?.is_private} />
                     <div className="flex gap-3">
                       <Button type="submit" disabled={saving} className="w-full sm:w-auto">
                         {saving ? (

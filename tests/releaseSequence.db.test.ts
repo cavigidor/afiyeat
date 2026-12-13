@@ -27,6 +27,7 @@ export const SEQUENCE = [
   'passport_projection_cp10.sql', // 9
   'official_collections.sql', // 9b
   'shared_lists_v2.sql', // 9c (CP15.1)
+  'guest_browsing.sql', // 9d (CP17)
 ];
 
 const U = '7f000000-0000-4000-8000-000000000001';
@@ -95,6 +96,19 @@ describe('the complete sequence', () => {
     // token AND the account; the worst it can do is stop pushes to that one phone).
     allowedBefore.add('release_device_token');
     expect(rows.map((r) => r.f).filter((f) => !allowedBefore.has(f))).toEqual([]);
+  });
+
+  it('CP17: signed out can run only the five guest readers it adds, and they start empty', async () => {
+    const rows = await q<{ f: string }>(`
+      SELECT n.nspname || '.' || p.proname f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE (n.nspname = 'afiyeat_guest' OR p.proname LIKE 'guest\\_%' OR p.proname LIKE '%guest\\_visibility%')
+         AND has_function_privilege('anon', p.oid, 'EXECUTE') ORDER BY 1`);
+    expect(rows.map((r) => r.f)).toEqual([
+      'afiyeat_guest.collection_impl', 'afiyeat_guest.collections_impl', 'afiyeat_guest.list_impl', 'afiyeat_guest.profile_impl', 'afiyeat_guest.search_profiles_impl',
+      'public.guest_collection', 'public.guest_collections', 'public.guest_list', 'public.guest_profile', 'public.guest_search_profiles',
+    ]);
+    expect(await as(null, () => q(`SELECT * FROM guest_collections()`))).toEqual([]);
+    expect(await as(null, () => q(`SELECT * FROM guest_search_profiles('oldclient')`))).toEqual([]);
   });
 
   it('an older app keeps working: ordinary list reads and writes, and My Restaurants', async () => {

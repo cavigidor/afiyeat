@@ -10,6 +10,7 @@ import {
   Users,
   ChefHat,
   ListPlus,
+  ListChecks,
   Stamp,
   Check,
   Clock,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Seo } from '@/components/Seo';
 import { HOME_PATH } from '@/lib/navigation';
+import { GUEST_HOME } from '@/lib/guest';
 import { useAuthTypography } from '@/design/useAuthTypography';
 
 // Set this to the App Store listing URL once the iPhone app is live. Until
@@ -115,7 +117,8 @@ export default function Index() {
     // Auth hasn't resolved yet - render nothing. The native splash screen
     // is still covering the webview (see NativeLaunchGate in App.tsx).
     if (loading) return null;
-    return <Navigate to={user ? HOME_PATH : '/auth'} replace />;
+    // CP17: signed out, the app opens on Afiyeat Picks (browse first; sign in from there).
+    return <Navigate to={user ? HOME_PATH : GUEST_HOME} replace />;
   }
 
   // On the web, keep serving the landing page to visitors and crawlers -
@@ -159,6 +162,11 @@ export default function Index() {
                     I already have an account
                   </Button>
                 </div>
+                {/* CP17: browse before joining. */}
+                <Button size="lg" variant="secondary" className="mt-3 w-full text-base sm:w-auto" onClick={() => navigate(GUEST_HOME)}>
+                  <ListChecks className="mr-2 h-5 w-5" />
+                  Browse lists
+                </Button>
                 {APP_STORE_URL && (
                   <a
                     href={APP_STORE_URL}

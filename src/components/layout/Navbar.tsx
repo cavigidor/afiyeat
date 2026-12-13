@@ -16,6 +16,7 @@ import { fetchIsModerator } from '@/lib/moderation';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import logo from '@/assets/logo.png';
+import { useGuestSignIn } from '@/components/guest/GuestChrome';
 
 async function fetchOwnAvatar(userId: string) {
   const { data } = await supabase
@@ -33,6 +34,7 @@ async function fetchOwnAvatar(userId: string) {
 export function Navbar() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const guestSignIn = useGuestSignIn();
   const activeTab = useActiveTab();
 
   // Shared cache key with Profile.tsx's avatar picker, which writes
@@ -147,10 +149,11 @@ export function Navbar() {
             // Returning users need Sign in in the header; new users get a
             // full-width "Join" in the page itself.
             <div className="flex items-center gap-2 shrink-0">
-              <Button variant="ghost" onClick={() => navigate('/auth')}>
+              {/* CP17: both come back to the page they were browsing. */}
+              <Button variant="ghost" onClick={() => guestSignIn('signin')}>
                 Sign in
               </Button>
-              <Button className="hidden sm:inline-flex" onClick={() => navigate('/auth?mode=signup')}>
+              <Button className="hidden sm:inline-flex" onClick={() => guestSignIn('signup')}>
                 Join free
               </Button>
             </div>

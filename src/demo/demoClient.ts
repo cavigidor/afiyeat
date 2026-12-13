@@ -2,6 +2,7 @@
 // Same export as the real client, but every request is answered in the browser by demo/backend.ts
 // from fixture data kept in this browser's storage. Nothing is sent to Supabase or any server.
 import { demoOfficialCollection, demoOfficialCollections } from './officialCollections';
+import { demoGuestRpc, demoGuestSettings } from './guest';
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import { createDemoFetch, demoUser, type DemoDb } from './backend';
@@ -26,6 +27,8 @@ function save(key: string, value: unknown) {
 }
 
 const db: DemoDb = load(DB_KEY, demoFixtures);
+// CP17: guest switches (older saved demo data gets the starting ones too).
+if (!db.guest_profile_settings) demoGuestSettings(db);
 save(DB_KEY, db); // so a fresh preview's data is readable (and survives reloads) before the first change
 const uploads: Record<string, string> = load(UPLOADS_KEY, () => ({}));
 
@@ -47,6 +50,8 @@ const demoFetch = createDemoFetch({
     my_official_list_ids: () => [],
     get_official_collection: (args) => demoOfficialCollection(args),
     has_role: () => false,
+    // CP17 guest browsing (same rules as db/proposals/guest_browsing.sql).
+    ...demoGuestRpc,
     get_explore_lists: (args) => {
       const q = String(args.p_query ?? '').trim().toLowerCase();
       return DEMO_COMMUNITY_LISTS.filter((l) => !q || l.list_name.toLowerCase().includes(q));
@@ -59,6 +64,11 @@ const demoFetch = createDemoFetch({
 const storageKey = `sb-${new URL(DEMO_BASE_URL).hostname.split('.')[0]}-auth-token`;
 try {
   if (new URLSearchParams(location.search).has('reset')) localStorage.removeItem('afiyeat-demo-signed-out');
+  // CP17: ?guest opens the demo signed out (browsing without an account); sign in from there as usual.
+  if (new URLSearchParams(location.search).has('guest')) {
+    localStorage.setItem('afiyeat-demo-signed-out', '1');
+    localStorage.removeItem(storageKey);
+  }
   // 'afiyeat-demo-signed-out' = '1' shows the sign-in screens instead (used by the screenshot scenes).
   if (!localStorage.getItem(storageKey) && localStorage.getItem('afiyeat-demo-signed-out') !== '1') {
     localStorage.setItem(storageKey, JSON.stringify({

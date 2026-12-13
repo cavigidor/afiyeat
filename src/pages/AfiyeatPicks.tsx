@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { ArrowLeft, BookmarkPlus, ChevronDown, EyeOff, MapPin } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
@@ -14,6 +15,17 @@ import { CompactPlaceMap } from '@/components/maps/CompactPlaceMap';
 import { CollectionCard, CollectionCover, OfficialBadge, useOfficialCollections } from '@/components/picks/OfficialCollections';
 import { resolveApplePlaces } from '@/lib/appleMaps';
 import { presetByKey, type QuickSaveItem } from '@/lib/quickSave';
+import { GuestBrowseBar, GuestFooter, GuestUnavailable } from '@/components/guest/GuestChrome';
+import { useGuestAuthPrompt } from '@/components/guest/GuestAuthPrompt';
+import {
+  clearGuestIntent,
+  fetchGuestCollection,
+  fetchGuestCollections,
+  GUEST_PAGE_SIZE,
+  GuestUnavailableError,
+  guestKeys,
+  readGuestIntent,
+} from '@/lib/guest';
 import {
   fetchOfficialCollection,
   OFFICIAL_BLURB,
@@ -21,26 +33,34 @@ import {
   officialKeys,
   presetsWithCollections,
   quickSaveItemFrom,
+  type CollectionStatus,
   type OfficialCollectionItem,
 } from '@/lib/officialCollections';
 
-function useSignedIn() {
-  const { user, loading } = useAuth();
-  const navigate = useNavigate();
-  useEffect(() => {
-    if (!loading && !user) navigate('/auth');
-  }, [user, loading, navigate]);
-  return { user, loading };
-}
-
 /** /picks: every published Afiyeat Picks collection, filterable by preset (?preset=coffee_shops). */
 export function AfiyeatPicksPage() {
-  const { loading } = useSignedIn();
+  const { user, loading } = useAuth();
+  // CP17: without an account this is where people start (iOS opens here signed out), reading only the
+  // collections an admin approved for guests.
+  const isGuest = !loading && !user;
   const location = useLocation();
   const navigate = useNavigate();
   const goBack = useGoBack('/my-lists?tab=discover');
   const preset = new URLSearchParams(location.search).get('preset');
-  const { data = [], isLoading, isError, refetch } = useOfficialCollections();
+  const member = useOfficialCollections();
+  const guest = useQuery({
+    queryKey: guestKeys.collections(null),
+    queryFn: () => fetchGuestCollections(null),
+    enabled: isGuest,
+    staleTime: 60_000,
+    retry: (n, e) => !(e instanceof GuestUnavailableError) && n < 2,
+  });
+  const { isLoading, isError, refetch } = isGuest ? guest : member;
+  const data = useMemo(
+    () => (isGuest ? (guest.data ?? []).map((c) => ({ ...c, status: 'published' as CollectionStatus, sort_order: 0 })) : member.data ?? []),
+    [isGuest, guest.data, member.data],
+  );
+  const unavailable = isGuest && guest.error instanceof GuestUnavailableError;
   const presets = useMemo(() => presetsWithCollections(data), [data]);
   const shown = preset ? data.filter((c) => c.preset_key === preset) : data;
   const setPreset = (key: string | null) => navigate(key ? `/picks?preset=${key}` : '/picks', { replace: true });
@@ -49,10 +69,12 @@ export function AfiyeatPicksPage() {
     <div className="min-h-screen bg-background">
       <Navbar />
       <main className="container max-w-2xl space-y-4 px-4 pt-4 pb-24 sm:px-6 sm:py-8">
-        <Button variant="ghost" size="sm" className="-ml-2" onClick={goBack}>
-          <ArrowLeft className="mr-1.5 h-4 w-4" />
-          Back
-        </Button>
+        {!isGuest && (
+          <Button variant="ghost" size="sm" className="-ml-2" onClick={goBack}>
+            <ArrowLeft className="mr-1.5 h-4 w-4" />
+            Back
+          </Button>
+        )}
         <header className="flex items-start gap-3">
           <img src={logo} alt="" className="h-11 w-11 shrink-0 rounded-xl" />
           <div className="min-w-0">
@@ -60,9 +82,10 @@ export function AfiyeatPicksPage() {
               <h1 className="type-page-title">{OFFICIAL_NAME}</h1>
               <OfficialBadge />
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">{OFFICIAL_BLURB}</p>
+            <p className="type-meta mt-1">{OFFICIAL_BLURB}</p>
           </div>
         </header>
+        {isGuest && <GuestBrowseBar />}
 
         {presets.length > 1 && (
           <div role="tablist" aria-label="Afiyeat Picks by type" className="rail gap-2 -mx-4 px-4 sm:mx-0 sm:px-0">
@@ -77,8 +100,8 @@ export function AfiyeatPicksPage() {
                   aria-selected={active}
                   onClick={() => setPreset(key)}
                   className={cn(
-                    'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-medium active-press',
-                    active ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-foreground/80',
+                    "relative flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[0.9375rem] font-medium active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']",
+                    active ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground hover:bg-accent',
                   )}
                 >
                   {p && <span aria-hidden>{p.icon}</span>}
@@ -91,13 +114,15 @@ export function AfiyeatPicksPage() {
 
         {loading || isLoading ? (
           <div className="flex justify-center py-16"><Spinner className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+        ) : unavailable ? (
+          <GuestUnavailable />
         ) : isError ? (
-          <div className="rounded-xl bg-card px-6 py-12 text-center">
+          <div className="px-2 py-12 text-center">
             <p className="mb-3 text-muted-foreground">Couldn't load {OFFICIAL_NAME}.</p>
             <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
           </div>
         ) : shown.length === 0 ? (
-          <div className="rounded-xl bg-card px-6 py-16 text-center">
+          <div className="px-2 py-16 text-center">
             <p className="text-muted-foreground">
               {preset ? `No ${OFFICIAL_NAME} for ${presetByKey(preset)?.label ?? 'this type'} yet.` : `No ${OFFICIAL_NAME} yet. Check back soon.`}
             </p>
@@ -107,6 +132,7 @@ export function AfiyeatPicksPage() {
             {shown.map((c) => <CollectionCard key={c.list_id} collection={c} />)}
           </div>
         )}
+        {isGuest && <GuestFooter />}
       </main>
     </div>
   );
@@ -182,15 +208,64 @@ function CollectionItemRow({ item, isPlace, onSave }: { item: OfficialCollection
 /** /picks/:listId: one published collection. Items save into the person's own lists (wishlist status). */
 export function OfficialCollectionPage() {
   const { listId } = useParams<{ listId: string }>();
-  const { user, loading } = useSignedIn();
+  const { user, loading } = useAuth();
+  const isGuest = !loading && !user;
   const goBack = useGoBack('/picks');
   const [saving, setSaving] = useState<QuickSaveItem | null>(null);
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { ask, prompt } = useGuestAuthPrompt();
+  const member = useQuery({
     queryKey: [...officialKeys.detail(listId ?? ''), user?.id],
     queryFn: () => fetchOfficialCollection(listId!),
     enabled: !!user && !!listId,
     staleTime: 0,
   });
+  // CP17: a guest reads the approved collection in pages of 20 (names and editorial notes only).
+  const guest = useInfiniteQuery({
+    queryKey: guestKeys.collection(listId ?? '', GUEST_PAGE_SIZE),
+    queryFn: ({ pageParam }) => fetchGuestCollection(listId!, GUEST_PAGE_SIZE, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + (p?.items.length ?? 0), 0);
+      return last && last.items.length === GUEST_PAGE_SIZE && loaded < last.item_count ? loaded : undefined;
+    },
+    enabled: isGuest && !!listId,
+    staleTime: 60_000,
+    retry: (n, e) => !(e instanceof GuestUnavailableError) && n < 2,
+  });
+  const guestData = useMemo(() => {
+    const first = guest.data?.pages[0];
+    if (!first) return null;
+    return {
+      ...first, status: 'published' as CollectionStatus,
+      items: guest.data!.pages.flatMap((p) => p?.items ?? []).map((i) => ({ ...i, apple_place_id: null, address: null, latitude: null, longitude: null })),
+    };
+  }, [guest.data]);
+  const { isLoading, isError, refetch } = isGuest ? guest : member;
+  const data = isGuest ? guestData : member.data;
+  const unavailable = isGuest && guest.error instanceof GuestUnavailableError;
+
+  // CP17: back after signing in from "Save" - reopen Quick Save for that item once the collection has been
+  // re-read with the account (so it is still published and the item still in it). Never saved automatically.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!user || !member.data || !listId || resumed.current) return;
+    const intent = readGuestIntent();
+    if (!intent || intent.kind !== 'save' || intent.collectionId !== listId) return;
+    resumed.current = true;
+    clearGuestIntent();
+    const item = member.data.items.find((i) => i.id === intent.itemId);
+    if (item) setSaving(quickSaveItemFrom(item, member.data.preset_key));
+    else toast.message('That item isn’t in this collection any more.');
+  }, [user, member.data, listId]);
+
+  const onSave = (item: OfficialCollectionItem) => {
+    if (!data) return;
+    if (isGuest) {
+      ask({ message: 'Create an account to save this to your lists.', intent: { kind: 'save', collectionId: data.list_id, itemId: item.id } });
+      return;
+    }
+    setSaving(quickSaveItemFrom(item, data.preset_key));
+  };
   const preset = data ? presetByKey(data.preset_key) : null;
   const isPlace = preset?.layout === 'places' || preset?.layout === 'travel';
 
@@ -204,16 +279,19 @@ export function OfficialCollectionPage() {
         </Button>
         {loading || isLoading ? (
           <div className="flex justify-center py-16"><Spinner className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+        ) : unavailable ? (
+          <GuestUnavailable />
         ) : isError ? (
-          <div className="rounded-xl bg-card px-6 py-12 text-center">
+          <div className="px-2 py-12 text-center">
             <p className="mb-3 text-muted-foreground">Couldn't load this collection.</p>
             <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
           </div>
         ) : !data ? (
-          <div className="rounded-xl bg-card px-6 py-16 text-center">
-            <EyeOff className="mx-auto mb-4 h-10 w-10 text-muted-foreground/50" />
+          <div className="px-2 py-16 text-center">
+            <EyeOff className="mx-auto mb-4 h-8 w-8 text-muted-foreground" strokeWidth={1.5} />
             <h1 className="type-section mb-2">This collection isn't available</h1>
-            <p className="text-muted-foreground">It may have been taken down for an update.</p>
+            <p className="text-muted-foreground">{isGuest ? 'It may need an account, or it was taken down for an update.' : 'It may have been taken down for an update.'}</p>
+            {isGuest && <GuestBrowseBar className="mt-6 text-left" />}
           </div>
         ) : (
           <>
@@ -239,14 +317,23 @@ export function OfficialCollectionPage() {
             ) : (
               <ul className="border-t border-border">
                 {data.items.map((item) => (
-                  <CollectionItemRow key={item.id} item={item} isPlace={isPlace} onSave={() => setSaving(quickSaveItemFrom(item, data.preset_key))} />
+                  // Guests get names and notes only: no Apple place lookups (CP17 is list-first).
+                  <CollectionItemRow key={item.id} item={item} isPlace={isPlace && !isGuest} onSave={() => onSave(item)} />
                 ))}
               </ul>
             )}
+            {isGuest && guest.hasNextPage && (
+              <Button variant="secondary" className="w-full" disabled={guest.isFetchingNextPage} onClick={() => void guest.fetchNextPage()}>
+                {guest.isFetchingNextPage ? 'Loading…' : 'Show more'}
+              </Button>
+            )}
+            {isGuest && <GuestBrowseBar className="pt-2" />}
+            {isGuest && <GuestFooter />}
           </>
         )}
       </main>
-      <QuickSaveSheet item={saving} filterId={data?.preset_key ?? null} onClose={() => setSaving(null)} />
+      {!isGuest && <QuickSaveSheet item={saving} filterId={data?.preset_key ?? null} onClose={() => setSaving(null)} />}
+      {prompt}
     </div>
   );
 }

@@ -27,6 +27,21 @@ function repair(sql: string, rules: string[]) {
 }
 
 /**
+ * The same SQL as replayMigrations, as an ordered list of scripts (stubs first, then each migration,
+ * repaired the same way) - for running the replay on a real Postgres server instead of PGlite
+ * (supabase/tests/guest-browsing/run.sh).
+ */
+export function migrationScripts(opts: { before?: string } = {}): { name: string; sql: string }[] {
+  const out = [{ name: 'supabase-stubs.sql', sql: STUBS }];
+  for (const name of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
+    if (opts.before && name >= opts.before) break;
+    const raw = readFileSync(new URL(name, MIGRATIONS), 'utf8');
+    out.push({ name, sql: (REPAIRS[name] ? repair(raw, REPAIRS[name]) : raw).replace(/CREATE EXTENSION IF NOT EXISTS pg_(cron|net)[^;]*;/gi, '') });
+  }
+  return out;
+}
+
+/**
  * Every migration in the repository, in order, on a fresh in-process database.
  * `before` stops before the named file - for tests of how that migration was applied.
  */

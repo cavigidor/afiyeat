@@ -12,7 +12,7 @@ import puppeteer from 'puppeteer-core';
 import http from 'node:http';
 import { readFile, mkdir, writeFile, access } from 'node:fs/promises';
 import path from 'node:path';
-import { SCENES } from './scenes.mjs';
+import { SCENES, tap } from './scenes.mjs';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
@@ -117,6 +117,18 @@ const CP16_SCENES = [
   { name: 'auth-signin', base: scene('auth-signin') },
   { name: 'auth-signup', base: scene('auth-signup') },
   { name: 'home', base: scene('home') },
+  // CP17 guest browsing (opened signed out with ?guest; same demo data).
+  { name: 'guest-picks', guest: true, path: '/picks' },
+  { name: 'guest-collection', guest: true, path: '/picks/demo-pick-coffee' },
+  { name: 'guest-save-prompt', guest: true, path: '/picks/demo-pick-coffee', steps: tap('Save Sip Coffee Lab to my lists') },
+  { name: 'guest-people', guest: true, path: '/people?q=sam' },
+  { name: 'guest-profile', guest: true, path: '/u/d0000000-0000-4000-8000-000000000001' },
+  { name: 'guest-list', guest: true, path: '/picks', steps: async (page) => { await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('afiyeat-demo-db-v1')); const l = d.custom_lists.find((x) => x.name === 'Wines'); location.hash = `/u/${l.user_id}/lists/${l.id}`; }); await sleep(1300); } },
+  { name: 'guest-not-available', guest: true, path: '/u/d0000000-0000-4000-8000-000000000002' },
+  { name: 'guest-auth', guest: true, path: '/auth' },
+  { name: 'guest-after-signin', path: '/picks/demo-pick-coffee', before: () => localStorage.setItem('afiyeat.guest_intent', JSON.stringify({ kind: 'save', returnTo: '/picks/demo-pick-coffee', collectionId: 'demo-pick-coffee', itemId: 'demo-pick-item-c2', at: Date.now() })) },
+  { name: 'owner-profile-setting', path: '/profile', steps: async (page) => { await page.evaluate(() => document.querySelector('[data-testid="guest-profile-setting"]')?.scrollIntoView({ block: 'center' })); await sleep(400); } },
+  { name: 'owner-list-setting', path: '/my-lists', steps: all(goList('Wines'), tap('List options'), tap('Customize list'), async (page) => { await page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent?.startsWith('Who can see it'))?.click()); await sleep(600); await page.evaluate(() => document.querySelector('[data-testid="guest-list-setting"]')?.scrollIntoView({ block: 'center' })); await sleep(300); }) },
   { name: 'error-passport', path: '/my-passport', steps: fail('custom_list_items,restaurants') },
   { name: 'error-achievements', path: '/achievements', steps: fail('custom_list_items,restaurants') },
 ];
@@ -210,6 +222,7 @@ try {
             if (!sessionStorage.getItem('cp16-started')) { localStorage.removeItem('afiyeat-demo-fail'); sessionStorage.setItem('cp16-started', '1'); }
           } catch { /* */ } },
             { design, theme, text: TEXT, switcher: false, editorial: false });
+          if (s.before) await page.evaluateOnNewDocument(s.before);
           // Layout shift after first paint (fonts swapping in would show here).
           await page.evaluateOnNewDocument(() => {
             window.__cls = 0;
@@ -217,7 +230,7 @@ try {
           });
           const src = s.base ?? s;
           try {
-            await page.goto(`${base}?reset#${src.path ?? s.path}`, { waitUntil: 'networkidle0' });
+            await page.goto(`${base}?reset${s.guest ? '&guest' : ''}#${src.path ?? s.path}`, { waitUntil: 'networkidle0' });
             await page.evaluate(() => history.replaceState(null, '', location.pathname + location.hash));
             await sleep(src.settle ?? 900);
             const cls = await page.evaluate(() => window.__cls);

@@ -15,7 +15,9 @@ what a step expects stops the sequence at that step.**
 
 **CP15.1** adds shared-list database and Storage changes in **9c**, the cleanup worker in **11f**, and the revised `delete-account` in **11b**.
 
-**Tested as a whole:** `tests/releaseSequence.db.test.ts` replays every repository migration, then steps 3a–9c
+**CP17** adds guest browsing in **9d** (preflight section 16 in `docs/release/cp17/PREFLIGHT_READONLY.sql`).
+
+**Tested as a whole:** `tests/releaseSequence.db.test.ts` replays every repository migration, then steps 3a–9d
 below **in this order, each twice**, and checks row security on every public table, API-reachable grants, which
 `SECURITY DEFINER` functions a signed-out caller can run, that no schedule is created, and that an older app's
 ordinary list and My Restaurants reads/writes still work. The notification SQL also passes the real-Postgres
@@ -202,6 +204,16 @@ harness (`supabase/tests/daily-notifications/run.sh`, 16 checks).
 - **Verify:** preflight §15 catalog, grants and bucket settings. Compare visit-date counts against the backup, check that no items are missing their mapped status and every list has a wishlist and completed status. Exercise two accounts plus an unrelated account on isolated Supabase Auth and Storage before rollout.
 - **Deployment order:** 9c → shared photo cleanup (11f) → updated `delete-account` (11b) → iPhone candidate. Keep these steps in the same maintenance window. Verify the cleanup worker and the service-credential maintenance invocation before enabling the candidate.
 - **Rollback:** `shared_lists_v2_rollback.sql` is for pre-use only. Once users have shared customizations, conversions or photos, fix forward. The rollback leaves the Storage bucket and objects in place.
+
+## 9d. Guest browsing — `db/proposals/guest_browsing.sql` (CP17)
+
+- **Requires:** 9b (it adds the guest approval to `official_collections`), 3b (hardened `is_blocked_pair`), 5b for approving collections.
+- **Preflight:** run `docs/release/cp17/PREFLIGHT_READONLY.sql` (section 16). All 16a prerequisites true; 16b shows nothing applied; 16c must **not** list `afiyeat_guest` among the exposed schemas.
+- **Effect:** signed-out visitors can read only what is switched on: published collections an admin approved for guests, and profiles plus preset lists whose owners turned on both switches. **Everything starts off** — no existing profile, list or collection becomes visible. Readers return fixed fields only (names, avatars, list names, item names and categories; editorial notes for collections) and never notes, ratings, prices, dates, places, photos, emails or settings. No Apple Maps access for guests.
+- **Verify:** `docs/release/cp17/POSTCHECK_READONLY.sql` — 10 public functions, settings tables closed to app roles, exactly five readers plus their five implementations runnable signed out, all counts 0.
+- **App behaviour before this step:** the guest screens show "not available yet" and the owner switches stay hidden; nothing else changes.
+- **Rollback:** `guest_browsing_rollback.sql` at any time (drops the switches and approvals; nothing else is touched). Re-applying starts everything off again.
+- **Pre-existing, unchanged:** `get_shared_preview` already gives signed-out link previews of profile lists of public profiles. CP17 does not change it; decide separately whether to keep it.
 
 ---
 

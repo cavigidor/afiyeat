@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
+import { fetchCollectionGuestVisibility, setCollectionGuestVisibility } from '@/lib/guest';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/contexts/AuthContext';
@@ -117,6 +119,37 @@ export function OfficialCollectionAdminCard({ list }: { list: { id: string; name
           </Button>
         )}
       </div>
+      {c && <GuestApproval listId={list.id} published={c.status === 'published'} />}
     </section>
+  );
+}
+
+/**
+ * CP17: an admin approves a collection for people without an account. Off by default; guests see it only
+ * while it is also published. Hidden until the server supports guest browsing.
+ */
+function GuestApproval({ listId, published }: { listId: string; published: boolean }) {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const key = ['official-guest-visibility', user?.id, listId];
+  const state = useQuery({ queryKey: key, queryFn: () => fetchCollectionGuestVisibility(listId), enabled: !!user, staleTime: 0 });
+  const [busy, setBusy] = useState(false);
+  if (state.data == null) return null;
+  const change = async (visible: boolean) => {
+    setBusy(true);
+    const error = await setCollectionGuestVisibility(listId, visible);
+    setBusy(false);
+    if (error) { toast.error(error); return; }
+    queryClient.setQueryData(key, visible);
+    toast.success(visible ? 'Approved for people without an account' : 'Hidden from people without an account');
+  };
+  return (
+    <label className="flex items-start justify-between gap-3 border-t border-border/70 pt-3" data-testid="guest-approval">
+      <span className="min-w-0">
+        <span className="type-item-name block">Visible without an account</span>
+        <span className="type-meta block">{published ? 'Anyone on the internet can browse it.' : 'Takes effect once published.'}</span>
+      </span>
+      <Switch checked={state.data} disabled={busy} onCheckedChange={(v) => void change(v)} aria-label="Visible without an account" />
+    </label>
   );
 }

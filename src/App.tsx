@@ -22,6 +22,8 @@ import { AppleCredentialWatcher } from "@/components/auth/AppleCredentialWatcher
 import Search from "./pages/Search";
 import PublicProfile from "./pages/PublicProfile";
 import PublicListDetail from "./pages/PublicListDetail";
+import { GuestListPage, GuestPeoplePage, GuestProfilePage } from "./pages/Guest";
+import { GuestIntentJanitor } from "@/components/guest/GuestIntentJanitor";
 import DiscoverableListPage from "./pages/DiscoverableList";
 import { AfiyeatPicksPage, OfficialCollectionPage } from "./pages/AfiyeatPicks";
 
@@ -72,6 +74,16 @@ const PERSISTENT_TAB_PATHS = new Set(['/explore', '/my-lists', '/activity', '/fr
 // route-fade-in keyframes in index.css. Kept out of the persistent tabs
 // entirely since those already switch instantly (no remount at all) and a
 // wrapping animation would just add pointless motion on top of that.
+/**
+ * CP17: one route, two screens - the guest one without an account, the ordinary one with. Nothing renders
+ * until the session is known, so a signed-in person never sees (or fetches) the guest version.
+ */
+function GuestAware({ guest, member }: { guest: React.ReactNode; member: React.ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  return <>{user ? member : guest}</>;
+}
+
 function AnimatedRoutes() {
   const location = useLocation();
   const fadeKey = PERSISTENT_TAB_PATHS.has(location.pathname) ? 'tab' : location.pathname;
@@ -96,8 +108,10 @@ function AnimatedRoutes() {
         <Route path="/friends" element={null} />
         <Route path="/search" element={<Search />} />
         <Route path="/explore" element={null} />
-        <Route path="/u/:userId" element={<PublicProfile />} />
-        <Route path="/u/:userId/lists/:listId" element={<PublicListDetail />} />
+        {/* CP17: without an account these read only what owners opened to guests (src/pages/Guest.tsx). */}
+        <Route path="/u/:userId" element={<GuestAware guest={<GuestProfilePage />} member={<PublicProfile />} />} />
+        <Route path="/u/:userId/lists/:listId" element={<GuestAware guest={<GuestListPage fallback={<PublicListDetail />} />} member={<PublicListDetail />} />} />
+        <Route path="/people" element={<GuestAware guest={<GuestPeoplePage />} member={<Navigate to="/search" replace />} />} />
         {/* A list shared anonymously: reached by its discovery token, never
             by its id or its owner. Signed-in only. */}
         <Route path="/lists/discover/:token" element={<DiscoverableListPage />} />
@@ -227,6 +241,8 @@ const App = () => {
         <Sonner />
         <Router>
           <ReferralCapture />
+          {/* CP17: forgets a guest's pending action once it's stale or done with. */}
+          <GuestIntentJanitor />
           {/* Opens tapped afiyeat.com links on the right screen (iOS). */}
           <NativeLinkRouter />
           {/* Opens the right screen when a notification is tapped. */}

@@ -25,7 +25,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { getEdgeFunctionErrorMessage } from '@/lib/edgeFunctionError';
 import logo from '@/assets/logo.png';
 import { Seo } from '@/components/Seo';
-import { postAuthDestination } from '@/lib/passport';
+import { clearReturnTo, peekReturnTo, postAuthDestination } from '@/lib/passport';
+import { clearGuestIntent, GUEST_HOME } from '@/lib/guest';
 import { Spinner } from '@/components/ui/spinner';
 import { errorMessage } from '@/lib/utils';
 import { SocialSignInButtons } from '@/components/auth/SocialSignInButtons';
@@ -336,6 +337,14 @@ export default function Auth() {
     }
   };
 
+  // CP17: cancelling sign-in forgets the action that led here and returns to the page they came from.
+  const continueBrowsing = () => {
+    clearGuestIntent();
+    const back = peekReturnTo();
+    clearReturnTo();
+    navigate(back && !back.startsWith('/auth') ? back : GUEST_HOME, { replace: true });
+  };
+
   const handleBackToSignUp = () => {
     setShowOTPVerification(false);
     setPendingSignUp(null);
@@ -366,7 +375,7 @@ export default function Auth() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-accent/20 to-background p-4">
+    <main className="min-h-screen flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-background via-accent/20 to-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
       <Seo
         title="Sign In or Sign Up | Afiyeat"
         description="Sign in or create your free Afiyeat account to track restaurants, save places you've been, and share recipes with friends."
@@ -671,6 +680,10 @@ export default function Auth() {
           </Tabs>
         </CardContent>
       </Card>
+      {/* CP17: leave without signing in - back to what they were browsing (or Afiyeat Picks). */}
+      <Button variant="ghost" className="text-primary" onClick={continueBrowsing}>
+        Continue browsing
+      </Button>
     </main>
   );
 }
