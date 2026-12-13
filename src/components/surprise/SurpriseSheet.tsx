@@ -143,7 +143,7 @@ function SurpriseBody({ listId, listName, onClose }: { listId?: string; listName
         <>
           {!fixed && (
             <section className="mt-5" aria-label="What are you in the mood for?">
-              <p className="text-sm font-medium">What are you in the mood for?</p>
+              <p className="type-label">What are you in the mood for?</p>
               <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Type">
                 {[{ scope: ANYTHING, label: 'Anything', icon: '✨' }, ...types].map((c) => {
                   const on = sameScope(scope, c.scope);
@@ -154,7 +154,7 @@ function SurpriseBody({ listId, listName, onClose }: { listId?: string; listName
                       role="radio"
                       aria-checked={on}
                       onClick={() => choose(c.scope)}
-                      className={cn('flex min-h-[40px] items-center gap-1.5 rounded-full border px-3 text-sm transition-colors active-press', on ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted')}
+                      className={cn("relative flex min-h-[40px] items-center gap-1.5 rounded-full border px-3.5 text-[0.9375rem] font-medium transition-colors active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']", on ? 'border-primary bg-primary text-primary-foreground' : 'border-transparent bg-muted hover:bg-accent')}
                     >
                       <span aria-hidden>{c.icon}</span>{c.label}
                     </button>

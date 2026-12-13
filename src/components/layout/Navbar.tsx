@@ -16,8 +16,6 @@ import { fetchIsModerator } from '@/lib/moderation';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import logo from '@/assets/logo.png';
-import { useNewDesign } from '@/design/design';
-import { cn } from '@/lib/utils';
 
 async function fetchOwnAvatar(userId: string) {
   const { data } = await supabase
@@ -36,7 +34,6 @@ export function Navbar() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const activeTab = useActiveTab();
-  const newDesign = useNewDesign();
 
   // Shared cache key with Profile.tsx's avatar picker, which writes
   // through to this same query on save - so the menu avatar updates
@@ -72,8 +69,8 @@ export function Navbar() {
             key={tab.to}
             to={tab.to}
             aria-current={active ? 'page' : undefined}
-            className={`active-press flex items-center gap-2 transition-[color,transform] duration-150 ease-out active:opacity-60 ${
-              active ? 'text-foreground font-medium' : 'text-foreground/70 hover:text-foreground'
+            className={`active-press flex min-h-11 items-center gap-2 transition-[color,transform] duration-150 ease-out active:opacity-60 ${
+              active ? 'text-primary font-semibold' : 'text-foreground/70 hover:text-foreground'
             }`}
           >
             <Icon className="h-4 w-4" />
@@ -85,23 +82,20 @@ export function Navbar() {
   );
 
   return (
-    <header className={newDesign
-      // CP16A proposed design: solid paper, a hairline, and a slimmer bar on phones.
-      ? 'sticky top-0 z-50 w-full border-b border-border bg-background pt-safe'
-      : 'sticky top-0 z-50 w-full border-b border-border/40 bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60 pt-safe'}>
+    <header className="sticky top-0 z-50 w-full border-b border-border bg-background pt-safe">
       {/* Slimmer on phones: every screen already has its own title, so a
           64px header with a 48px logo was spending a lot of a small screen
           on branding above a bottom tab bar that takes another 56px. */}
-      <div className={cn('container flex items-center justify-between gap-3', newDesign ? 'h-12 sm:h-14' : 'h-14 sm:h-16')}>
-        <Link to={user ? HOME_PATH : '/'} className={cn('active-press flex items-center gap-2 min-w-0 transition-opacity duration-150 ease-out active:opacity-70', newDesign && 'min-h-11')}>
+      <div className="container flex h-14 sm:h-16 items-center justify-between gap-3">
+        <Link to={user ? HOME_PATH : '/'} className="active-press flex items-center gap-2 min-w-0 transition-opacity duration-150 ease-out active:opacity-70 min-h-11">
           <img
             src={logo}
             alt="Afiyeat"
             width={48}
             height={48}
-            className={newDesign ? 'h-8 w-8 sm:h-10 sm:w-10 object-contain shrink-0' : 'h-9 w-9 sm:h-12 sm:w-12 object-contain shrink-0'}
+            className="h-9 w-9 sm:h-12 sm:w-12 object-contain shrink-0"
           />
-          <span className={newDesign ? 'text-[1.0625rem] font-semibold tracking-[-0.01em]' : 'font-semibold text-lg sm:text-xl'}>Afiyeat</span>
+          <span className="font-wordmark font-semibold text-lg sm:text-xl">Afiyeat</span>
         </Link>
 
         {user && (
@@ -114,12 +108,12 @@ export function Navbar() {
           {user ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" aria-label={newDesign ? 'Account menu' : undefined} className={cn('relative rounded-full', newDesign ? 'h-11 w-11' : 'h-10 w-10')}>
+                <Button variant="ghost" aria-label="Account menu" className="relative rounded-full h-11 w-11">
                   <AnimalAvatar
                     emoji={ownAvatar?.avatar_emoji}
                     color={ownAvatar?.avatar_color}
-                    className={newDesign ? 'h-8 w-8' : 'h-10 w-10'}
-                    emojiClassName={newDesign ? 'text-base' : 'text-xl'}
+                    className="h-10 w-10"
+                    emojiClassName="text-xl"
                   />
                 </Button>
               </DropdownMenuTrigger>

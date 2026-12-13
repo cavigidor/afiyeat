@@ -1,9 +1,7 @@
 import { cardAddress, type AppleFilled } from '@/lib/appleMaps';
 import { memo } from 'react';
-import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { MapPin, Star, DollarSign, MoreHorizontal, Check, Clock, Navigation, X } from 'lucide-react';
+import { Star, MoreHorizontal, Check, Navigation, X } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,10 +47,11 @@ function RestaurantListRowImpl({
 }: RestaurantListRowProps) {
   const hasMenu = !!(onEdit || onDelete || onMarkVisited);
 
+  // CP16: a divided row like Lists V2 (no card per row); the type colour stays as a thin bar; rating and
+  // price as text; 44 pt action buttons.
   return (
-    <Card
-      interactive
-      className="flex items-center gap-3 p-3 hover:shadow-md hover:border-primary/40 transition-shadow"
+    <div
+      className="flex min-h-[60px] cursor-pointer items-center gap-3 border-b border-border/70 py-2 pl-1 transition-colors hover:bg-muted/40 active-press"
       onClick={quickDelete ? undefined : onOpenDetail}
       role="button"
       tabIndex={0}
@@ -61,25 +60,20 @@ function RestaurantListRowImpl({
       }}
     >
       <div
-        className="w-1.5 self-stretch rounded-full shrink-0"
+        className="w-1 self-stretch rounded-full shrink-0"
         style={{ backgroundColor: restaurant.folders?.[0]?.color || 'transparent' }}
       />
 
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <h3 className="font-medium truncate">{restaurant.name}</h3>
-          {restaurant.folders?.map((f) => (
-            <Badge key={f.name} variant="secondary" className="text-xs shrink-0">
-              {f.name}
-            </Badge>
-          ))}
-        </div>
-        {cardAddress(restaurant) && (
-          <p className="text-xs text-muted-foreground truncate flex items-center gap-1 mt-0.5">
-            <MapPin className="h-3 w-3 flex-shrink-0" />
-            {cardAddress(restaurant)}
-          </p>
-        )}
+        <h3 className="type-item-name line-clamp-2 [overflow-wrap:anywhere]">{restaurant.name}</h3>
+        <p className="type-meta mt-0.5 truncate">
+          {[
+            restaurant.status === 'went_to' ? 'Been There' : 'To Go',
+            ...(restaurant.folders?.map((f) => f.name) ?? []),
+            restaurant.price_level ? '$'.repeat(restaurant.price_level) : null,
+            cardAddress(restaurant),
+          ].filter(Boolean).join(' · ')}
+        </p>
         {addedBy && (
           <div className="mt-0.5">
             <AddedByBadge addedBy={addedBy} />
@@ -87,35 +81,19 @@ function RestaurantListRowImpl({
         )}
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+      <div className="flex items-center shrink-0">
         {restaurant.rating != null && restaurant.rating > 0 && (
-          <div className="hidden sm:flex items-center gap-1 text-sm">
-            <Star className="h-3.5 w-3.5 text-yellow-500 fill-yellow-500" />
-            {restaurant.rating}/10
-          </div>
+          <span className="mr-1 inline-flex items-center gap-1 tabular-nums font-medium">
+            <Star className="h-4 w-4 fill-[hsl(var(--star))] text-[hsl(var(--star))]" aria-hidden />
+            <span><span className="sr-only">Rated </span>{restaurant.rating}/10</span>
+          </span>
         )}
-        {restaurant.price_level && (
-          <div className="hidden sm:flex items-center">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <DollarSign
-                key={i}
-                className={`h-3.5 w-3.5 -ml-1 first:ml-0 ${
-                  i < restaurant.price_level! ? 'text-primary' : 'text-muted'
-                }`}
-              />
-            ))}
-          </div>
-        )}
-        <Badge variant={restaurant.status === 'went_to' ? 'default' : 'secondary'} className="shrink-0 gap-1">
-          {restaurant.status === 'went_to' ? <Check className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
-          <span className="hidden sm:inline">{restaurant.status === 'went_to' ? 'Been There' : 'To Go'}</span>
-        </Badge>
 
         {onFlyTo && (
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8"
+            className="text-muted-foreground"
             aria-label="Show on map"
             onClick={(e) => {
               e.stopPropagation();
@@ -129,16 +107,16 @@ function RestaurantListRowImpl({
         {quickDelete ? (
           onDelete && (
             <Button
-              variant="destructive"
+              variant="ghost"
               size="icon"
               aria-label="Delete restaurant"
-              className="h-8 w-8"
+              className="hover:bg-transparent"
               onClick={(e) => {
                 e.stopPropagation();
                 onDelete();
               }}
             >
-              <X className="h-4 w-4" />
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-destructive text-destructive-foreground"><X className="h-4 w-4" /></span>
             </Button>
           )
         ) : (
@@ -149,7 +127,7 @@ function RestaurantListRowImpl({
                   variant="ghost"
                   size="icon"
                   aria-label="Restaurant options"
-                  className="h-8 w-8"
+                  className="text-muted-foreground"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <MoreHorizontal className="h-4 w-4" />
@@ -173,7 +151,7 @@ function RestaurantListRowImpl({
           )
         )}
       </div>
-    </Card>
+    </div>
   );
 }
 

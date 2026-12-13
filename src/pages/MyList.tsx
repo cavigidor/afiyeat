@@ -10,7 +10,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { withApplePlaceDetails } from '@/lib/appleMaps';
-import { Plus, Check, Clock, Search, FileDown, Pencil, ArrowLeft, Dices } from 'lucide-react';
+import { Plus, Check, Clock, Search, FileDown, Pencil, ChevronLeft, Dices } from 'lucide-react';
+import { ListGlyph, MY_RESTAURANTS_GLYPH } from '@/components/lists/v2/ListGlyph';
 import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
 import { MY_RESTAURANTS } from '@/lib/surprise';
 import { exportListAsPdf } from '@/lib/exportPdf';
@@ -280,41 +281,44 @@ export default function MyList() {
       <Navbar />
 
       <main className="container pt-4 sm:pt-8 pb-24 md:pb-8 px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
-        <Button variant="ghost" size="sm" className="-ml-2 -mb-2 sm:-mb-4" onClick={() => navigate('/my-lists')}>
-          <ArrowLeft className="h-4 w-4 mr-1.5" />
-          Lists
-        </Button>
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-2xl sm:text-3xl font-bold">My Restaurants</h1>
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <Button variant="outline" size="sm" className="px-2.5 sm:px-3" aria-label="Surprise me from My Restaurants" onClick={() => setSurpriseOpen(true)}>
-              <Dices className="h-4 w-4" />
+        {/* CP16: the same header as every other list - back to Lists, the list's glyph, its name and a
+            summary line, with icon actions (44 pt) on the right. */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <Button variant="ghost" size="sm" className="-ml-2 gap-1 px-2" onClick={() => navigate('/my-lists')}>
+              <ChevronLeft className="h-5 w-5" />
+              Lists
             </Button>
-            <Button
-              variant={modifyMode ? 'default' : 'outline'}
-              size="sm"
-              className="px-2.5 sm:px-3"
-              onClick={() => setModifyMode((m) => !m)}
-            >
-              <Pencil className="h-4 w-4 sm:mr-2" />
-              <span className="hidden sm:inline">{modifyMode ? 'Done' : 'Modify'}</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="px-2.5 sm:px-3"
-              onClick={() => void exportListAsPdf(restaurants, folders)}
-            >
-              <FileDown className="h-4 w-4 sm:mr-2" />
-              <span className="hidden sm:inline">Export PDF</span>
-            </Button>
-            {/* On phones the floating button below does this job, within
-                thumb reach; here it's labelled so it can't be mistaken for
-                the icon-only buttons next to it. */}
-            <Button onClick={() => setAddDialogOpen(true)} size="sm" className="hidden md:inline-flex sm:size-default">
-              <Plus className="h-4 w-4 mr-2" />
-              Add place
-            </Button>
+            <div className="flex shrink-0 items-center">
+              <Button variant="ghost" size="icon" aria-label="Surprise me from My Restaurants" onClick={() => setSurpriseOpen(true)}>
+                <Dices className="h-5 w-5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={modifyMode ? 'Done' : 'Modify'}
+                aria-pressed={modifyMode}
+                className={modifyMode ? 'bg-accent text-primary hover:bg-accent' : undefined}
+                onClick={() => setModifyMode((m) => !m)}
+              >
+                {modifyMode ? <Check className="h-5 w-5" /> : <Pencil className="h-5 w-5" />}
+              </Button>
+              <Button variant="ghost" size="icon" aria-label="Export PDF" onClick={() => void exportListAsPdf(restaurants, folders)}>
+                <FileDown className="h-5 w-5" />
+              </Button>
+              {/* On phones the floating button below does this job, within thumb reach. */}
+              <Button onClick={() => setAddDialogOpen(true)} className="ml-2 hidden md:inline-flex">
+                <Plus className="h-4 w-4 mr-2" />
+                Add place
+              </Button>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <ListGlyph icon={MY_RESTAURANTS_GLYPH} size="lg" />
+            <div className="min-w-0 flex-1">
+              <h1 className="type-title">My Restaurants</h1>
+              <p className="type-meta">{toGoList.length} to go · {wentToList.length} been there</p>
+            </div>
           </div>
         </div>
 
@@ -349,11 +353,10 @@ export default function MyList() {
               being too wide - so on a phone the content simply sat wider
               than the screen and could be dragged sideways. */}
           <div className="flex-1 min-w-0 flex flex-col gap-6">
-            {/* Restaurant list */}
-            <Card>
-              <CardContent className="p-4">
+            {/* Restaurant list (CP16: on the page, not inside a card) */}
+            <div>
                 {/* Search */}
-                <div className="relative mb-4">
+                <div className="relative mb-3">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
                     type="text"
@@ -365,8 +368,8 @@ export default function MyList() {
                 </div>
 
                 {/* Price slider */}
-                <div className="flex items-center gap-3 mb-4">
-                  <span className="text-sm text-muted-foreground whitespace-nowrap">Price:</span>
+                <div className="flex min-h-11 items-center gap-3 mb-2">
+                  <span className="type-label whitespace-nowrap">Price</span>
                   <Slider
                     value={selectedPriceLevel}
                     onValueChange={setSelectedPriceLevel}
@@ -375,13 +378,13 @@ export default function MyList() {
                     step={1}
                     className="flex-1"
                   />
-                  <span className="text-sm font-medium w-12 text-right">
+                  <span className="type-body font-medium w-12 text-right tabular-nums">
                     {priceFilter === 0 ? 'All' : '$'.repeat(priceFilter)}
                   </span>
                 </div>
 
                 {/* Type/sort/view controls */}
-                <div className="mb-4">
+                <div className="mb-3">
                   <RestaurantListToolbar
                     availableTypes={folders.map((f) => f.name)}
                     typeFilter={folders.find((f) => f.id === selectedFolder)?.name ?? null}
@@ -398,14 +401,12 @@ export default function MyList() {
                 </div>
 
                 <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'to_go' | 'went_to')}>
-                  <TabsList className="mb-4">
-                    <TabsTrigger value="to_go" className="flex items-center gap-2">
-                      <Clock className="h-4 w-4" />
-                      To Go ({toGoList.length})
+                  <TabsList className="mb-3 grid w-full grid-cols-2">
+                    <TabsTrigger value="to_go" className="gap-1.5" aria-label={`To Go, ${toGoList.length}`}>
+                      To Go <span className="tabular-nums opacity-80">{toGoList.length}</span>
                     </TabsTrigger>
-                    <TabsTrigger value="went_to" className="flex items-center gap-2">
-                      <Check className="h-4 w-4" />
-                      Been There ({wentToList.length})
+                    <TabsTrigger value="went_to" className="gap-1.5" aria-label={`Been There, ${wentToList.length}`}>
+                      Been There <span className="tabular-nums opacity-80">{wentToList.length}</span>
                     </TabsTrigger>
                   </TabsList>
 
@@ -413,16 +414,16 @@ export default function MyList() {
                     {loading ? (
                       <CardGridSkeleton count={3} />
                     ) :toGoList.length === 0 ? (
-                      <div className="text-center py-8 text-muted-foreground">
-                        <Clock className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                        <p>No restaurants on your to-go list yet</p>
+                      <div className="text-center py-10 text-muted-foreground">
+                        <Clock className="h-7 w-7 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
+                        <p className="type-body">No restaurants on your to-go list yet</p>
                         <Button className="mt-4" onClick={() => setAddDialogOpen(true)}>
                           <Plus className="h-4 w-4 mr-2" />
                           Add a place to try
                         </Button>
                       </div>
                     ) : viewMode === 'list' ? (
-                      <div className="space-y-2">
+                      <div className="border-t border-border/70">
                         {toGoList.map((restaurant) => (
                           <RestaurantListRow
                             key={restaurant.id}
@@ -437,7 +438,7 @@ export default function MyList() {
                         ))}
                       </div>
                     ) : (
-                      <div className="grid gap-3 sm:gap-4 grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
+                      <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
                         {toGoList.map((restaurant) => (
                           <div
                             key={restaurant.id}
@@ -465,16 +466,16 @@ export default function MyList() {
                     {loading ? (
                       <CardGridSkeleton count={3} />
                     ) :wentToList.length === 0 ? (
-                      <div className="text-center py-8 text-muted-foreground">
-                        <Check className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                        <p>You haven't been to any restaurants yet</p>
+                      <div className="text-center py-10 text-muted-foreground">
+                        <Check className="h-7 w-7 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
+                        <p className="type-body">You haven't been to any restaurants yet</p>
                         <Button className="mt-4" onClick={() => setAddDialogOpen(true)}>
                           <Plus className="h-4 w-4 mr-2" />
                           Add a place you've been
                         </Button>
                       </div>
                     ) : viewMode === 'list' ? (
-                      <div className="space-y-2">
+                      <div className="border-t border-border/70">
                         {wentToList.map((restaurant) => (
                           <RestaurantListRow
                             key={restaurant.id}
@@ -488,7 +489,7 @@ export default function MyList() {
                         ))}
                       </div>
                     ) : (
-                      <div className="grid gap-3 sm:gap-4 grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
+                      <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
                         {wentToList.map((restaurant) => (
                           <div
                             key={restaurant.id}
@@ -507,11 +508,10 @@ export default function MyList() {
                     )}
                   </TabsContent>
                 </Tabs>
-              </CardContent>
-            </Card>
-            
+            </div>
+
             {/* Map - always visible */}
-            <Card className="overflow-hidden" ref={mapRef}>
+            <Card className="overflow-hidden rounded-xl shadow-none" ref={mapRef}>
               <CardContent className="p-0">
                 <div className="h-[250px] sm:h-[400px] lg:h-[500px] relative">
                   <>

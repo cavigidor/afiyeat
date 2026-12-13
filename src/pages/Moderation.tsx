@@ -151,7 +151,7 @@ export default function Moderation() {
       <main className="container py-4 sm:py-8 px-4 sm:px-6 max-w-3xl space-y-4">
         <div className="flex items-center gap-2">
           <ShieldAlert className="h-6 w-6 text-primary" />
-          <h1 className="text-2xl font-bold">Moderation</h1>
+          <h1 className="type-page-title">Moderation</h1>
         </div>
         <p className="text-sm text-muted-foreground">
           Review new reports within 24 hours. Content reported by three different people is hidden automatically

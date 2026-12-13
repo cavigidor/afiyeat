@@ -1,41 +1,51 @@
-# CP16A — Visual identity preview
+# CP16 — Visual identity
 
-## Open the preview on your Mac
+CP16A proposed a new visual identity, and the owner approved it. CP16B (branch `cp16/visual-identity`)
+makes it the production design:
+- **Host Grotesk** as the app typeface
+- **forest green, ink, beige and paper** as the palette
+- **green** for every primary action and selection
+- **flat surfaces**
+- **system dark mode**
+
+The CP16A comparison is preserved on the `cp16/visual-identity-preview` branch.
+
+## See it on your Mac
+
+This uses a separate folder, so your release checkout is not touched. Paste this into Terminal:
 
 ```bash
-cd ~/path/to/afiyeat          # your clone
-git fetch origin && git checkout cp16/visual-identity-preview
-npm run design:preview
+git clone --branch cp16/visual-identity https://github.com/cavigidor/afiyeat.git ~/afiyeat-cp16-preview && cd ~/afiyeat-cp16-preview && npm run design:preview
 ```
 
-It installs packages if needed, builds the demo app, starts a local server and opens
-`http://127.0.0.1:4320/?reset#/explore?design=host&switcher=1`. Stop it with Ctrl+C.
-Add `-- --no-build` to reopen faster after the first run.
+- It installs packages, builds the demo app, and opens `http://127.0.0.1:4320/?reset#/explore`.
+  Stop it with Ctrl+C.
+- Next time, run `cd ~/afiyeat-cp16-preview && git pull && npm run design:preview`.
+- **Demo data only.** An in-browser fake backend stands in for the server: nothing reaches Afiyeat's
+  servers, and nothing is deployed.
+- **Dark mode** follows your Mac (System Settings → Appearance), and you can switch it while the page
+  is open. For phone sizes, open Chrome or Safari's responsive design mode at 390×844.
+- On the Lists tab, the icon left of "New list" switches between the grid and rows.
 
-- **Demo data only.** The demo runs an in-browser fake backend: it never contacts Afiyeat's servers
-  and writes nothing anywhere except your browser's local storage. Nothing is deployed.
-- Tap **Aa** (top right) to switch **Current / Host Grotesk / Satoshi**, **Light / Dark**, text size
-  **100 / 115 / 130%**, and the optional **serif titles on Afiyeat Picks**. Every option shows the
-  same demo data. Best viewed with the browser's device toolbar set to an iPhone (390×844).
-- **Satoshi** isn't in the repository (licence). The launcher offers to download it from Fontshare
-  (this download link couldn't be tested from my workspace; if it fails, download the zip from
-  fontshare.com/fonts/satoshi yourself), or use your own copy: `npm run design:preview -- --satoshi ~/Downloads/Satoshi_Complete.zip`.
-  It stays in the git-ignored `.design-preview-fonts/` folder.
-- Screens worth comparing: Explore, Lists, a list (My Restaurants, Wines, Books), the shared list,
-  an item and its editor, Profile, My Passport, Achievements, Afiyeat Picks and a collection, Activity.
-- Sign-in/sign-up keep Poppins in every option (by design).
-
-## Files
+## Documents
 
 | File | What |
 |---|---|
-| `DESIGN_AUDIT.md` | Findings, reference review, priorities |
-| `DESIGN_TOKENS.md` | Palette, semantic and dark colours, contrast, radius, elevation, type scale, spacing, buttons |
-| `TYPOGRAPHY_COMPARISON.md` | Host Grotesk vs Satoshi (+ serif option), licences, recommendation |
-| `IMPLEMENTATION_PLAN.md` | Proposed CP16B rollout and test plan |
-| `VISUAL_TESTS.md` | Measurements: overflow, targets, clipping, fonts, CLS, editors |
-| `editor-fit/` | Raw compact-editor measurements |
-| `licenses/` | OFL texts for the bundled fonts |
-| `screens/` | Side-by-side sheets (current · Host Grotesk) |
+| `CP16B_REPORT.md` | What changed, screen by screen, with test results and limitations |
+| `DESIGN_SYSTEM.md` | **How to design CP17–CP23**: rules for typography, colour, surfaces, components and touch |
+| `DESIGN_TOKENS.md` | Final palette, light and dark, contrast, radii, elevation, type scale |
+| `FONT_LICENSES.md` + `licenses/` | Host Grotesk (OFL) and Poppins (OFL); what was not shipped |
+| `VISUAL_TESTS.md` | Before and after measurements: overflow, clipping, touch targets, fonts, layout shift, colours, editors |
+| `ACCESSIBILITY.md` | Contrast, targets, text size, focus, screen-reader labels |
+| `NATIVE_VERIFICATION.md` | What still needs a real iPhone |
+| `screens/` | Side-by-side sheets: CP15.1 release candidate · CP16A preview · CP16B final |
+| `DESIGN_AUDIT.md`, `TYPOGRAPHY_COMPARISON.md`, `CP16A_*` | CP16A audit and comparison (history) |
 
-Regenerate the screenshots: `npm run build:demo && npm run design:compare -- --out /tmp/shots`.
+## Regenerating the evidence
+
+```bash
+npm run build:demo
+node scripts/preview/design-compare.mjs --out /tmp/shots --label final --viewports phone,small,keyboard --themes light,dark
+node scripts/preview/editor-fit.mjs --out /tmp/fit
+python3 scripts/preview/design-sheets.py /tmp/shots /tmp/sheets
+```

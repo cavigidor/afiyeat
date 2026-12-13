@@ -54,7 +54,6 @@ import { QuickAddBar, QuickAddSheet } from '@/components/lists/v2/QuickAdd';
 import { ItemSheet } from '@/components/lists/v2/ItemSheet';
 import { CustomizeSheet } from '@/components/lists/v2/CustomizeSheet';
 import { cn } from '@/lib/utils';
-import { useNewDesign } from '@/design/design';
 import { detailSummary, fetchListFields, fetchListValues } from '@/lib/itemDetails';
 
 
@@ -109,7 +108,6 @@ const isSort = (v: string): v is SortKey => ['recent', 'name', 'rating', 'price_
 const NO_CATEGORY = '__none__';
 
 export default function CustomListDetail() {
-  const newDesign = useNewDesign();
   const { listId } = useParams<{ listId: string }>();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
@@ -391,7 +389,7 @@ export default function CustomListDetail() {
 
       <main className="container px-4 pt-2 sm:px-6 lg:px-8 pb-[calc(56px+env(safe-area-inset-bottom,0px)+96px)] md:pb-28">
         <div className="flex items-center justify-between">
-          <Button variant="ghost" size="sm" className={cn('-ml-2 gap-1 px-2', newDesign && 'h-11')} onClick={() => navigate('/my-lists')}>
+          <Button variant="ghost" size="sm" className="-ml-2 gap-1 px-2 h-11" onClick={() => navigate('/my-lists')}>
             <ChevronLeft className="h-5 w-5" />
             Lists
           </Button>
@@ -441,27 +439,16 @@ export default function CustomListDetail() {
         <div className="mt-1 flex items-center gap-3">
           <ListGlyph icon={list.icon} color={list.color} size="lg" />
           <div className="min-w-0 flex-1">
-            <h1 className={cn('line-clamp-2 [overflow-wrap:anywhere]', newDesign ? 'type-title' : 'text-2xl font-bold leading-tight tracking-tight')}>{list.name}</h1>
-            {newDesign ? (
-              // CP16A proposed design: who can see it is part of the summary line, not a small pill;
-              // it's changed from Customize (in the list menu).
-              <p className="type-meta flex min-w-0 items-center gap-1.5">
-                <span className="truncate">{summary}</span>
-                <span aria-hidden>·</span>
-                <audience.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="shrink-0"><span className="sr-only">Visible to </span>{audience.label}</span>
-              </p>
-            ) : (
-              <p className="truncate text-sm text-muted-foreground">{summary}</p>
-            )}
+            <h1 className="line-clamp-2 [overflow-wrap:anywhere] type-title">{list.name}</h1>
+            {/* CP16: who can see it is part of the summary line, not a small pill; it's changed from Customize (in the list menu). */}
+            <p className="type-meta flex min-w-0 items-center gap-1.5">
+              <span className="truncate">{summary}</span>
+              <span aria-hidden>·</span>
+              <audience.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="shrink-0"><span className="sr-only">Visible to </span>{audience.label}</span>
+            </p>
           </div>
-          {!newDesign && (
-            <button type="button" onClick={() => setCustomizeOpen(true)} aria-label={`Who can see this list: ${audience.label}. Change`}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold active-press">
-              <audience.Icon className="h-3.5 w-3.5" />
-              <span className="hidden min-[360px]:inline">{audience.label}</span>
-            </button>
-          )}
+
         </div>
         {list.visibility === 'anonymous' && list.discovery_token && (
           <Link to={`/lists/discover/${list.discovery_token}`} className="mt-1 inline-block text-xs text-primary underline-offset-2 hover:underline">
@@ -525,7 +512,7 @@ export default function CustomListDetail() {
             <div key={`grouped-${activeStatusId}`} className="space-y-4 animate-in fade-in-0 duration-200">
               {groupByCategory(currentItems, types, layout === 'travel' ? 'Not grouped yet' : 'No category').map((g) => (
                 <section key={g.key} aria-label={g.title}>
-                  <h2 className="sticky top-0 z-10 -mx-4 flex items-center justify-between bg-background/95 px-4 py-2 text-sm font-semibold backdrop-blur">
+                  <h2 className="sticky top-0 z-10 -mx-4 flex items-center justify-between bg-background px-4 py-2 type-label text-foreground">
                     <span className="truncate">{g.title}</span>
                     <span className="tabular-nums text-muted-foreground">{g.items.length}</span>
                   </h2>

@@ -291,7 +291,8 @@ describe('screens', () => {
   it('Profile entry opens My Passport', async () => {
     renderAt('/profile', <ProfilePassport />);
     fireEvent.click(screen.getByRole('link', { name: 'My Passport' }));
-    expect(await screen.findByText('Your life, one experience at a time.')).toBeTruthy();
+    // CP16: the page's tagline was removed (the numbers say what it is); the page heading identifies it.
+    expect(await screen.findByRole('heading', { level: 1, name: 'My Passport' })).toBeTruthy();
   });
 });
 

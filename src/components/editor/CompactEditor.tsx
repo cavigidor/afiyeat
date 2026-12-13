@@ -13,7 +13,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
-import { useNewDesign } from '@/design/design';
 
 export interface EditorPage { id: string; title: string; content: ReactNode }
 
@@ -126,11 +125,10 @@ export function EditorShell({ open, onClose, title, saveLabel = 'Save', saveAria
 
 /** A small label above a control. */
 export function FieldLabel({ children, htmlFor, id, trailing }: { children: ReactNode; htmlFor?: string; id?: string; trailing?: ReactNode }) {
-  const newDesign = useNewDesign();
   return (
     <div className="mb-1 flex min-h-[20px] items-center justify-between gap-2">
-      {/* CP16A proposed design: sentence-case labels, no tracking (no small capitals everywhere). */}
-      <label htmlFor={htmlFor} id={id} className={newDesign ? 'type-label' : 'text-xs font-semibold uppercase tracking-wide text-muted-foreground'}>{children}</label>
+      {/* CP16: sentence-case labels, no tracking (no small capitals everywhere). */}
+      <label htmlFor={htmlFor} id={id} className="type-label">{children}</label>
       {trailing}
     </div>
   );
@@ -144,11 +142,11 @@ export function EditorSection({ children, className, field }: { children: ReactN
 export function Segmented<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string }[]; value: T | null; onChange: (v: T) => void; label: string }) {
   return (
     <div role="radiogroup" aria-label={label} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
-      <div className="flex min-w-full gap-1 rounded-xl bg-muted p-1">
+      <div className="flex min-w-full gap-1 rounded-lg bg-muted p-1">
         {options.map((o) => (
           <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
-            className={cn('h-11 min-w-[64px] flex-1 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors active-press',
-              value === o.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground')}>
+            className={cn('h-11 min-w-[64px] flex-1 whitespace-nowrap rounded-lg px-3 text-[0.9375rem] font-medium transition-colors active-press',
+              value === o.value ? 'bg-card text-primary font-semibold shadow-[0_0_0_1px_hsl(var(--primary)/0.35)]' : 'text-muted-foreground')}>
             {o.label}
           </button>
         ))}
@@ -167,7 +165,7 @@ export function ChipPicker({ options, value, onChange, label }: { options: { id:
         return (
           <button key={o.id} type="button" aria-pressed={on} onClick={() => toggle(o.id)}
             className={cn('inline-flex h-11 shrink-0 items-center rounded-full border px-3.5 text-sm font-medium transition-colors active-press',
-              on ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-foreground')}>
+              on ? 'border-primary bg-primary text-primary-foreground' : 'border-transparent bg-muted text-foreground')}>
             {o.icon && <span className="mr-1.5" aria-hidden>{o.icon}</span>}{o.name}
           </button>
         );
@@ -238,7 +236,7 @@ export function SummaryGroup({ children }: { children: ReactNode }) {
 export function EditorAlert({ tone = 'error', children, action }: { tone?: 'error' | 'warning' | 'info'; children: ReactNode; action?: { label: string; onClick: () => void } }) {
   return (
     <div role={tone === 'info' ? 'status' : 'alert'} className={cn('mb-3 flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm',
-      tone === 'error' ? 'bg-destructive/10 text-destructive' : tone === 'warning' ? 'bg-amber-500/10' : 'bg-muted')}>
+      tone === 'error' ? 'bg-destructive/10 text-destructive' : tone === 'warning' ? 'bg-[hsl(var(--warning-surface))]' : 'bg-muted')}>
       <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="min-w-0 flex-1">{children}</div>
       {action && <button type="button" onClick={action.onClick} className="-my-1 h-8 shrink-0 rounded-md px-2 font-semibold underline-offset-2 hover:underline">{action.label}</button>}

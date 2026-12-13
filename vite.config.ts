@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { execSync } from "node:child_process";
@@ -28,13 +28,35 @@ function gitShortHash(): string {
   }
 }
 
+// CP16: preload the app typeface (Host Grotesk, latin subset - the one every screen needs) from
+// index.html, so the browser starts reading it alongside the stylesheet instead of after it. The file is
+// local (bundled), so this is fast and offline; nothing waits for it (font-display: swap).
+function preloadAppFont(): Plugin {
+  let base = "/";
+  return {
+    name: "afiyeat-preload-app-font",
+    apply: "build",
+    configResolved(config) {
+      base = config.base;
+    },
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, ctx) {
+        const file = Object.keys(ctx.bundle ?? {}).find((f) => /host-grotesk-latin-wght-normal-[\w-]+\.woff2$/.test(f));
+        if (!file) return [];
+        return [{ tag: "link", attrs: { rel: "preload", as: "font", type: "font/woff2", href: `${base}${file}`, crossorigin: "" }, injectTo: "head-prepend" }];
+      },
+    },
+  };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
     port: 8080,
   },
-  plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+  plugins: [react(), preloadAppFont(), mode === "development" && componentTagger()].filter(Boolean),
   // "demo" (npm run build:demo) is a click-through preview with an in-browser fake backend
   // (src/demo/): the Supabase client is swapped for the demo one and nothing reaches any server.
   // Every other mode resolves exactly as before.
@@ -43,9 +65,7 @@ export default defineConfig(({ mode }) => ({
     alias: [
       ...(mode === "demo"
         ? [{ find: /^@\/integrations\/supabase\/client$/, replacement: path.resolve(__dirname, "./src/demo/demoClient.ts") }]
-        // CP16A: outside the demo build the design preview (its switcher, tokens and font files) is
-        // swapped for an empty stub, so none of it can reach the production bundle or the iOS app.
-        : [{ find: /^@\/design\/preview$/, replacement: path.resolve(__dirname, "./src/design/preview.disabled.ts") }]),
+        : []),
       { find: "@", replacement: path.resolve(__dirname, "./src") },
     ],
   },

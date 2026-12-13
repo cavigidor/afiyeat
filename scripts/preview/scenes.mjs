@@ -31,7 +31,7 @@ const typeInto = (selector, text) => async (page) => {
 // CP12 import scenes: set the textarea like a paste (React-controlled), choose things by role/label.
 /** CP14: open Surprise Me from the Lists hub entry. */
 const openSurprise = async (page) => {
-  await page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => b.textContent?.includes('We’ll pick'))?.click());
+  await page.evaluate(() => [...document.querySelectorAll('main button')].find((b) => (b.textContent?.includes('We’ll pick') || b.textContent?.includes('Pick something from your lists')))?.click());
   await new Promise((r) => setTimeout(r, 500));
 };
 const wait = (ms) => async () => new Promise((r) => setTimeout(r, ms));

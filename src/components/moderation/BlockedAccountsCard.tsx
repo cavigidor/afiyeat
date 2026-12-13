@@ -40,9 +40,9 @@ export function BlockedAccountsCard() {
   if (!isLoading && blocked.length === 0) return null;
 
   return (
-    <Card className="mb-6">
+    <Card>
       <CardHeader>
-        <CardTitle className="text-lg flex items-center gap-2">
+        <CardTitle className="flex items-center gap-2">
           <Ban className="h-4 w-4" />
           Blocked accounts
         </CardTitle>

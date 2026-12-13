@@ -79,7 +79,7 @@ export default function DiscoverableListPage() {
         ) : !list ? (
           <div className="rounded-xl bg-card px-6 py-16 text-center">
             <EyeOff className="mx-auto mb-4 h-10 w-10 text-muted-foreground/50" />
-            <h1 className="mb-2 text-lg font-medium">This list isn't available</h1>
+            <h1 className="type-section mb-2">This list isn't available</h1>
             <p className="text-muted-foreground">Its owner may have made it private, or it was removed.</p>
           </div>
         ) : (

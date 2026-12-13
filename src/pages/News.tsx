@@ -173,7 +173,7 @@ export default function News() {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-10 w-10 shrink-0"
+                className="shrink-0"
                 aria-label="Use my location"
                 onClick={handleUseMyLocation}
                 disabled={locating}

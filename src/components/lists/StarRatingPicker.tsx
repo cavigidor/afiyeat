@@ -25,7 +25,7 @@ export function StarRatingPicker({ value, onChange, max = 5 }: StarRatingPickerP
           >
             <Star
               className={`h-7 w-7 transition-colors ${
-                filled ? 'text-yellow-500 fill-yellow-500' : 'text-muted-foreground/40'
+                filled ? 'text-[hsl(var(--star))] fill-[hsl(var(--star))]' : 'text-muted-foreground/40'
               }`}
             />
           </button>

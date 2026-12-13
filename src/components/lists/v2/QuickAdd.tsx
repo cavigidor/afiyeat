@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils';
 /** The always-visible bar at the bottom of a list: tap to add, plus the view switcher beside it. */
 export function QuickAddBar({ list, onOpen, children }: { list: CustomList; onOpen: () => void; children?: React.ReactNode }) {
   return (
-    <div className="fixed inset-x-0 z-40 bottom-[calc(56px+env(safe-area-inset-bottom,0px))] md:bottom-0 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+    <div className="fixed inset-x-0 z-40 bottom-[calc(56px+env(safe-area-inset-bottom,0px))] md:bottom-0 border-t bg-background">
       <div className="container flex items-center gap-2.5 px-4 py-2.5">
         <button
           type="button"
@@ -195,7 +195,7 @@ export function QuickAddSheet({ open, onOpenChange, list, types, statuses, statu
                   </button>
                 );
               })}
-              {places.searchResults.length > 0 && <p className="px-3.5 py-2 text-[11px] text-muted-foreground" data-testid="apple-maps-attribution">Results from Apple Maps</p>}
+              {places.searchResults.length > 0 && <p className="px-3.5 py-2 type-caption" data-testid="apple-maps-attribution">Results from Apple Maps</p>}
               {places.noResults && query.trim() && <p className="px-3.5 py-3 text-sm text-muted-foreground">No places found for “{query.trim()}”.</p>}
               {query.trim() && (
                 <button type="button" disabled={busy} onClick={() => void saveTyped('close')} className="flex w-full items-center gap-3 px-3.5 py-3 text-left hover:bg-muted/50 disabled:opacity-60 active-press">

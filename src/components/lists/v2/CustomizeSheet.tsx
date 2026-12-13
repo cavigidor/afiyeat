@@ -108,11 +108,11 @@ export function CustomizeSheet(props: CustomizeSheetProps) {
         <div className="flex items-center justify-between px-3">
           <div className="w-16">
             {page !== 'main' && (
-              <button type="button" onClick={() => setPage('main')} aria-label="Back" className="rounded-full p-2 active-press"><ChevronLeft className="h-5 w-5" /></button>
+              <button type="button" onClick={() => setPage('main')} aria-label="Back" className="-ml-2 inline-flex h-11 w-11 items-center justify-center rounded-full active-press"><ChevronLeft className="h-5 w-5" /></button>
             )}
           </div>
           <SheetTitle className="text-base font-semibold">{title[page]}</SheetTitle>
-          <button type="button" onClick={() => onOpenChange(false)} className="w-16 py-2 text-right font-semibold text-primary active-press">Done</button>
+          <button type="button" onClick={() => onOpenChange(false)} className="-mr-2 min-h-11 w-16 px-2 text-right font-semibold text-primary active-press">Done</button>
         </div>
         <SheetDescription className="sr-only">Change how {list.name} looks and what it records.</SheetDescription>
 
@@ -268,7 +268,7 @@ function Choice({ value, options, onChange, pending }: { value: string; options:
     <div role="radiogroup" className="mx-4 mb-3 grid gap-1 rounded-xl bg-muted p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} disabled={pending} onClick={() => o.value !== value && onChange(o.value)}
-          className={cn('rounded-lg px-2 py-1.5 text-sm font-medium transition-all active-press', o.value === value ? 'bg-background shadow-sm' : 'text-muted-foreground')}>
+          className={cn('min-h-11 rounded-md px-2 py-1.5 text-sm font-medium transition-all active-press', o.value === value ? 'bg-card text-primary font-semibold shadow-[0_0_0_1px_hsl(var(--primary)/0.35)]' : 'text-muted-foreground')}>
           {o.label}
         </button>
       ))}

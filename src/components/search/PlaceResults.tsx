@@ -88,7 +88,7 @@ export function PlaceResults({ query, onSave }: { query: string; onSave: (place:
           </button>
         </li>
       ))}
-      <li className="px-1 text-[11px] text-muted-foreground" data-testid="apple-maps-attribution">Results from Apple Maps</li>
+      <li className="px-1 type-caption" data-testid="apple-maps-attribution">Results from Apple Maps</li>
     </ul>
   );
 }

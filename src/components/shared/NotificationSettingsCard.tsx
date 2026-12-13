@@ -110,9 +110,9 @@ export function NotificationSettingsCard() {
   const status = PERMISSION_TEXT[permission];
 
   return (
-    <Card className="mb-6">
+    <Card>
       <CardHeader>
-        <CardTitle className="text-lg flex items-center gap-2">
+        <CardTitle className="flex items-center gap-2">
           <Bell className="h-4 w-4" />
           Notifications
         </CardTitle>
@@ -164,7 +164,7 @@ export function NotificationSettingsCard() {
           </div>
         ) : (
           <>
-            <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+            <div className="flex items-start justify-between gap-3 border-t border-border/70 pt-3">
               <label htmlFor="push-enabled" className="min-w-0 space-y-1">
                 <span className="block text-sm font-medium">Push notifications</span>
                 <span className="block text-xs text-muted-foreground">
@@ -174,7 +174,7 @@ export function NotificationSettingsCard() {
               <Switch id="push-enabled" className="mt-0.5 shrink-0" checked={pushOn} onCheckedChange={(on) => void savePushOn(on)} />
             </div>
 
-            <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+            <div className="flex items-start justify-between gap-3 border-t border-border/70 pt-3">
               <label htmlFor="daily-push-opt-in" className="min-w-0 space-y-1">
                 <span className="block text-sm font-medium">Daily ideas</span>
                 <span className="block text-xs text-muted-foreground">{DAILY_PUSH_CONSENT_TEXT}</span>
@@ -192,7 +192,7 @@ export function NotificationSettingsCard() {
                 {DAILY_PUSHES.map((push) => {
                   const id = `daily-push-${push.kind}`;
                   return (
-                    <div key={push.kind} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                    <div key={push.kind} className="flex items-center justify-between gap-3 border-t border-border/70 pt-3">
                       <label htmlFor={id} className="min-w-0 space-y-0.5">
                         <span className="block text-sm font-medium">{push.title}</span>
                         <span className="block text-xs text-muted-foreground">

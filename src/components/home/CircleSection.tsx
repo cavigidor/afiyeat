@@ -55,7 +55,7 @@ export function CircleSection({ inviteWhenEmpty = true }: { inviteWhenEmpty?: bo
     if (!inviteWhenEmpty) return null;
     return (
       <DiscoverySection title="From your circle">
-        <div className="flex items-center gap-4 rounded-2xl border bg-card p-4 shadow-sm">
+        <div className="flex items-center gap-4 rounded-xl border border-border/80 bg-card p-4">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
             <UserPlus className="h-5 w-5" />
           </span>
@@ -77,7 +77,7 @@ export function CircleSection({ inviteWhenEmpty = true }: { inviteWhenEmpty?: bo
 
   return (
     <DiscoverySection title="From your circle" subtitle="What people you follow saved lately">
-      <ul className="divide-y rounded-2xl border bg-card shadow-sm">
+      <ul className="divide-y divide-border/70 rounded-xl border border-border/80 bg-card">
         {data.events.map((e) => (
           <li key={e.id}>
             <Link
@@ -92,7 +92,7 @@ export function CircleSection({ inviteWhenEmpty = true }: { inviteWhenEmpty?: bo
                 <span aria-hidden className="text-lg leading-none">
                   {e.kind === 'list' ? e.listIcon || '📋' : emojiForPlace(e.category, e.placeName)}
                 </span>
-                <span className="text-[11px] text-muted-foreground">{timeAgo(e.at)}</span>
+                <span className="type-caption">{timeAgo(e.at)}</span>
               </span>
             </Link>
           </li>

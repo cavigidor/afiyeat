@@ -25,7 +25,7 @@ export function BadgeDetailSheet({ progress: p, onClose, action }: BadgeDetailSh
           <div className="space-y-5" data-testid="badge-detail">
             <div className="flex flex-col items-center text-center">
               <BadgeArt emblem={p.badge.emblem} hue={p.badge.hue} tier={p.tier} size={112} />
-              <SheetTitle className="mt-3 text-xl font-bold">{p.badge.name}</SheetTitle>
+              <SheetTitle className="mt-3 type-title">{p.badge.name}</SheetTitle>
               <p className={cn('text-sm font-semibold', p.tier ? 'text-primary' : 'text-muted-foreground')}>
                 {p.tier ? TIER_NAMES[p.tier] : 'Locked'}
               </p>

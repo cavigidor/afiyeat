@@ -9,7 +9,6 @@ import { formatPriceOf, formatRatingOf } from '@/lib/customListValues';
 import { categoriesOf, subtitleOf } from '@/lib/listItemDisplay';
 import { ListGlyph } from './ListGlyph';
 import { cn } from '@/lib/utils';
-import { useNewDesign } from '@/design/design';
 
 const BUCKET = 'custom-list-images' as const;
 
@@ -35,11 +34,10 @@ export function ItemThumb({ item, list, types, size = 44, className }: {
 }
 
 export function RatingBadge({ value, className }: { value: string | null; className?: string }) {
-  const newDesign = useNewDesign();
   if (!value) return null;
   return (
-    <span className={cn('inline-flex shrink-0 items-center gap-1 tabular-nums', newDesign ? 'font-medium' : 'font-semibold', className)}>
-      <Star className={newDesign ? 'h-4 w-4 fill-[hsl(var(--star))] text-[hsl(var(--star))]' : 'h-4 w-4 fill-amber-400 text-amber-500'} aria-hidden />
+    <span className={cn('inline-flex shrink-0 items-center gap-1 tabular-nums', 'font-medium', className)}>
+      <Star className="h-4 w-4 fill-[hsl(var(--star))] text-[hsl(var(--star))]" aria-hidden />
       <span><span className="sr-only">Rated </span>{value}</span>
     </span>
   );
@@ -51,13 +49,12 @@ export const ItemRow = memo(function ItemRow({ item, list, types, onOpen, detail
   detail?: string;
 }) {
   const subtitle = [detail, subtitleOf(item, list, types)].filter(Boolean).join(' · ');
-  const newDesign = useNewDesign();
   return (
-    <button type="button" onClick={onOpen} className={cn('flex w-full min-w-0 items-center gap-3 px-1 text-left transition-colors hover:bg-muted/40 active-press', newDesign ? 'min-h-[60px] py-2' : 'py-2.5')}>
+    <button type="button" onClick={onOpen} className="flex w-full min-w-0 items-center gap-3 px-1 text-left transition-colors hover:bg-muted/40 active-press min-h-[60px] py-2">
       <ItemThumb item={item} list={list} types={types} />
       <span className="min-w-0 flex-1">
-        <span className={cn('block line-clamp-2 [overflow-wrap:anywhere]', newDesign ? 'type-item-name' : 'font-semibold leading-snug')}>{item.name}</span>
-        {subtitle && <span className={cn('mt-0.5 block truncate', newDesign ? 'type-meta' : 'text-sm text-muted-foreground')}>{subtitle}</span>}
+        <span className="block line-clamp-2 [overflow-wrap:anywhere] type-item-name">{item.name}</span>
+        {subtitle && <span className="mt-0.5 block truncate type-meta">{subtitle}</span>}
       </span>
       <RatingBadge value={formatRatingOf(item, list)} />
     </button>
@@ -81,7 +78,7 @@ export const ItemCard = memo(function ItemCard({ item, list, types, onOpen }: {
           <span className="flex h-full w-full items-center justify-center"><ItemThumb item={{ ...item, images: [] }} list={list} types={types} size={56} /></span>
         )}
         {rating && (
-          <span className="absolute right-2 top-2 rounded-full bg-background/90 px-2 py-0.5 text-sm shadow-sm backdrop-blur"><RatingBadge value={rating} className="text-sm" /></span>
+          <span className="absolute right-2 top-2 rounded-full bg-background px-2 py-0.5 text-sm"><RatingBadge value={rating} className="text-sm" /></span>
         )}
       </span>
       <span className="block p-2.5">

@@ -63,7 +63,7 @@ export function ListTypesManager({
     if (sortedTypes.length === 0) return null;
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide mr-0.5">
+        <span className="type-label mr-0.5">
           Types
         </span>
         <Badge
@@ -180,7 +180,7 @@ export function ListTypesManager({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8"
+                  
                   onClick={() => moveType(type.id, 'up')}
                   disabled={index === 0}
                   aria-label="Move up"
@@ -190,7 +190,7 @@ export function ListTypesManager({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8"
+                  
                   onClick={() => moveType(type.id, 'down')}
                   disabled={index === sortedTypes.length - 1}
                   aria-label="Move down"
@@ -200,7 +200,7 @@ export function ListTypesManager({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8"
+                  
                   onClick={() => startEditing(type)}
                   aria-label="Edit type"
                 >
@@ -209,7 +209,7 @@ export function ListTypesManager({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 text-destructive hover:text-destructive"
+                  className="text-destructive hover:text-destructive"
                   onClick={() => handleDeleteType(type.id)}
                   aria-label="Delete type"
                 >

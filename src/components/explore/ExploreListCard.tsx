@@ -47,7 +47,7 @@ export function ExploreListCard({ list }: ExploreListCardProps) {
   return (
     <Card
       interactive={!!path}
-      className="overflow-hidden hover:shadow-md transition-shadow"
+      className="overflow-hidden"
       onClick={path ? () => navigate(path) : undefined}
       role={path ? 'link' : undefined}
       aria-label={path ? `${list.list_name}, ${list.is_anonymous ? 'anonymous list' : `by ${nameLabel}`}` : undefined}
@@ -76,7 +76,7 @@ export function ExploreListCard({ list }: ExploreListCardProps) {
               e.stopPropagation();
               if (list.user_id) navigate(`/u/${list.user_id}`);
             }}
-            className="flex items-center gap-2 shrink-0 rounded-full hover:underline"
+            className="-my-2 flex min-h-11 items-center gap-2 shrink-0 rounded-full hover:underline"
           >
             <AnimalAvatar
               emoji={list.avatar_emoji}

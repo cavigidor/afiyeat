@@ -45,7 +45,7 @@ export function SharedListPreview({ listId }: { listId: string }) {
                 {list.icon}
               </div>
               <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-bold truncate">{list.name}</h1>
+                <h1 className="type-title truncate">{list.name}</h1>
                 <p className="text-xs text-muted-foreground">
                   {list.item_count} place{list.item_count === 1 ? '' : 's'}
                 </p>

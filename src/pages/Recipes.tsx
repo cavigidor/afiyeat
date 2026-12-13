@@ -235,7 +235,7 @@ export default function Recipes({ embedded = false }: RecipesProps) {
     <>
       <Root className={embedded ? undefined : 'container py-4 sm:py-8 px-4 sm:px-6 lg:px-8'}>
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6">
-          <h1 className={embedded ? 'sr-only' : 'text-2xl sm:text-3xl font-bold'}>Recipes</h1>
+          <h1 className={embedded ? 'sr-only' : 'type-page-title'}>Recipes</h1>
           {/* On phones the search gets its own row - three controls side by
               side squeezed the field down to just its icon. */}
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
@@ -291,7 +291,7 @@ export default function Recipes({ embedded = false }: RecipesProps) {
           <div className="flex flex-wrap items-center gap-2">
             {availableTags.length > 0 && (
               <Select value={tagFilter ?? 'all'} onValueChange={(v) => setTagFilter(v === 'all' ? null : v)}>
-                <SelectTrigger className="w-[130px] h-9">
+                <SelectTrigger className="h-11 w-auto min-w-[120px] gap-1.5 rounded-full border-0 bg-muted px-3.5 font-medium">
                   <SelectValue placeholder="Tag" />
                 </SelectTrigger>
                 <SelectContent>
@@ -305,7 +305,7 @@ export default function Recipes({ embedded = false }: RecipesProps) {
               </Select>
             )}
             <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
-              <SelectTrigger className="w-[140px] h-9">
+              <SelectTrigger className="h-11 w-auto min-w-[120px] gap-1.5 rounded-full border-0 bg-muted px-3.5 font-medium">
                 <SelectValue placeholder="Sort" />
               </SelectTrigger>
               <SelectContent>

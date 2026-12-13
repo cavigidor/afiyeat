@@ -86,3 +86,31 @@ subtraction plus a deliberate system, not a re-skin.
 Preset emojis, achievement badge art, status icons, functional line icons, the CP15.1 compact editor
 structure (fixed Cancel/Save, Notes/Photos/Location/Details pages, validation, retry), Apple/Google
 sign-in buttons, the logo, sign-in/sign-up typography, and all privacy/confirmation/safety copy.
+
+## 6. CP16B outcome (December 2026)
+
+All P1 and P2 findings above were addressed in CP16B, except where noted below. `CP16B_REPORT.md` has the
+detail.
+
+**Addressed**
+- **X1–X9 and X11–X13** (colour, typeface, nested cards, frosted bars, dark mode, gradients, pills, type
+  sizes, touch targets, status segments, pins, filler copy): done.
+- **X10 (double header):** the header is now solid. The logo and the header height were kept unchanged
+  on purpose (the logo is not to change). The avatar menu stays, because it holds account navigation
+  (Profile, Invite friends, Moderation for admins, Log out).
+- **Explore:** the placeholder is now "Search places or areas", and the chips and pins are converted.
+- **Lists hub:** grid and rows.
+- **Personal and shared lists:** done.
+- **My Restaurants:** header, status tabs, controls, rows, cards and details are converted. The structure
+  is kept: the price slider and the type and sort menus.
+- **Editors:** labels, green selection and input style are converted. The fit is unchanged.
+- **Profile:** grouped rows.
+- **Passport, Achievements, Picks, Activity, Search, Recipes, Import, Surprise Me, Shape Afiyeat and the
+  public pages:** done.
+
+**Not changed**
+- **The public homepage (`Index.tsx`)** is CP19. It keeps Poppins and its layout, and only the shared
+  colour tokens reach it.
+- **"Restaurants" on the Profile stat** is kept, because that number counts My Restaurants only.
+  Renaming it to "Places" would misdescribe it.
+- **X14 (animations)** belongs to CP20 and CP23.

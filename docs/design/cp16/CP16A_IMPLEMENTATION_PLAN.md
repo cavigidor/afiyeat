@@ -1,4 +1,4 @@
-# CP16B implementation plan (starts only after owner + PM approval of CP16A)
+# CP16B implementation plan (written in CP16A; superseded by CP16B_REPORT.md)
 
 ## How the preview is built (so CP16B is mostly deletion)
 

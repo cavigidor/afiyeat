@@ -133,7 +133,7 @@ export function PhotosPage({ existing, previews, bucket, max, picker, onRemoveEx
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">{total} of {max} photos</p>
       <PhotoCapNote count={total} max={max} />
-      {!!failed && <p role="alert" className="rounded-xl bg-amber-500/10 px-3 py-2 text-sm">{failed} photo{failed === 1 ? '' : 's'} didn’t upload. Add {failed === 1 ? 'it' : 'them'} again to retry.</p>}
+      {!!failed && <p role="alert" className="rounded-xl bg-[hsl(var(--warning-surface))] px-3 py-2 text-sm">{failed} photo{failed === 1 ? '' : 's'} didn’t upload. Add {failed === 1 ? 'it' : 'them'} again to retry.</p>}
       <div className="grid grid-cols-3 gap-2.5">
         {existing.map((img) => (
           <div key={img.id} className="relative aspect-square">

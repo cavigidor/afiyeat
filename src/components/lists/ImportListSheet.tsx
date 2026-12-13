@@ -266,7 +266,7 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
 
         {step === 'input' && (
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4" data-testid="import-input">
-            <SheetTitle className="text-2xl font-bold">Import a list</SheetTitle>
+            <SheetTitle className="type-title">Import a list</SheetTitle>
             <SheetDescription>Already have a list in Apple Notes? Bring it into Afiyeat.</SheetDescription>
             <div className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
               <p className="font-medium text-foreground">From Apple Notes</p>
@@ -299,15 +299,15 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
         {step === 'review' && parsed && (
           <div className="flex min-h-0 flex-1 flex-col" data-testid="import-review">
             <div className="flex items-center gap-2">
-              <button type="button" aria-label="Back" className="-ml-1 rounded-full p-1.5 active-press" onClick={() => setStep('input')}>
+              <button type="button" aria-label="Back" className="-ml-3 inline-flex h-11 w-11 items-center justify-center rounded-full active-press" onClick={() => setStep('input')}>
                 <ChevronLeft className="h-5 w-5" />
               </button>
-              <SheetTitle className="text-xl font-bold">Review {rows.length} {rows.length === 1 ? 'line' : 'lines'}</SheetTitle>
+              <SheetTitle className="type-title">Review {rows.length} {rows.length === 1 ? 'line' : 'lines'}</SheetTitle>
             </div>
             <SheetDescription className="sr-only">Choose a list type and destination, check the items, then import.</SheetDescription>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-3 pt-2">
               {(parsed.overflow > 0 || parsed.truncated) && (
-                <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs">
+                <p className="rounded-xl bg-[hsl(var(--warning-surface))] px-3 py-2 text-xs">
                   Only the first {MAX_ROWS} lines are shown{parsed.overflow > 0 ? ` (${parsed.overflow} more not included)` : ''}. Import the rest separately.
                 </p>
               )}
@@ -316,7 +316,7 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
               {parsed.titleRow && !rows.some((r) => r.key === parsed.titleRow!.key) && (
                 <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs" data-testid="import-title-row">
                   <span className="min-w-0">“{parsed.title}” was used as the list name.</span>
-                  <button type="button" className="shrink-0 font-medium text-primary" onClick={restoreTitle}>Import it as an item too</button>
+                  <button type="button" className="-my-3.5 shrink-0 py-3.5 font-medium text-primary" onClick={restoreTitle}>Import it as an item too</button>
                 </div>
               )}
 
@@ -329,7 +329,7 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                 {preset && !choosingPreset ? (
                   <div className="flex items-center gap-2">
                     <span className="flex items-center gap-1 rounded-full border border-primary bg-primary px-3 py-1 text-xs font-medium text-primary-foreground"><span aria-hidden>{preset.icon}</span>{preset.label}</span>
-                    <button type="button" className="text-xs font-medium text-primary" onClick={() => setChoosingPreset(true)}>Change</button>
+                    <button type="button" className="-mx-1.5 -my-3.5 px-1.5 py-3.5 text-sm font-medium text-primary" onClick={() => setChoosingPreset(true)}>Change</button>
                   </div>
                 ) : (
                 <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="List type">
@@ -355,7 +355,7 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
               {preset && (
                 <section className="space-y-2" aria-label="Destination">
                   <p className="text-sm font-medium">Import into</p>
-                  <select className="h-11 w-full rounded-xl border bg-background px-3 text-sm" value={destKey} onChange={(e) => setDestKey(e.target.value)} aria-label="Destination list">
+                  <select className="h-11 w-full rounded-lg border border-input bg-card px-3 text-sm" value={destKey} onChange={(e) => setDestKey(e.target.value)} aria-label="Destination list">
                     <option value="new">New {preset.label} list</option>
                     {compatible.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
                   </select>
@@ -377,19 +377,19 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                     <>
                       <label className="flex items-center justify-between gap-2 text-sm">
                         <span>Items</span>
-                        <select className="h-10 max-w-[60%] rounded-lg border bg-background px-2 text-sm" value={wishId ?? ''} onChange={(e) => setWishId(e.target.value || null)} aria-label="Status for items">
+                        <select className="h-11 max-w-[60%] rounded-lg border border-input bg-card px-2 text-sm" value={wishId ?? ''} onChange={(e) => setWishId(e.target.value || null)} aria-label="Status for items">
                           {!wishId && <option value="">Choose a status</option>}
                           {statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                         </select>
                       </label>
                       {checkedCount > 0 && (
                         <div className="space-y-1.5 rounded-xl border p-2.5">
-                          <label className="flex items-start gap-2 text-sm">
-                            <input type="checkbox" className="mt-1" checked={doneConfirmed} onChange={(e) => setDoneConfirmed(e.target.checked)} aria-label="Mark ticked items as done" />
+                          <label className="flex min-h-11 items-center gap-2.5 text-sm">
+                            <input type="checkbox" className="h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" checked={doneConfirmed} onChange={(e) => setDoneConfirmed(e.target.checked)} aria-label="Mark ticked items as done" />
                             <span>{checkedCount} ticked {checkedCount === 1 ? 'item' : 'items'}: mark as done</span>
                           </label>
                           {doneConfirmed && (
-                            <select className="h-10 w-full rounded-lg border bg-background px-2 text-sm" value={doneId ?? ''} onChange={(e) => setDoneId(e.target.value || null)} aria-label="Status for ticked items">
+                            <select className="h-11 w-full rounded-lg border border-input bg-card px-2 text-sm" value={doneId ?? ''} onChange={(e) => setDoneId(e.target.value || null)} aria-label="Status for ticked items">
                               {!doneId && <option value="">Choose the done status</option>}
                               {statuses.filter((s) => s.id !== wishId).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                             </select>
@@ -408,21 +408,23 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                   {rows.map((r) => (
                     <li key={r.key} className={cn('rounded-xl border p-2', !r.selected && 'opacity-70')} data-testid="import-row">
                       <div className="flex items-center gap-2">
-                        <input type="checkbox" checked={r.selected} onChange={(e) => update(r.key, { selected: e.target.checked, touched: true })} aria-label={`Import ${r.name || 'this line'}`} className="h-5 w-5 shrink-0" />
-                        <Input value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} maxLength={200} aria-label={`Name on line ${r.line}`} className="h-9 min-w-0 flex-1 rounded-lg text-sm" />
-                        <button type="button" aria-label={`Remove line ${r.line}`} className="shrink-0 rounded-full p-1.5 text-muted-foreground active-press" onClick={() => remove(r.key)}>
+                        <label className="-my-1 -ml-1 flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center">
+                          <input type="checkbox" checked={r.selected} onChange={(e) => update(r.key, { selected: e.target.checked, touched: true })} aria-label={`Import ${r.name || 'this line'}`} className="h-5 w-5 accent-[hsl(var(--primary))]" />
+                        </label>
+                        <Input value={r.name} onChange={(e) => update(r.key, { name: e.target.value })} maxLength={200} aria-label={`Name on line ${r.line}`} className="h-11 min-w-0 flex-1 rounded-lg text-sm" />
+                        <button type="button" aria-label={`Remove line ${r.line}`} className="-mr-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground active-press" onClick={() => remove(r.key)}>
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                       {(r.checked !== null || r.address || r.note || r.duplicate) && (
-                        <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 pl-7 text-[11px] text-muted-foreground">
+                        <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 pl-7 type-caption">
                           {r.checked === true && <span>☑ ticked</span>}
                           {r.checked === false && <span>☐ not ticked</span>}
                           {r.address && <span>📍 {r.address}</span>}
                           {r.note && <span>{r.note}</span>}
-                          {r.duplicate === 'existing' && <span className="text-amber-700 dark:text-amber-400">Already in this list · skipped</span>}
-                          {r.duplicate === 'pasted' && <span className="text-amber-700 dark:text-amber-400">Repeated above · skipped</span>}
-                          {r.duplicate === 'similar' && <span className="text-amber-700 dark:text-amber-400">Same name, different address · check</span>}
+                          {r.duplicate === 'existing' && <span className="text-[hsl(var(--warning))]">Already in this list · skipped</span>}
+                          {r.duplicate === 'pasted' && <span className="text-[hsl(var(--warning))]">Repeated above · skipped</span>}
+                          {r.duplicate === 'similar' && <span className="text-[hsl(var(--warning))]">Same name, different address · check</span>}
                         </div>
                       )}
                     </li>
@@ -442,7 +444,7 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
 
         {step === 'importing' && (
           <div className="space-y-4 py-8 text-center" data-testid="import-progress" aria-live="polite">
-            <SheetTitle className="text-xl font-bold">Importing…</SheetTitle>
+            <SheetTitle className="type-title">Importing…</SheetTitle>
             <SheetDescription>{progress.done} of {progress.total}</SheetDescription>
             <div className="mx-auto h-2 w-full max-w-xs overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
               <div className="h-full bg-primary transition-[width]" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
@@ -458,7 +460,7 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
 
         {step === 'result' && run && summary && (
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4" data-testid="import-result">
-            <SheetTitle className="text-xl font-bold">
+            <SheetTitle className="type-title">
               {listFailed ? 'The list couldn’t be created' : summary.failed || summary.pending ? 'Import incomplete' : 'Import complete'}
             </SheetTitle>
             <SheetDescription className="sr-only">Results of the import.</SheetDescription>

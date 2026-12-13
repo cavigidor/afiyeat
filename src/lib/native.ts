@@ -48,7 +48,10 @@ export async function configureStatusBar(): Promise<void> {
   if (!isNative()) return;
   try {
     const { StatusBar, Style } = await import('@capacitor/status-bar');
-    await StatusBar.setStyle({ style: Style.Light });
+    // CP16: dark glyphs on the light background, light glyphs in dark mode (kept in step by
+    // src/lib/appearance.ts when the system appearance changes).
+    const dark = document.documentElement.classList.contains('dark');
+    await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
   } catch (err) {
     // Not fatal, and not available on every platform - the app is
     // perfectly usable with a default status bar.

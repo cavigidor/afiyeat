@@ -1,7 +1,6 @@
-import { useNewDesign } from '@/design/design';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -11,7 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { ANIMAL_AVATARS, type AnimalAvatarPreset } from '@/lib/animalAvatars';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
+import { SettingsGroup, SettingsRow } from '@/components/ui/settings-group';
 import { Switch } from '@/components/ui/switch';
 import {
   Form,
@@ -40,7 +40,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { Pencil, Save, LogOut, Lock, Check, X, UserPlus, Trash2, Stamp, LifeBuoy, ChevronRight, Sparkles } from 'lucide-react';
+import { Pencil, Save, LogOut, Lock, Check, X, UserPlus, Trash2, Stamp, LifeBuoy, Sparkles } from 'lucide-react';
 import { buildLabel } from '@/lib/buildInfo';
 import { NotificationSettingsCard } from '@/components/shared/NotificationSettingsCard';
 import { SignInMethodsCard } from '@/components/auth/SignInMethodsCard';
@@ -143,7 +143,6 @@ async function fetchFollowingListFor(userId: string): Promise<FollowUser[]> {
 }
 
 export default function Profile() {
-  const newDesign = useNewDesign();
   const { user, loading: authLoading, signOut } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -373,201 +372,172 @@ export default function Profile() {
       <Navbar />
 
       <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-2xl">
-        <h1 className={newDesign ? "type-page-title mb-4 sm:mb-6" : "text-2xl sm:text-3xl font-bold mb-4 sm:mb-6"}>Profile</h1>
+        <h1 className="type-page-title mb-4 sm:mb-6">Profile</h1>
 
+        <div className="space-y-6">
         {/* Pending Requests Banner */}
         {pendingRequests.length > 0 && (
-          <Card className="mb-6 border-primary">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <UserPlus className="h-5 w-5 text-primary" />
-                  <span className="font-medium">
-                    {pendingRequests.length} pending follow request{pendingRequests.length > 1 ? 's' : ''}
-                  </span>
-                </div>
-                <Button size="sm" onClick={() => setRequestsDialogOpen(true)}>
-                  Review
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-accent px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2 text-accent-foreground">
+              <UserPlus className="h-5 w-5 shrink-0" aria-hidden />
+              <span className="type-item-name">
+                {pendingRequests.length} pending follow request{pendingRequests.length > 1 ? 's' : ''}
+              </span>
+            </div>
+            <Button size="sm" onClick={() => setRequestsDialogOpen(true)}>
+              Review
+            </Button>
+          </div>
         )}
 
-        <Card className="mb-6">
-          <CardContent className="pt-6">
-            <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 mb-6">
-              <div className="flex flex-col items-center gap-2 shrink-0">
-                <div className="relative">
-                  <AnimalAvatar
-                    emoji={profile?.avatar_emoji}
-                    color={profile?.avatar_color}
-                    className="h-20 w-20 sm:h-24 sm:w-24"
-                    emojiClassName="text-4xl sm:text-5xl"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setAvatarPickerOpen(true)}
-                    className="absolute bottom-0 right-0 bg-primary text-primary-foreground rounded-full p-2 cursor-pointer hover:bg-primary/90 transition-colors"
-                    aria-label="Change avatar"
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                </div>
-                {/* Your own milestone, as others see it on your profile. */}
-                {user && <PassportBadge userId={user.id} />}
-              </div>
-              <div className="flex gap-6 sm:gap-8">
-                <div className="text-center">
-                  <div className="text-xl sm:text-2xl font-bold">{stats.restaurants}</div>
-                  <div className="text-xs sm:text-sm text-muted-foreground">Restaurants</div>
-                </div>
-                <button
-                  className="text-center hover:opacity-80 transition-opacity"
-                  onClick={() => setFollowingDialogOpen(true)}
-                >
-                  <div className="text-xl sm:text-2xl font-bold">{stats.following}</div>
-                  <div className="text-xs sm:text-sm text-muted-foreground">Following</div>
-                </button>
-                <button
-                  className="text-center hover:opacity-80 transition-opacity"
-                  onClick={() => setFollowersDialogOpen(true)}
-                >
-                  <div className="text-xl sm:text-2xl font-bold">{stats.followers}</div>
-                  <div className="text-xs sm:text-sm text-muted-foreground">Followers</div>
-                </button>
-              </div>
+        {/* CP16: who you are, open on the page - avatar, milestone and counts. */}
+        <section aria-label="Your profile" className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
+          <div className="flex flex-col items-center gap-2 shrink-0">
+            <div className="relative">
+              <AnimalAvatar
+                emoji={profile?.avatar_emoji}
+                color={profile?.avatar_color}
+                className="h-20 w-20 sm:h-24 sm:w-24"
+                emojiClassName="text-4xl sm:text-5xl"
+              />
+              <button
+                type="button"
+                onClick={() => setAvatarPickerOpen(true)}
+                className="group absolute -bottom-2 -right-2 inline-flex h-11 w-11 items-center justify-center rounded-full active-press"
+                aria-label="Change avatar"
+              >
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground transition-colors group-hover:bg-primary/90">
+                  <Pencil className="h-3.5 w-3.5" />
+                </span>
+              </button>
             </div>
+            {/* Your own milestone, as others see it on your profile. */}
+            {user && <PassportBadge userId={user.id} />}
+          </div>
+          <div className="flex gap-2 sm:gap-4">
+            <div className="flex min-h-11 min-w-[4.5rem] flex-col items-center justify-center text-center">
+              <div className="text-xl font-semibold tabular-nums">{stats.restaurants}</div>
+              <div className="type-meta">Restaurants</div>
+            </div>
+            <button
+              type="button"
+              className="flex min-h-11 min-w-[4.5rem] flex-col items-center justify-center rounded-lg text-center transition-colors hover:bg-muted/60 active-press"
+              onClick={() => setFollowingDialogOpen(true)}
+            >
+              <div className="text-xl font-semibold tabular-nums">{stats.following}</div>
+              <div className="type-meta">Following</div>
+            </button>
+            <button
+              type="button"
+              className="flex min-h-11 min-w-[4.5rem] flex-col items-center justify-center rounded-lg text-center transition-colors hover:bg-muted/60 active-press"
+              onClick={() => setFollowersDialogOpen(true)}
+            >
+              <div className="text-xl font-semibold tabular-nums">{stats.followers}</div>
+              <div className="type-meta">Followers</div>
+            </button>
+          </div>
+        </section>
 
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                <FormField
-                  control={form.control}
-                  name="username"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Username</FormLabel>
-                      <FormControl>
-                        <Input placeholder="foodlover123" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="display_name"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Display Name</FormLabel>
-                      <FormControl>
-                        <Input placeholder="Your Name" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="bio"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Bio</FormLabel>
-                      <FormControl>
-                        <Textarea
-                          placeholder="Tell us about your food adventures..."
-                          className="resize-none"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="is_private"
-                  render={({ field }) => (
-                    <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
-                      <div className="space-y-0.5">
-                        <FormLabel className="text-base flex items-center gap-2">
-                          <Lock className="h-4 w-4" />
-                          Private Profile
-                        </FormLabel>
-                        <FormDescription>
-                          When enabled, people must request to follow you
-                        </FormDescription>
-                      </div>
-                      <FormControl>
-                        <Switch
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
-                <div className="flex gap-3">
-                  <Button type="submit" disabled={saving}>
-                    {saving ? (
-                      <Spinner className="h-4 w-4 mr-2 animate-spin" />
-                    ) : (
-                      <Save className="h-4 w-4 mr-2" />
-                    )}
-                    Save Changes
-                  </Button>
-                  <Button 
-                    type="button" 
-                    variant="outline" 
-                    onClick={async () => {
-                      await signOut();
-                      navigate('/');
-                    }}
-                  >
-                    <LogOut className="h-4 w-4 mr-2" />
-                    Log Out
-                  </Button>
-                </div>
-              </form>
-            </Form>
-          </CardContent>
-        </Card>
+        <section aria-label="Profile details" className="space-y-1.5">
+          <h2 className="type-label px-1">Profile details</h2>
+          <Card>
+            <CardContent className="pt-4 sm:pt-5">
+                <Form {...form}>
+                  <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                    <FormField
+                      control={form.control}
+                      name="username"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Username</FormLabel>
+                          <FormControl>
+                            <Input placeholder="foodlover123" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="display_name"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Display Name</FormLabel>
+                          <FormControl>
+                            <Input placeholder="Your Name" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="bio"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Bio</FormLabel>
+                          <FormControl>
+                            <Textarea
+                              placeholder="Tell us about your food adventures..."
+                              className="resize-none"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="is_private"
+                      render={({ field }) => (
+                        <FormItem className="flex flex-row items-center justify-between gap-3 rounded-lg bg-muted/60 px-4 py-3">
+                          <div className="space-y-0.5">
+                            <FormLabel className="type-item-name flex items-center gap-2">
+                              <Lock className="h-4 w-4" />
+                              Private Profile
+                            </FormLabel>
+                            <FormDescription>
+                              When enabled, people must request to follow you
+                            </FormDescription>
+                          </div>
+                          <FormControl>
+                            <Switch
+                              checked={field.value}
+                              onCheckedChange={field.onChange}
+                            />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                    <div className="flex gap-3">
+                      <Button type="submit" disabled={saving} className="w-full sm:w-auto">
+                        {saving ? (
+                          <Spinner className="h-4 w-4 mr-2 animate-spin" />
+                        ) : (
+                          <Save className="h-4 w-4 mr-2" />
+                        )}
+                        Save Changes
+                      </Button>
+                    </div>
+                  </form>
+                </Form>
+            </CardContent>
+          </Card>
+        </section>
 
-        {/* CP13: My Passport - your own experience statistics. Private, like Achievements. */}
-        <ProfilePassport />
-        {/* CP6: badges. Private - shown only here, on your own profile. */}
-        <ProfileAchievements />
-
-        {/* Passport entry point. Sits above the block/danger sections so
-            the invite flow is discoverable without hunting for it. */}
-        <Card interactive className="mb-6" onClick={() => navigate('/passport')}>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Stamp className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              {/* The referral programme - not My Passport (your statistics) above. */}
-              <p className="font-medium">Invite friends</p>
-              <p className="text-sm text-muted-foreground">
-                Afiyeat Passport: collect a stamp for each friend who joins.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* CP7: private suggestions for the team. Help & Support below stays the contact route. */}
-        <Card interactive className="mb-6" onClick={() => navigate('/shape-afiyeat')}>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">Shape Afiyeat</p>
-              <p className="text-sm text-muted-foreground">Help us decide what to build next.</p>
-            </div>
-            <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
-          </CardContent>
-        </Card>
+        {/* Yours: CP13 My Passport (your statistics) and CP6 Achievements - both private - and the
+            separate referral programme (the "Afiyeat Passport" of invite stamps). */}
+        <SettingsGroup title="You">
+          <ProfilePassport />
+          <ProfileAchievements />
+          <SettingsRow
+            icon={<Stamp />}
+            label="Invite friends"
+            detail="Afiyeat Passport: collect a stamp for each friend who joins."
+            onClick={() => navigate('/passport')}
+          />
+        </SettingsGroup>
 
         <NotificationSettingsCard />
 
@@ -575,46 +545,50 @@ export default function Profile() {
 
         <BlockedAccountsCard />
 
-        {/* Visible contact route - Apple asks apps with user content to
-            publish one, and it's where people look first. */}
-        <Card className="mb-6">
-          <CardContent className="p-0">
-            <Link to="/support" className="active-press flex items-center gap-3 p-4">
-              <LifeBuoy className="h-5 w-5 text-primary shrink-0" />
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">Help &amp; Support</p>
-                <p className="text-sm text-muted-foreground">Contact us, report a problem, privacy and terms</p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
-            </Link>
-          </CardContent>
-        </Card>
+        {/* CP7: private suggestions for the team; Help & Support is the visible contact route Apple asks
+            apps with user content to publish. */}
+        <SettingsGroup title="Afiyeat">
+          <SettingsRow icon={<Sparkles />} label="Shape Afiyeat" detail="Help us decide what to build next." onClick={() => navigate('/shape-afiyeat')} />
+          <SettingsRow icon={<LifeBuoy />} label="Help & Support" detail="Contact us, report a problem, privacy and terms" onClick={() => navigate('/support')} />
+        </SettingsGroup>
 
-        <Card className="mb-6 border-destructive/50">
-          <CardHeader>
-            <CardTitle className="text-lg text-destructive">Danger Zone</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground mb-3">
+        <SettingsGroup title="Account">
+          <SettingsRow
+            icon={<LogOut />}
+            label="Log Out"
+            chevron={false}
+            onClick={async () => {
+              await signOut();
+              navigate('/');
+            }}
+          />
+        </SettingsGroup>
+
+        <section aria-label="Danger Zone" className="space-y-1.5">
+          <h2 className="type-label px-1 text-destructive">Danger Zone</h2>
+          <div className="rounded-xl border border-destructive/30 bg-card p-4">
+            <p className="type-body text-muted-foreground mb-3">
               Permanently delete your account and all your data - restaurants, lists, recipes,
               photos, and shared lists. This can't be undone.
             </p>
             <Button
               type="button"
-              variant="destructive"
+              variant="outline"
+              className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => setDeleteAccountOpen(true)}
             >
               <Trash2 className="h-4 w-4 mr-2" />
               Delete Account
             </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
+        </div>
 
         {/* Which build this device is actually running (see lib/buildInfo).
             Deliberately visible rather than hidden behind a debug gesture:
             when a fix "isn't showing up", this line settles in one glance
             whether the app is running the build you just installed. */}
-        <p className="text-center text-xs text-muted-foreground/70 pb-2">
+        <p className="mt-6 text-center text-xs text-muted-foreground pb-2">
           Build {buildLabel()}
         </p>
       </main>
@@ -772,7 +746,7 @@ export default function Profile() {
                       <Button
                         size="icon"
                         variant="outline"
-                        className="h-8 w-8"
+                        
                         onClick={() => handleAcceptRequest(request.id)}
                       >
                         <Check className="h-4 w-4 text-green-600" />
@@ -780,7 +754,7 @@ export default function Profile() {
                       <Button
                         size="icon"
                         variant="outline"
-                        className="h-8 w-8"
+                        
                         onClick={() => handleRejectRequest(request.id)}
                       >
                         <X className="h-4 w-4 text-destructive" />

@@ -285,7 +285,7 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
         {item && (
           <div className="space-y-4" data-testid="quick-save">
             <div>
-              <SheetTitle className="text-xl font-bold leading-tight break-words">Save “{item.name}”</SheetTitle>
+              <SheetTitle className="type-title leading-tight break-words">Save “{item.name}”</SheetTitle>
               <SheetDescription className="mt-0.5 truncate">{item.address ?? (preset ? `To your ${preset.label.toLowerCase()}` : 'To one of your lists')}</SheetDescription>
             </div>
 

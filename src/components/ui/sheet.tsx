@@ -72,7 +72,7 @@ const SheetContent = React.forwardRef<React.ElementRef<typeof SheetPrimitive.Con
       <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
         {children}
         {showCloseButton && (
-          <SheetPrimitive.Close className="active-press absolute right-4 top-[calc(1rem+env(safe-area-inset-top,0px))] rounded-sm opacity-70 ring-offset-background transition-[opacity,transform] duration-150 ease-out data-[state=open]:bg-secondary hover:opacity-100 active:opacity-50 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
+          <SheetPrimitive.Close className="active-press absolute right-1.5 top-[calc(0.375rem+env(safe-area-inset-top,0px))] inline-flex h-11 w-11 items-center justify-center rounded-full opacity-70 ring-offset-background transition-[opacity,transform] duration-150 ease-out hover:opacity-100 active:opacity-50 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
             <X className="h-4 w-4" />
             <span className="sr-only">Close</span>
           </SheetPrimitive.Close>

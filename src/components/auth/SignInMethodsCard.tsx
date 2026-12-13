@@ -68,9 +68,9 @@ export function SignInMethodsCard() {
   };
 
   return (
-    <Card className="mb-6">
+    <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="text-lg">Sign-in methods</CardTitle>
+        <CardTitle>Sign-in methods</CardTitle>
         <CardDescription>Ways to open this same account.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">

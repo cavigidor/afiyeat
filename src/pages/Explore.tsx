@@ -1,4 +1,3 @@
-import { useNewDesign } from '@/design/design';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -113,7 +112,6 @@ const toExplorePlace = (i: ExploreMapItem): ExplorePlace =>
  * city or neighbourhood instead.
  */
 export default function Explore() {
-  const newDesign = useNewDesign();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -297,11 +295,12 @@ export default function Explore() {
         dot: i.saved.length
           ? { background: 'hsl(var(--primary))', svgPath: BOOKMARK }
           : i.community
-            // CP16A proposed design: the palette's star and ink tones (each pin also has its own glyph).
-            ? { background: newDesign ? 'hsl(var(--star))' : '#B7791F', svgPath: STAR }
-            : { background: newDesign ? 'hsl(var(--muted-foreground))' : '#475569', svgPath: PIN },
+            // CP16: three kinds of pin, three colours and three glyphs - saved (brand green, bookmark),
+            // community (gold, star) and everything else (slate blue, pin).
+            ? { background: 'hsl(var(--star))', svgPath: STAR }
+            : { background: '#3E5C76', svgPath: PIN },
       })),
-    [items, newDesign],
+    [items],
   );
 
   // Turning on Saved frames what's saved (it can be anywhere, not just this area).
@@ -425,7 +424,7 @@ export default function Explore() {
         <header className="container shrink-0 space-y-2.5 px-4 pb-2.5 pt-safe sm:px-6 lg:px-8">
           <div className="flex items-end justify-between gap-3 pt-3">
             <div className="min-w-0">
-              <h1 className="text-2xl font-bold leading-tight">Explore</h1>
+              <h1 className="type-page-title">Explore</h1>
               <p className="flex items-center gap-1 truncate text-sm text-muted-foreground" data-testid="explore-area">
                 {isMap && <MapPin className="h-3.5 w-3.5 shrink-0" />}
                 <span className="truncate">{isMap ? label ?? 'Search a place or area' : `${filter.label} saved and shared on Afiyeat`}</span>
@@ -440,7 +439,7 @@ export default function Explore() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={isMap ? (filter.id === 'all' ? 'Search a place, city or neighborhood' : `Search ${filter.label.toLowerCase()} or an area`) : `Search ${filter.label.toLowerCase()}`}
+              placeholder={isMap ? (filter.id === 'all' ? 'Search places or areas' : `Search ${filter.label.toLowerCase()}`) : `Search ${filter.label.toLowerCase()}`}
               aria-label={isMap ? 'Search the map' : `Search ${filter.label}`}
               enterKeyHint="search"
               autoComplete="off"
@@ -497,14 +496,14 @@ export default function Explore() {
                       size="sm"
                       variant={savedOnly ? 'default' : 'secondary'}
                       aria-pressed={savedOnly}
-                      className={newDesign ? 'h-11 rounded-full shadow-lg' : 'h-9 rounded-full shadow-md'}
+                      className="h-11 rounded-full shadow-lg"
                       onClick={() => { setSavedOnly((v) => !v); setSelectedId(null); }}
                     >
                       <Bookmark className={cn('mr-1.5 h-3.5 w-3.5', savedOnly && 'fill-current')} />
                       Saved
                     </Button>
                     {items.length > 0 && (
-                      <Button size="sm" variant="secondary" className={newDesign ? 'h-11 rounded-full shadow-lg' : 'h-9 rounded-full shadow-md'} onClick={() => setResultsView('list')}>
+                      <Button size="sm" variant="secondary" className="h-11 rounded-full shadow-lg" onClick={() => setResultsView('list')}>
                         <ListIcon className="mr-1.5 h-3.5 w-3.5" />
                         {items.length} {items.length === 1 ? 'result' : 'results'}
                       </Button>
@@ -514,7 +513,7 @@ export default function Explore() {
                     size="icon"
                     variant="secondary"
                     aria-label="Go to my location"
-                    className={newDesign ? 'pointer-events-auto h-11 w-11 rounded-full shadow-lg' : 'pointer-events-auto h-10 w-10 rounded-full shadow-md'}
+                    className="pointer-events-auto h-11 w-11 rounded-full shadow-lg"
                     onClick={() => void locateMe()}
                     disabled={locating}
                   >
@@ -536,7 +535,7 @@ export default function Explore() {
           {isMap && resultsView === 'list' && (
             <div className="absolute inset-0 overflow-y-auto">
               <div className="container space-y-2 px-4 pb-6 sm:px-6 lg:px-8">
-                <div className="sticky top-0 z-10 flex items-center justify-between bg-background/95 py-2 backdrop-blur">
+                <div className="sticky top-0 z-10 flex items-center justify-between bg-background py-2">
                   <p className="text-sm text-muted-foreground">
                     {items.length} {items.length === 1 ? 'result' : 'results'}{label ? ` · ${label}` : ''}
                   </p>

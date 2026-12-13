@@ -136,7 +136,7 @@ function MeaningChoice({ value, label, onChange, lockedReason }: { value: Meanin
           <button key={m.value} type="button" role="radio" aria-checked={m.value === value}
             disabled={!!lockedReason && m.value !== value} title={lockedReason ?? undefined}
             onClick={() => m.value !== value && onChange(m.value)}
-            className={cn('min-h-[36px] rounded-lg px-1 text-xs font-medium transition-all active-press disabled:opacity-50', m.value === value ? 'bg-background shadow-sm' : 'text-muted-foreground')}>
+            className={cn('min-h-11 rounded-md px-1 text-xs font-medium transition-all active-press disabled:opacity-50', m.value === value ? 'bg-card text-primary font-semibold shadow-[0_0_0_1px_hsl(var(--primary)/0.35)]' : 'text-muted-foreground')}>
             {m.label}
           </button>
         ))}

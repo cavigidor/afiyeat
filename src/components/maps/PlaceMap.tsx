@@ -181,6 +181,7 @@ export function PlaceMap({
   // Create the map once.
   useEffect(() => {
     let cancelled = false;
+    let schemeObserver: MutationObserver | null = null;
     loadMapKit()
       .then((mk) => {
         if (cancelled || !containerRef.current || mapRef.current) return;
@@ -215,6 +216,18 @@ export function PlaceMap({
             },
           });
         });
+        // CP16: the map follows the app's light / dark appearance (MapKit JS colour schemes).
+        const applyScheme = () => {
+          try {
+            const dark = document.documentElement.classList.contains('dark');
+            map.colorScheme = dark ? (mk.Map?.ColorSchemes?.Dark ?? 'dark') : (mk.Map?.ColorSchemes?.Light ?? 'light');
+          } catch {
+            /* older MapKit: stays light */
+          }
+        };
+        applyScheme();
+        schemeObserver = new MutationObserver(applyScheme);
+        schemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
         mapRef.current = map;
         setStatus('ready');
       })
@@ -225,6 +238,7 @@ export function PlaceMap({
     const annotations = annotationsRef.current;
     return () => {
       cancelled = true;
+      schemeObserver?.disconnect();
       annotations.clear();
       try {
         mapRef.current?.destroy?.();

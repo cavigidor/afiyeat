@@ -184,7 +184,7 @@ export function NewListSheet({ open, onOpenChange, existingNames, onSharedList, 
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted" aria-hidden />
         {!preset ? (
           <div className="animate-in fade-in-0 duration-200">
-            <SheetTitle className="text-2xl font-bold">New list</SheetTitle>
+            <SheetTitle className="type-title">New list</SheetTitle>
             <SheetDescription className="mt-1">Pick a starting point. Everything can be changed later.</SheetDescription>
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               {V2_PRESETS.map((p) => <PresetTile key={p.key} preset={p} onClick={() => choose(p)} />)}
@@ -230,7 +230,7 @@ export function NewListSheet({ open, onOpenChange, existingNames, onSharedList, 
               </button>
               <ListGlyph icon={preset.icon} color={preset.color} size="lg" />
               <div className="min-w-0">
-                <SheetTitle className="truncate text-xl font-bold">{preset.label}</SheetTitle>
+                <SheetTitle className="truncate type-title">{preset.label}</SheetTitle>
                 <SheetDescription className="line-clamp-2 text-sm">{preset.hint}</SheetDescription>
               </div>
             </div>

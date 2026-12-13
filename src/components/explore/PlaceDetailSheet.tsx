@@ -113,7 +113,7 @@ export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: Pla
               )}
               {avgRating != null && (
                 <div className="flex items-center gap-1">
-                  <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
+                  <Star className="h-4 w-4 text-[hsl(var(--star))] fill-[hsl(var(--star))]" />
                   <span className="text-sm font-medium">{avgRating.toFixed(1)}/10</span>
                   <span className="text-xs text-muted-foreground">
                     ({ratingCount} rating{ratingCount === 1 ? '' : 's'})
@@ -193,7 +193,7 @@ export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: Pla
                           )}
                           {c.rating != null && (
                             <span className="text-xs text-muted-foreground flex items-center gap-0.5">
-                              <Star className="h-3 w-3 text-yellow-500 fill-yellow-500" />
+                              <Star className="h-3 w-3 text-[hsl(var(--star))] fill-[hsl(var(--star))]" />
                               {c.rating}/10
                             </span>
                           )}

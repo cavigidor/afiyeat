@@ -34,6 +34,5 @@ lovable-sql/
 dist-demo
 preview-shots
 
-# CP16A design preview: the owner's own Satoshi download (ITF Free Font License) - never committed.
+# CP16A design preview leftovers (Satoshi was never committed; keep any local copy out of git).
 .design-preview-fonts/
-dist-demo/design-preview-fonts/

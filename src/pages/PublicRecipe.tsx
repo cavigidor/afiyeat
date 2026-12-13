@@ -109,8 +109,8 @@ export default function PublicRecipe() {
                 {image ? (
                   <img src={image} alt={recipe.title} className="w-full h-full object-cover" decoding="async" />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/10 via-secondary/20 to-accent/10">
-                    <ChefHat className="h-20 w-20 text-primary/60" strokeWidth={1.5} />
+                  <div className="w-full h-full flex items-center justify-center bg-secondary">
+                    <ChefHat className="h-14 w-14 text-muted-foreground/70" strokeWidth={1.5} />
                   </div>
                 )}
                 {recipe.difficulty && (
@@ -121,7 +121,7 @@ export default function PublicRecipe() {
               <CardContent className="p-5 space-y-5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h1 className="text-2xl font-bold leading-tight">{recipe.title}</h1>
+                    <h1 className="type-title">{recipe.title}</h1>
                     {recipe.description && (
                       <p className="text-sm text-muted-foreground mt-1">{recipe.description}</p>
                     )}

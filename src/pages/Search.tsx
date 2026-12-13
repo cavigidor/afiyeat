@@ -74,7 +74,7 @@ export default function Search() {
             type="button"
             onClick={goBack}
             aria-label="Back"
-            className="active-press -ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-opacity active:opacity-60"
+            className="active-press -ml-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-opacity active:opacity-60"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -98,7 +98,7 @@ export default function Search() {
                   setQuery('');
                   inputRef.current?.focus();
                 }}
-                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground active:opacity-60"
+                className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground active:opacity-60"
               >
                 <X className="h-4 w-4" />
               </button>

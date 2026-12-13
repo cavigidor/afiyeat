@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Compass } from 'lucide-react';
-import { Card, CardContent } from '@/components/ui/card';
+import { Compass } from 'lucide-react';
+import { SettingsRow } from '@/components/ui/settings-group';
 import { usePassport } from '@/hooks/useAchievements';
 import { MY_PASSPORT_PATH, MY_PASSPORT_SUBTITLE } from '@/pages/MyPassport';
 
@@ -21,18 +21,15 @@ export function ProfilePassport() {
               ? `${data.countriesVisited.countries.length} ${data.countriesVisited.countries.length === 1 ? 'country' : 'countries'}`
               : null,
           ].filter(Boolean).join(' · ');
+  // CP16: a row in Profile's grouped list (see SettingsGroup), not a card of its own.
   return (
-    <Card interactive className="mb-3" onClick={() => navigate(MY_PASSPORT_PATH)} role="link" aria-label="My Passport">
-      <CardContent className="flex items-center gap-3 p-4">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Compass className="h-5 w-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="font-medium">My Passport</p>
-          <p className="text-sm text-muted-foreground" data-testid="profile-passport-preview">{preview}</p>
-        </div>
-        <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
-      </CardContent>
-    </Card>
+    <SettingsRow
+      role="link"
+      aria-label="My Passport"
+      onClick={() => navigate(MY_PASSPORT_PATH)}
+      icon={<Compass />}
+      label="My Passport"
+      detail={<span data-testid="profile-passport-preview">{preview}</span>}
+    />
   );
 }

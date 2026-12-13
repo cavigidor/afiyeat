@@ -124,7 +124,7 @@ export function PlaceResultsDropdown({
         </button>
       ))}
       {/* CP15: attribution for the Apple Maps search results shown above. */}
-      {results.length > 0 && <p className="px-4 py-2 text-[11px] text-muted-foreground" data-testid="apple-maps-attribution">Results from Apple Maps</p>}
+      {results.length > 0 && <p className="px-4 py-2 type-caption" data-testid="apple-maps-attribution">Results from Apple Maps</p>}
     </div>
   );
 }

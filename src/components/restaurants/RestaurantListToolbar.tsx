@@ -43,7 +43,7 @@ export function RestaurantListToolbar({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {showTypeFilter && manageMode ? (
-        <Button variant="outline" size="sm" className="h-9" onClick={onOpenManageTypes}>
+        <Button variant="secondary" size="sm" className="rounded-full" onClick={onOpenManageTypes}>
           <Pencil className="h-3.5 w-3.5 mr-2" />
           Edit Types
         </Button>
@@ -53,7 +53,7 @@ export function RestaurantListToolbar({
             value={typeFilter ?? 'all'}
             onValueChange={(v) => onTypeFilterChange(v === 'all' ? null : v)}
           >
-            <SelectTrigger className="w-[130px] h-9">
+            <SelectTrigger className="h-11 w-auto min-w-[120px] gap-1.5 rounded-full border-0 bg-muted px-3.5 font-medium">
               <SelectValue placeholder="Type" />
             </SelectTrigger>
             <SelectContent>
@@ -69,7 +69,7 @@ export function RestaurantListToolbar({
       )}
 
       <Select value={sortBy} onValueChange={(v) => onSortByChange(v as RestaurantSortBy)}>
-        <SelectTrigger className="w-[168px] h-9">
+        <SelectTrigger className="h-11 w-auto min-w-[150px] gap-1.5 rounded-full border-0 bg-muted px-3.5 font-medium">
           <SelectValue placeholder="Sort" />
         </SelectTrigger>
         <SelectContent>

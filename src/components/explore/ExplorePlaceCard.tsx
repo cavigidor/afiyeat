@@ -54,7 +54,7 @@ export function ExplorePlaceCard({ place, onClick, onAdd }: ExplorePlaceCardProp
   return (
     <Card
       interactive
-      className="hover:shadow-lg transition-shadow"
+      className="transition-colors hover:bg-muted/30"
       onClick={onClick}
       role="button"
       tabIndex={0}
@@ -80,7 +80,7 @@ export function ExplorePlaceCard({ place, onClick, onAdd }: ExplorePlaceCardProp
               variant="secondary"
               size="icon"
               aria-label="Add to a list"
-              className="h-8 w-8 shrink-0"
+              className="shrink-0"
               onClick={(e) => {
                 e.stopPropagation();
                 onAdd();
@@ -94,7 +94,7 @@ export function ExplorePlaceCard({ place, onClick, onAdd }: ExplorePlaceCardProp
         <div className="flex items-center gap-4 mt-3 flex-wrap">
           {avgRating != null && (
             <div className="flex items-center gap-1">
-              <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
+              <Star className="h-4 w-4 text-[hsl(var(--star))] fill-[hsl(var(--star))]" />
               <span className="text-sm font-medium">{avgRating.toFixed(1)}/10</span>
               <span className="text-xs text-muted-foreground">
                 ({ratingCount} rating{ratingCount === 1 ? '' : 's'})

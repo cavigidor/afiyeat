@@ -1,6 +1,5 @@
 import { ImportListSheet } from '@/components/lists/ImportListSheet';
 import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
-import { useNewDesign } from '@/design/design';
 import { AfiyeatPicksSection } from '@/components/picks/OfficialCollections';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -27,7 +26,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { Plus, Settings, Trash2, Users, AlertTriangle, MoreHorizontal, ChevronRight, Dices } from 'lucide-react';
+import { Plus, Settings, Trash2, Users, AlertTriangle, MoreHorizontal, ChevronRight, Dices, LayoutGrid, List as ListIcon } from 'lucide-react';
+import { readHubView, writeHubView, type HubView } from '@/lib/hubView';
 import { toast } from 'sonner';
 import { CreateListDialog, type CustomList } from '@/components/lists/CreateListDialog';
 import { AddItemDialog } from '@/components/lists/AddItemDialog';
@@ -135,8 +135,6 @@ const isListsTab = (v: string | null): v is ListsTab => v === 'mine' || v === 's
  *     the same browser as Explore -> Lists. /my-lists?tab=discover opens it.
  */
 export default function MyLists() {
-  // CP16A: the proposed design shows lists as rows (preview only; 'current' renders exactly as before).
-  const newDesign = useNewDesign();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -145,6 +143,9 @@ export default function MyLists() {
   const [newListOpen, setNewListOpen] = useState(false);
   // CP12: Import a list (from the New list sheet, or /my-lists?import=1).
   const [importOpen, setImportOpen] = useState(false);
+  // CP16B: grid (default) or rows, remembered on this device.
+  const [hubView, setHubView] = useState<HubView>(readHubView);
+  const changeHubView = (v: HubView) => { setHubView(v); writeHubView(v); };
   const [surpriseOpen, setSurpriseOpen] = useState(false);
   // A preset to open the New list sheet on (Explore's "Add a wine" with no Wines list yet).
   const [newListPreset, setNewListPreset] = useState<string | null>(null);
@@ -277,7 +278,7 @@ export default function MyLists() {
       {/* pb-24 on phones keeps the last card clear of the Add item button. */}
       <main className="container pt-4 sm:pt-8 pb-24 md:pb-8 px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
         <div className="flex items-center justify-between gap-2">
-          <h1 className={newDesign ? 'type-page-title' : 'text-3xl font-bold tracking-tight'}>Lists</h1>
+          <h1 className="type-page-title">Lists</h1>
           <div className="flex shrink-0 items-center gap-2">
             {/* Desktop: Add item sits next to New list. Phones get the
                 floating button below instead, like My Restaurants. */}
@@ -285,22 +286,17 @@ export default function MyLists() {
               <Plus className="h-4 w-4 mr-1.5" />
               Add item
             </Button>
-            {newDesign ? (
-              // One filled action per screen (Add item); New list is a quieter text action.
-              <Button variant="ghost" className="h-11 gap-1.5 px-3 text-primary active-press" onClick={() => setNewListOpen(true)}>
-                <Plus className="h-4 w-4" />
-                New list
-              </Button>
-            ) : (
-              <Button
-                size="icon"
-                className="h-11 w-11 rounded-full shadow-md active-press"
-                aria-label="New list"
-                onClick={() => setNewListOpen(true)}
-              >
-                <Plus className="h-5 w-5" />
+            {tab === 'mine' && (
+              <Button variant="ghost" size="icon" className="text-muted-foreground"
+                aria-label={hubView === 'grid' ? 'Show lists as rows' : 'Show lists as a grid'}
+                onClick={() => changeHubView(hubView === 'grid' ? 'list' : 'grid')}>
+                {hubView === 'grid' ? <ListIcon className="h-5 w-5" /> : <LayoutGrid className="h-5 w-5" />}
               </Button>
             )}
+            {/* One filled action per screen (Add item); New list is a quieter text action. */}
+            <Button variant="ghost" className="h-11 gap-1.5 px-3 text-primary active-press" onClick={() => setNewListOpen(true)}>
+              <Plus className="h-4 w-4" />New list
+                            </Button>
           </div>
         </div>
 
@@ -317,31 +313,16 @@ export default function MyLists() {
           </TabsList>
         </Tabs>
 
-        {/* CP14: Surprise Me - a compact entry, only on your own lists. */}
-        {tab === 'mine' && !newDesign && (
-          <button
-            type="button"
-            onClick={() => setSurpriseOpen(true)}
-            className="flex w-full items-center gap-3 rounded-2xl border bg-card px-3 py-2.5 text-left transition-colors hover:bg-muted active-press"
-          >
-            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary" aria-hidden>
-              <Dices className="h-5 w-5" strokeWidth={1.75} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">Surprise me</span>
-              <span className="block truncate text-sm text-muted-foreground">Can’t decide? We’ll pick.</span>
-            </span>
-            <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
-          </button>
-        )}
-
-        {tab === 'mine' && newDesign && (loadingLists ? (
+        {/* Mine: the familiar grid of tiles, or one list per row (remembered on this device). Surprise Me
+            (CP14) comes first either way. */}
+        {tab === 'mine' && (loadingLists ? (
           <CardGridSkeleton />
         ) : (
-          <div className="-mx-4 sm:mx-0">
+          <div className={hubView === 'list' ? '-mx-4 sm:mx-0' : 'space-y-3'} data-testid={`lists-hub-${hubView}`}>
             <button type="button" onClick={() => setSurpriseOpen(true)}
-              className="flex min-h-[64px] w-full border-b border-border/70 items-center gap-3 px-4 text-left active-press hover:bg-muted/60">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground" aria-hidden>
+              className={cn('flex min-h-[64px] w-full items-center gap-3 text-left active-press',
+                hubView === 'list' ? 'border-b border-border/70 px-4 hover:bg-muted/60' : 'rounded-xl bg-secondary px-3 hover:bg-secondary/70')}>
+              <span className={cn('inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-primary', hubView === 'list' ? 'bg-accent' : 'bg-background')} aria-hidden>
                 <Dices className="h-5 w-5" strokeWidth={1.75} />
               </span>
               <span className="min-w-0 flex-1">
@@ -350,69 +331,47 @@ export default function MyLists() {
               </span>
               <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
             </button>
-            <ListRow icon={MY_RESTAURANTS_GLYPH} name="My Restaurants"
-              meta={`${restaurantCount} place${restaurantCount === 1 ? '' : 's'} · Pinned`}
-              onOpen={() => navigate('/my-list')}
-              menu={restaurantCount > 0 ? [{ label: 'Delete all places', destructive: true, onSelect: () => setDeleteRestaurantsOpen(true) }] : []} />
-            <ListRow icon="📖" name="Recipes" meta="Saved and scanned · Pinned" onOpen={() => navigate(RECIPES_PATH)} menu={[]} />
-            {lists.map((list) => {
-              const count = itemCounts[list.id] || 0;
-              const noun = nounOf(list);
-              return (
-                <ListRow key={list.id} icon={list.icon} color={list.color} name={list.name}
-                  meta={`${count} ${count === 1 ? noun.one : noun.many} · ${capitalize(audienceWord(list.visibility, identity.isPrivate))}`}
-                  onOpen={() => navigate(`/my-lists/${list.id}`)}
-                  menu={[
-                    { label: 'List settings', onSelect: () => { setEditList(list); setCreateOpen(true); } },
-                    { label: 'Delete list', destructive: true, onSelect: () => setDeleteListId(list.id) },
-                  ]} />
+            {(() => {
+              const Item = hubView === 'list' ? ListRow : ListTile;
+              const items = (
+                <>
+                  {/* Pinned: My Restaurants is the flagship list and always comes first. It isn't a
+                      custom_lists row (it predates that table); it can still be cleared from its menu. */}
+                  <Item icon={MY_RESTAURANTS_GLYPH} name="My Restaurants"
+                    meta={`${restaurantCount} place${restaurantCount === 1 ? '' : 's'} · Pinned`}
+                    onOpen={() => navigate('/my-list')}
+                    menu={restaurantCount > 0 ? [{ label: 'Delete all places', destructive: true, onSelect: () => setDeleteRestaurantsOpen(true) }] : []} />
+                  {/* Pinned: Recipes (CP3 moved them here from Explore -> Food). */}
+                  <Item icon="📖" name="Recipes" meta="Saved and scanned · Pinned" onOpen={() => navigate(RECIPES_PATH)} menu={[]} />
+                  {lists.map((list) => {
+                    const count = itemCounts[list.id] || 0;
+                    const noun = nounOf(list);
+                    return (
+                      <Item key={list.id} icon={list.icon} color={list.color} name={list.name}
+                        meta={`${count} ${count === 1 ? noun.one : noun.many} · ${capitalize(audienceWord(list.visibility, identity.isPrivate))}`}
+                        onOpen={() => navigate(`/my-lists/${list.id}`)}
+                        menu={[
+                          { label: 'List settings', onSelect: () => { setEditList(list); setCreateOpen(true); } },
+                          { label: 'Delete list', destructive: true, onSelect: () => setDeleteListId(list.id) },
+                        ]} />
+                    );
+                  })}
+                </>
               );
-            })}
-
-          </div>
-        ))}
-
-        {tab === 'mine' && !newDesign && (loadingLists ? (
-          <CardGridSkeleton />
-        ) : (
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
-            {/* Pinned: My Restaurants is the flagship list and always comes first. It isn't a
-                custom_lists row (it predates that table); it can still be cleared from its menu. */}
-            <ListTile
-              icon={MY_RESTAURANTS_GLYPH}
-              name="My Restaurants"
-              meta={`${restaurantCount} place${restaurantCount === 1 ? '' : 's'} · pinned`}
-              onOpen={() => navigate('/my-list')}
-              menu={restaurantCount > 0 ? [{ label: 'Delete all places', destructive: true, onSelect: () => setDeleteRestaurantsOpen(true) }] : []}
-            />
-            {/* Pinned: Recipes (CP3 moved them here from Explore -> Food). */}
-            <ListTile icon="📖" name="Recipes" meta="Saved and scanned · pinned" onOpen={() => navigate(RECIPES_PATH)} menu={[]} />
-            {lists.map((list) => {
-              const count = itemCounts[list.id] || 0;
-              const noun = nounOf(list);
-              return (
-                <ListTile
-                  key={list.id}
-                  icon={list.icon}
-                  color={list.color}
-                  name={list.name}
-                  meta={`${count} ${count === 1 ? noun.one : noun.many} · ${audienceWord(list.visibility, identity.isPrivate)}`}
-                  onOpen={() => navigate(`/my-lists/${list.id}`)}
-                  menu={[
-                    { label: 'List settings', onSelect: () => { setEditList(list); setCreateOpen(true); } },
-                    { label: 'Delete list', destructive: true, onSelect: () => setDeleteListId(list.id) },
-                  ]}
-                />
+              return hubView === 'list' ? items : (
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+                  {items}
+                  <button
+                    type="button"
+                    onClick={() => setNewListOpen(true)}
+                    className="flex min-h-[120px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-input/70 text-primary transition-colors hover:bg-accent active-press"
+                  >
+                    <Plus className="h-5 w-5" />
+                    <span className="type-item-name">New list</span>
+                  </button>
+                </div>
               );
-            })}
-            <button
-              type="button"
-              onClick={() => setNewListOpen(true)}
-              className="flex min-h-[132px] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-muted-foreground/40 text-primary transition-colors hover:bg-primary/5 active-press"
-            >
-              <Plus className="h-6 w-6" />
-              <span className="font-semibold">New list</span>
-            </button>
+            })()}
           </div>
         ))}
 
@@ -450,7 +409,7 @@ export default function MyLists() {
                 <Card
                   key={sl.id}
                   interactive
-                  className="hover:shadow-md transition-shadow overflow-hidden"
+                  className="overflow-hidden"
                   onClick={() => navigate(sharedListPath(sl.id))}
                 >
                   <CardContent className="p-4 flex items-center gap-3">
@@ -583,7 +542,7 @@ interface TileMenuItem { label: string; onSelect: () => void; destructive?: bool
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** CP16A proposed design: a list as an open row (no card), with a 44 pt options button. */
+/** CP16: a list as an open row (no card), with a 44 pt options button. */
 function ListRow({ icon, color, name, meta, onOpen, menu }: {
   icon: string; color?: string; name: string; meta: string; onOpen: () => void; menu: TileMenuItem[];
 }) {
@@ -621,13 +580,14 @@ function ListRow({ icon, color, name, meta, onOpen, menu }: {
 function ListTile({ icon, color, name, meta, onOpen, menu }: {
   icon: string; color?: string; name: string; meta: string; onOpen: () => void; menu: TileMenuItem[];
 }) {
+  // CP16B: the familiar tile, on a quiet surface instead of a bordered, shadowed card.
   return (
-    <div className="group relative min-w-0 rounded-2xl border bg-card shadow-sm transition-shadow hover:shadow-md">
-      <button type="button" onClick={onOpen} className="flex h-full min-h-[132px] w-full flex-col items-start gap-3 rounded-2xl p-3.5 text-left active-press">
+    <div className="group relative min-w-0 rounded-xl bg-secondary transition-colors hover:bg-secondary/70">
+      <button type="button" onClick={onOpen} className="flex h-full min-h-[120px] w-full flex-col items-start gap-3 rounded-xl p-3.5 text-left active-press">
         <ListGlyph icon={icon} color={color} />
         <span className="min-w-0 w-full">
-          <span className="block font-semibold leading-snug line-clamp-2 [overflow-wrap:anywhere]">{name}</span>
-          <span className="mt-0.5 block truncate text-xs text-muted-foreground">{meta}</span>
+          <span className="type-item-name block line-clamp-2 [overflow-wrap:anywhere]">{name}</span>
+          <span className="type-meta mt-0.5 block truncate">{meta}</span>
         </span>
       </button>
       {menu.length > 0 && (
@@ -636,7 +596,7 @@ function ListTile({ icon, color, name, meta, onOpen, menu }: {
             <button
               type="button"
               aria-label={`${name} options`}
-              className="absolute right-1.5 top-1.5 rounded-full p-2 text-muted-foreground transition-colors hover:bg-muted active-press"
+              className="absolute right-0.5 top-0.5 inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background/60 active-press"
             >
               <MoreHorizontal className="h-4 w-4" />
             </button>

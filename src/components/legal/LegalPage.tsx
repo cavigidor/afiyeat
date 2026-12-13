@@ -27,7 +27,7 @@ export function LegalPage({ title, seoTitle, seoDescription, path, updated, intr
       <Seo title={seoTitle} description={seoDescription} path={path} />
       <Navbar />
       <main className="container py-8 sm:py-12 px-4 sm:px-6 max-w-3xl">
-        <h1 className="text-2xl sm:text-3xl font-bold mb-2">{title}</h1>
+        <h1 className="type-page-title mb-2">{title}</h1>
         <p className="text-sm text-muted-foreground mb-6">Last updated: {updated}</p>
         {intro && <div className="text-muted-foreground space-y-3 mb-6">{intro}</div>}
         <div className="space-y-8">

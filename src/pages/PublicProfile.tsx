@@ -227,7 +227,7 @@ export default function PublicProfile() {
       <div className="min-h-screen bg-background">
         <Navbar />
         <main className="container py-8 px-4 text-center">
-          <h1 className="text-xl font-semibold mb-2">User not found</h1>
+          <h1 className="type-section mb-2">User not found</h1>
           <Button variant="outline" onClick={() => navigate(-1)}>
             <ArrowLeft className="h-4 w-4 mr-2" /> Go back
           </Button>
@@ -243,7 +243,7 @@ export default function PublicProfile() {
       <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-3xl">
         <Link
           to="/explore"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-4"
+          className="inline-flex min-h-11 items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors mb-2"
         >
           <ArrowLeft className="h-4 w-4" /> Back to Explore
         </Link>
@@ -259,7 +259,7 @@ export default function PublicProfile() {
               emojiClassName="text-3xl"
             />
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold">
+              <h1 className="type-title">
                 {profile.display_name || profile.username}
               </h1>
               {profile.username && (
@@ -360,7 +360,7 @@ export default function PublicProfile() {
                       </p>
                     </div>
                   ) : viewMode === 'list' ? (
-                    <div className="space-y-2">
+                    <div className="border-t border-border/70">
                       {filteredRestaurants.map((restaurant) => (
                         <RestaurantListRow
                           key={restaurant.id}
@@ -392,7 +392,7 @@ export default function PublicProfile() {
                   <Card
                     key={list.id}
                     interactive
-                    className="hover:shadow-md transition-shadow overflow-hidden"
+                    className="overflow-hidden"
                     onClick={() => navigate(`/u/${userId}/lists/${list.id}`)}
                   >
                     <div className="h-1.5" style={{ backgroundColor: list.color }} />

@@ -76,7 +76,7 @@ export function FolderList({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+        <h3 className="type-label">
           Types
         </h3>
         <Button

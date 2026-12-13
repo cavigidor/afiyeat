@@ -314,7 +314,7 @@ export default function PublicListDetail() {
               {list.icon}
             </div>
             <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold truncate">{list.name}</h1>
+              <h1 className="type-title truncate">{list.name}</h1>
               <p className="text-xs text-muted-foreground">
                 {items.length} item{items.length === 1 ? '' : 's'} · by {ownerLabel}
               </p>
@@ -370,7 +370,7 @@ export default function PublicListDetail() {
                 <div className="flex items-center gap-2">
                   {hasValueSort && (
                     <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortBy)}>
-                      <SelectTrigger className="w-[150px] h-9">
+                      <SelectTrigger className="h-11 w-auto min-w-[140px] gap-1.5 rounded-full border-0 bg-muted px-3.5 font-medium">
                         <SelectValue placeholder="Sort" />
                       </SelectTrigger>
                       <SelectContent>

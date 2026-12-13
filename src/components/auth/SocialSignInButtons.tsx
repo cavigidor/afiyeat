@@ -71,7 +71,8 @@ export function SocialButton({ provider, label, busy, disabled, onClick }: Socia
       aria-busy={busy}
       style={provider === 'apple' ? APPLE_TITLE : GOOGLE_TITLE}
       className={cn(
-        'active-press relative flex h-11 w-full min-w-[140px] items-center justify-center rounded-md px-4 font-medium',
+        // CP16: corner radius pinned to its pre-CP16 value (14 px) so the official buttons look exactly as before.
+        'active-press relative flex h-11 w-full min-w-[140px] items-center justify-center rounded-[14px] px-4 font-medium',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
         'disabled:cursor-not-allowed disabled:opacity-60',
         provider === 'apple'

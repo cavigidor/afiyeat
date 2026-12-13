@@ -37,9 +37,9 @@ export function DiscoverableListView({ list, compact = false, onSave }: { list: 
         </span>
         <div className="min-w-0">
           {compact ? (
-            <p className="text-lg font-bold leading-tight break-words">{list.title}</p>
+            <p className="type-section leading-tight break-words">{list.title}</p>
           ) : (
-            <h1 className="text-xl sm:text-2xl font-bold leading-tight break-words">{list.title}</h1>
+            <h1 className="type-title break-words">{list.title}</h1>
           )}
           <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
             <EyeOff className="h-4 w-4 shrink-0" />

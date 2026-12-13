@@ -45,13 +45,13 @@ export const OFFICIAL_NAME = 'Afiyeat Picks';
 export const OFFICIAL_LABEL = 'Official Afiyeat';
 export const OFFICIAL_BLURB = 'Collections chosen by the Afiyeat team to help you find something new. Save anything you like to your own lists.';
 
-/** Collection cover designs: Afiyeat colours, no imagery from anyone else. */
+/** Collection cover designs: one flat Afiyeat tone each (CP16: no gradients), no imagery from anyone else. */
 export const COVERS: Record<CollectionCover, { label: string; className: string }> = {
-  classic: { label: 'Classic', className: 'bg-gradient-to-br from-[#D2452B] to-[#8E2A17] text-white' },
-  sunrise: { label: 'Sunrise', className: 'bg-gradient-to-br from-[#F2A65A] to-[#D2452B] text-white' },
-  evening: { label: 'Evening', className: 'bg-gradient-to-br from-[#3E2A5C] to-[#7B4FA0] text-white' },
-  garden: { label: 'Garden', className: 'bg-gradient-to-br from-[#2E7D5B] to-[#00897B] text-white' },
-  ink: { label: 'Ink', className: 'bg-gradient-to-br from-[#263238] to-[#455A64] text-white' },
+  classic: { label: 'Classic', className: 'bg-[#194B38] text-white' },
+  sunrise: { label: 'Sunrise', className: 'bg-[#8A5A1F] text-white' },
+  evening: { label: 'Evening', className: 'bg-[#2F2A3A] text-white' },
+  garden: { label: 'Garden', className: 'bg-[#3E6B52] text-white' },
+  ink: { label: 'Ink', className: 'bg-[#191B18] text-white' },
 };
 export const coverOf = (c: string | null | undefined) => COVERS[(c as CollectionCover) in COVERS ? (c as CollectionCover) : 'classic'];
 

@@ -1,13 +1,13 @@
-// CP16A: the same screens, with the same demo data, in every design - for a fair side-by-side.
+// CP16: the same screens, with the same demo data, for a fair before/after comparison.
 //
 //   npm run build:demo
-//   node scripts/preview/design-compare.mjs [--out docs/design/cp16/screens] [--only lists,editor]
-//          [--designs current,host,satoshi] [--viewports phone,small,large,desktop] [--themes light,dark]
+//   node scripts/preview/design-compare.mjs [--label final] [--root dist-demo] [--out /tmp/shots]
+//          [--only lists,editor] [--viewports phone,small,large,desktop,keyboard] [--themes light,dark] [--text 1.3]
 //
-// Writes <scene>__<viewport>__<theme>__<design>[__text<n>].png and measurements to metrics*.json
-// (side-by-side sheets: python3 scripts/preview/design-sheets.py <out> <sheets-dir>):
-// horizontal overflow, clipped text, touch targets under 44 pt, the font actually used, layout shift after
-// load, and any request leaving the machine. Satoshi is skipped (and said so) if its font isn't installed.
+// Writes <scene>__<viewport>__<theme>__<label>[__text<n>].png and measurements to metrics-<label>*.json
+// (side-by-side sheets: python3 scripts/preview/design-sheets.py <shots...> <sheets-dir>): horizontal
+// overflow, clipped text, touch targets under 44 pt, the font actually used, layout shift after load, the
+// rendered colours of selected controls, and any request leaving the machine.
 import puppeteer from 'puppeteer-core';
 import http from 'node:http';
 import { readFile, mkdir, writeFile, access } from 'node:fs/promises';
@@ -17,7 +17,7 @@ import { SCENES } from './scenes.mjs';
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const OUT = path.resolve(opt('--out', 'docs/design/cp16/screens'));
-const ROOT = path.resolve('dist-demo');
+const ROOT = path.resolve(opt('--root', 'dist-demo'));
 const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
 const ONLY = opt('--only', '') ? opt('--only').split(',') : null;
 const VIEWPORTS = {
@@ -29,16 +29,13 @@ const VIEWPORTS = {
 };
 const VPS = opt('--viewports', 'phone,small').split(',');
 const THEMES = opt('--themes', 'light').split(',');
-let DESIGNS = opt('--designs', 'current,host,satoshi').split(',');
+// CP16B: the build is the design. --label names it in file names (e.g. "final"); --root picks the build
+// (default dist-demo). Light/dark come from the system setting, emulated per shot, and a larger text size
+// is emulated by scaling the root font size (what the app does with iOS Dynamic Type).
+const ROOT_LABEL = opt('--label', 'final');
+const DESIGNS = [ROOT_LABEL];
 const TEXT = Number(opt('--text', '1'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-const satoshiFile = path.join(ROOT, 'design-preview-fonts/satoshi/Satoshi-Variable.woff2');
-const haveSatoshi = await access(satoshiFile).then(() => true, () => false);
-if (!haveSatoshi && DESIGNS.includes('satoshi')) {
-  console.log('Satoshi is not installed in dist-demo/design-preview-fonts - skipping the Satoshi column.');
-  DESIGNS = DESIGNS.filter((d) => d !== 'satoshi');
-}
 
 // --- demo-data helpers ----------------------------------------------------------------------------
 const DB = 'afiyeat-demo-db-v1';
@@ -106,6 +103,20 @@ const CP16_SCENES = [
   { name: 'empty-list', path: '/my-lists', steps: all(patch((db) => {
     const l = db.custom_lists.find((x) => x.name === 'Wines'); db.custom_list_items = db.custom_list_items.filter((i) => i.list_id !== l.id);
   }), goList('Wines')) },
+  { name: 'lists-rows', path: '/my-lists', steps: async (page) => { await page.evaluate(() => localStorage.setItem('afiyeat-lists-hub-view-v1', 'list')); await page.reload({ waitUntil: 'networkidle0' }); await sleep(900); } },
+  { name: 'search', path: '/search' },
+  { name: 'recipes', path: '/recipes' },
+  { name: 'shape', base: scene('shape-form') },
+  { name: 'customize', base: scene('customize') },
+  { name: 'quick-add', base: scene('quick-add-place') },
+  { name: 'surprise', base: scene('surprise-result') },
+  { name: 'import', base: scene('import-review') },
+  { name: 'public-profile', path: '/u/d0000000-0000-4000-8000-000000000002' },
+  { name: 'public-list', path: '/my-lists', steps: async (page) => { await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('afiyeat-demo-db-v1')); const l = d.custom_lists.find((x) => x.name === 'Shops I love'); location.hash = `/u/${l.user_id}/lists/${l.id}`; }); await sleep(1300); } },
+  { name: 'offline', path: '/my-lists', steps: async (page) => { await page.setOfflineMode(true); await page.evaluate(() => window.dispatchEvent(new Event('offline'))); await sleep(800); } },
+  { name: 'auth-signin', base: scene('auth-signin') },
+  { name: 'auth-signup', base: scene('auth-signup') },
+  { name: 'home', base: scene('home') },
   { name: 'error-passport', path: '/my-passport', steps: fail('custom_list_items,restaurants') },
   { name: 'error-achievements', path: '/achievements', steps: fail('custom_list_items,restaurants') },
 ];
@@ -133,7 +144,11 @@ async function measure(page) {
     const targets = [...layer.querySelectorAll('button, a[href], [role="tab"], [role="radio"], [role="switch"], input:not([type="hidden"]), select, textarea')]
       .filter((el) => visible(el) && !el.closest('[data-design-switcher], #demo-badge, .demo-badge') && !(el.textContent ?? '').includes('Reset'));
     const small = targets.filter((el) => {
-      const r = el.getBoundingClientRect();
+      // Radix's hidden form inputs (behind switches, checkboxes) aren't touch targets.
+      if (el.tagName === 'INPUT' && (el.getAttribute('aria-hidden') === 'true' || getComputedStyle(el).pointerEvents === 'none')) return false;
+      // A checkbox or radio inside a label is touched through the whole label.
+      const box = (el.type === 'checkbox' || el.type === 'radio') && el.closest('label') ? el.closest('label') : el;
+      const r = box.getBoundingClientRect();
       // the ::after touch extension used by chips counts as part of the target
       const after = getComputedStyle(el, '::after');
       const extra = after.content !== 'none' && after.position === 'absolute' ? Math.max(0, -parseFloat(after.top || '0')) + Math.max(0, -parseFloat(after.bottom || '0')) : 0;
@@ -148,12 +163,23 @@ async function measure(page) {
     });
     const clipped = clippedEls.length;
     const clippedExamples = clippedEls.slice(0, 4).map((el) => `${el.tagName.toLowerCase()} "${(el.textContent || '').trim().slice(0, 30)}" ${el.scrollWidth}>${el.clientWidth}`);
+    // Rendered colours of selected controls and filled buttons (what the eye sees, not the CSS source).
+    const selected = [...layer.querySelectorAll('[aria-selected="true"], [data-state="active"][role="tab"], [aria-pressed="true"], [aria-checked="true"], [aria-current="page"]')]
+      .filter((el) => visible(el) && !el.closest('#demo-badge'))
+      .map((el) => { const cs = getComputedStyle(el); return { el: `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 20)}"`, bg: cs.backgroundColor, fg: cs.color, outline: cs.boxShadow === 'none' ? null : cs.boxShadow.slice(0, 60) }; });
+    // The retired chili-red / burnt-orange / mustard primaries, anywhere on screen.
+    const LEGACY = ['rgb(201, 57, 29)', 'rgb(238, 124, 43)', 'rgb(238, 189, 43)', 'rgb(230, 179, 25)'];
+    const legacy = [...document.querySelectorAll('body *')].filter((el) => {
+      if (!visible(el)) return false;
+      const cs = getComputedStyle(el);
+      return [cs.color, cs.backgroundColor, cs.borderTopColor, cs.fill].some((c) => LEGACY.some((l) => c.startsWith(l.slice(0, -1))));
+    }).slice(0, 5).map((el) => `${el.tagName.toLowerCase()}.${(el.getAttribute('class') || '').split(' ').slice(0, 3).join('.')}`);
     const body = getComputedStyle(document.body).fontFamily;
     const h1 = document.querySelector('main h1, h1');
     return {
       overflowX, small: small.length,
       smallExamples: small.slice(0, 4).map((el) => `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24)}" ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`),
-      clipped, clippedExamples, font: body.split(',')[0].replace(/["']/g, ''),
+      selected, legacy, clipped, clippedExamples, font: body.split(',')[0].replace(/["']/g, ''),
       h1: h1 ? { text: h1.textContent?.trim().slice(0, 40), size: getComputedStyle(h1).fontSize, weight: getComputedStyle(h1).fontWeight } : null,
       fontsLoaded: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => `${f.family} ${f.weight}`).slice(0, 6),
     };
@@ -176,6 +202,8 @@ try {
           const page = await browser.newPage();
           page.on('request', (r) => { const u = r.url(); if (!u.startsWith('http://127.0.0.1') && !u.startsWith('data:') && !u.startsWith('blob:')) external.add(u); });
           await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 2, isMobile: vp.mobile, hasTouch: vp.mobile });
+          await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
+          if (TEXT !== 1) await page.evaluateOnNewDocument((t) => { document.addEventListener('DOMContentLoaded', () => { const st = document.createElement('style'); st.textContent = `html{font-size:${t * 100}%}`; document.head.appendChild(st); }); }, TEXT);
           await page.evaluateOnNewDocument((c) => { try {
             localStorage.setItem('afiyeat-design-preview-v1', JSON.stringify(c));
             // A simulated failure lasts for this scene only (cleared on its first load, kept on reloads).
@@ -210,7 +238,8 @@ try {
   await browser.close();
   server.close();
 }
-const name = `metrics${TEXT !== 1 ? `-text${TEXT}` : ''}${ONLY ? `-${ONLY.join('+')}` : ''}.json`;
-await writeFile(path.join(OUT, name), JSON.stringify({ satoshiInstalled: haveSatoshi, externalRequests: [...external], metrics }, null, 2));
+const onlyTag = ONLY ? `-${ONLY.join('+')}` : '';
+const name = `metrics-${ROOT_LABEL}${TEXT !== 1 ? `-text${TEXT}` : ''}${onlyTag.length > 80 ? `-${ONLY.length}scenes` : onlyTag}.json`;
+await writeFile(path.join(OUT, name), JSON.stringify({ label: ROOT_LABEL, externalRequests: [...external], metrics }, null, 2));
 for (const m of metrics) console.log(`${m.scene.padEnd(18)} ${m.viewport.padEnd(8)} ${m.theme.padEnd(5)} ${m.design.padEnd(8)} ${m.error ? `ERROR ${m.error}` : `font=${m.font} overflowX=${m.overflowX} small=${m.small} clipped=${m.clipped} cls=${m.clsAtLoad}`}`);
 console.log(`external requests: ${external.size ? [...external].join(', ') : 'none'}`);

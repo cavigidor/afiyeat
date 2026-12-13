@@ -180,15 +180,15 @@ export default function PublicRestaurant() {
                     decoding="async"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/10 via-secondary/20 to-accent/10">
-                    <UtensilsCrossed className="h-20 w-20 text-primary/60" strokeWidth={1.5} />
+                  <div className="w-full h-full flex items-center justify-center bg-secondary">
+                    <UtensilsCrossed className="h-14 w-14 text-muted-foreground/70" strokeWidth={1.5} />
                   </div>
                 )}
               </div>
               <CardContent className="p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h1 className="text-2xl font-bold leading-tight">{restaurant.name}</h1>
+                    <h1 className="type-title">{restaurant.name}</h1>
                     {restaurant.category && (
                       <p className="text-sm text-muted-foreground mt-0.5">{restaurant.category}</p>
                     )}
@@ -233,7 +233,7 @@ export default function PublicRestaurant() {
                   </Badge>
                   {restaurant.rating != null && restaurant.rating > 0 && (
                     <span className="flex items-center gap-1 text-sm font-medium">
-                      <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
+                      <Star className="h-4 w-4 text-[hsl(var(--star))] fill-[hsl(var(--star))]" />
                       {restaurant.rating}/10
                     </span>
                   )}

@@ -293,7 +293,7 @@ export default function Friends() {
           <ArrowLeft className="h-4 w-4 mr-1.5" />
           Back
         </Button>
-        <h1 className="text-2xl sm:text-3xl font-bold mb-4 sm:mb-6">Friends</h1>
+        <h1 className="type-page-title mb-4 sm:mb-6">Friends</h1>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-8">
           {/* Search and Following List */}
@@ -482,7 +482,7 @@ export default function Friends() {
                       emojiClassName="text-lg sm:text-xl"
                     />
                     <div>
-                      <h2 className="text-lg sm:text-xl font-bold">
+                      <h2 className="text-lg sm:type-title">
                         {selectedUser.display_name || selectedUser.username}'s List
                       </h2>
                       <p className="text-sm text-muted-foreground">
@@ -589,7 +589,7 @@ export default function Friends() {
                               />
                             </div>
                             <Select value={friendSortBy} onValueChange={(v) => setFriendSortBy(v as RestaurantSortBy)}>
-                              <SelectTrigger className="w-full sm:w-[168px] h-9 shrink-0">
+                              <SelectTrigger className="h-11 w-full shrink-0 gap-1.5 rounded-full border-0 bg-muted px-3.5 font-medium sm:w-[168px]">
                                 <SelectValue placeholder="Sort" />
                               </SelectTrigger>
                               <SelectContent>
@@ -651,7 +651,7 @@ export default function Friends() {
                               </p>
                             </div>
                           ) : friendViewMode === 'list' ? (
-                            <div className="space-y-2">
+                            <div className="border-t border-border/70">
                               {filtered.map((restaurant) => (
                                 <RestaurantListRow
                                   key={restaurant.id}

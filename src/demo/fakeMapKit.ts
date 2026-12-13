@@ -40,9 +40,7 @@ class FakeMap {
   constructor(private container: HTMLElement, _opts: any = {}) {
     container.style.position = container.style.position || 'relative';
     container.style.overflow = 'hidden';
-    container.style.background = '#eef1ea';
-    container.style.backgroundImage =
-      'linear-gradient(#fff 2px, transparent 2px), linear-gradient(90deg, #fff 2px, transparent 2px), linear-gradient(#e1e6dc 1px, transparent 1px), linear-gradient(90deg, #e1e6dc 1px, transparent 1px)';
+    this.paint('light');
     container.style.backgroundSize = '120px 120px, 120px 120px, 24px 24px, 24px 24px';
     this.layer = document.createElement('div');
     this.layer.style.cssText = 'position:absolute;inset:0;';
@@ -53,6 +51,14 @@ class FakeMap {
     container.appendChild(badge);
     container.addEventListener('click', () => { this.annotations.forEach((a) => { if (a.selected) a.selected = false; }); this.callout?.remove(); this.callout = null; });
     new ResizeObserver(() => this.layout()).observe(container);
+  }
+  // Like MapKit JS's colorScheme ('light' | 'dark'), so the demo shows dark mode too.
+  set colorScheme(v: string) { this.paint(v === 'dark' ? 'dark' : 'light'); }
+  private paint(scheme: 'light' | 'dark') {
+    const [bg, major, minor] = scheme === 'dark' ? ['#1b1f1b', '#2c322c', '#232823'] : ['#eef1ea', '#fff', '#e1e6dc'];
+    this.container.style.backgroundColor = bg;
+    this.container.style.backgroundImage =
+      `linear-gradient(${major} 2px, transparent 2px), linear-gradient(90deg, ${major} 2px, transparent 2px), linear-gradient(${minor} 1px, transparent 1px), linear-gradient(90deg, ${minor} 1px, transparent 1px)`;
   }
   emit(name: string, e: any) { (this.listeners[name] ?? []).forEach((f) => f(e)); }
   addEventListener(name: string, f: (e: any) => void) { (this.listeners[name] ??= []).push(f); }

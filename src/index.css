@@ -16,6 +16,14 @@
 @import "@fontsource/poppins/latin-500.css";
 @import "@fontsource/poppins/latin-600.css";
 @import "@fontsource/poppins/latin-700.css";
+/* CP16: Host Grotesk is the app typeface (SIL OFL 1.1, Element Type; licence in
+   docs/design/cp16/licenses/HostGrotesk-OFL.txt). One variable file per subset - latin and latin-ext
+   (Turkish, Spanish and other accented letters) - bundled locally, never fetched. The latin file is
+   preloaded from index.html (see vite.config.ts) so it is usually ready before first paint; until it
+   is, the system font is shown (font-display: swap) rather than holding the app back. Poppins above
+   stays for the sign-in / sign-up screens and the wordmark only. */
+@import "@fontsource-variable/host-grotesk/wght.css";
+@import "@fontsource-variable/host-grotesk/wght-italic.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -26,89 +34,84 @@ All colors MUST be HSL.
 
 @layer base {
   :root {
-    /* Light mode - Warm, appetizing palette */
-    --background: 40 20% 96%;
-    --foreground: 220 25% 15%;
+    /* CP16 palette. Every text pair is WCAG AA - measured values in docs/design/cp16/DESIGN_TOKENS.md
+       and asserted in tests/designSystem.test.ts. */
+    --ink: 100 6% 10%;               /* #191B18 text, headings, neutral icons */
+    --forest: 157.2 50% 19.6%;           /* #194B38 brand green: actions, selection, focus */
+    --paper: 42.9 53.8% 97.5%;            /* #FCFAF5 app background */
+    --beige: 42.9 36.8% 92.5%;            /* #F3EFE5 quiet surfaces and secondary controls */
 
-    --card: 40 25% 98%;
-    --card-foreground: 220 25% 15%;
+    --background: var(--paper);
+    --foreground: var(--ink);
+    --card: 0 0% 100%;               /* raised surfaces (sheets, menus, photo cards) */
+    --card-foreground: var(--ink);
+    --popover: 0 0% 100%;
+    --popover-foreground: var(--ink);
 
-    --popover: 40 20% 94%;
-    --popover-foreground: 220 25% 15%;
+    --primary: var(--forest);        /* filled buttons, Save/Add, selected filters and tabs, switches */
+    --primary-foreground: var(--paper);
+    --secondary: var(--beige);       /* secondary buttons, tiles */
+    --secondary-foreground: var(--ink);
+    --muted: var(--beige);           /* inputs, tracks, idle chips */
+    --muted-foreground: 90 4.3% 36.1%;  /* #5C6058 secondary text */
+    --accent: 140 19.1% 90.8%;          /* #E3ECE6 green tint: selected segments, hover */
+    --accent-foreground: var(--forest);
 
-    /* Primary: Chili Red - Appetite and Urgency */
-    --primary: 10 75% 45%;
-    --primary-foreground: 40 20% 98%;
+    --destructive: 4 76% 40%;        /* #B42318 */
+    --destructive-foreground: var(--paper);
 
-    /* Secondary: Deep Navy/Charcoal - Trust and Legibility */
-    --secondary: 220 25% 25%;
-    --secondary-foreground: 40 20% 98%;
+    --border: 42.9 23.6% 82.5%;           /* #DDD7C8 hairlines */
+    --input: 45 6.6% 52.5%;             /* #8E8A7E field outlines (3:1) */
+    --ring: var(--forest);
 
-    /* Muted: Warm gray tones */
-    --muted: 40 10% 85%;
-    --muted-foreground: 220 15% 40%;
+    --success: 147.3 56% 27.6%;         /* #1F6E43 */
+    --success-surface: 135 30% 92.2%; /* #E5F1E8 */
+    --warning: 36 100% 27%;          /* #8A5300 */
+    --warning-surface: 40.6 81% 91.8%; /* #FBF0D9 */
+    --danger-surface: 6 71.4% 94.5%; /* #FBE9E7 */
+    --star: 38.8 79.1% 33.7%;             /* #9A6A12 ratings */
+    --disabled: 47 4% 55%;            /* #918F88 */
 
-    /* Accent: Mustard Yellow - Attention and Happiness */
-    --accent: 45 85% 55%;
-    --accent-foreground: 220 25% 15%;
+    --radius: 0.625rem;              /* lg 10px, md 8px, sm 6px */
+    --radius-xl: 0.75rem;
+    --radius-2xl: 0.875rem;
+    --radius-3xl: 1rem;
 
-    /* Destructive: Keep red for errors */
-    --destructive: 0 72% 50%;
-    --destructive-foreground: 0 85% 97%;
+    /* Flat by default: separation comes from spacing, hairlines and surfaces. Sheets and menus keep a
+       soft shadow. */
+    --elev-sm: none;
+    --elev: none;
+    --elev-md: 0 1px 2px rgb(25 27 24 / 0.06);
+    --elev-lg: 0 8px 24px -8px rgb(25 27 24 / 0.18);
+    --elev-xl: 0 12px 32px -10px rgb(25 27 24 / 0.22);
+    --elev-2xl: 0 16px 40px -12px rgb(25 27 24 / 0.26);
 
-    --border: 40 15% 80%;
-    --input: 40 15% 80%;
-    --ring: 10 75% 45%;
+    --sidebar-background: var(--paper);
+    --sidebar-foreground: var(--ink);
+    --sidebar-primary: var(--forest);
+    --sidebar-primary-foreground: var(--paper);
+    --sidebar-accent: 140 19.1% 90.8%;
+    --sidebar-accent-foreground: var(--forest);
+    --sidebar-border: 42.9 23.6% 82.5%;
+    --sidebar-ring: var(--forest);
+    --sidebar: var(--paper);
 
-    --radius: 1rem;
+    /* Charts: distinguishable hues that sit with the palette (not all green). */
+    --chart-1: 157 50% 28%;
+    --chart-2: 39 79% 40%;
+    --chart-3: 205 45% 40%;
+    --chart-4: 4 60% 48%;
+    --chart-5: 270 25% 45%;
 
-    --sidebar-background: 40 25% 98%;
-    --sidebar-foreground: 220 25% 15%;
-    --sidebar-primary: 10 75% 45%;
-    --sidebar-primary-foreground: 40 20% 98%;
-    --sidebar-accent: 45 85% 55%;
-    --sidebar-accent-foreground: 220 25% 15%;
-    --sidebar-border: 40 15% 80%;
-    --sidebar-ring: 10 75% 45%;
-
-    /* Charts: Food-inspired palette */
-    --chart-1: 10 75% 45%;
-    --chart-2: 45 85% 55%;
-    --chart-3: 140 40% 45%;
-    --chart-4: 25 85% 55%;
-    --chart-5: 220 25% 35%;
-
-    --sidebar: 40 25% 98%;
-
-    --font-sans: 'Poppins', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
-    --font-serif: 'Merriweather', ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
-
-    --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
-    --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
-    --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
-    --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
-    --shadow-md: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 2px 4px -1px hsl(0 0% 0% / 0.1);
-    --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 4px 6px -1px hsl(0 0% 0% / 0.1);
-    --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 8px 10px -1px hsl(0 0% 0% / 0.1);
-    --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
+    --font-sans: 'Host Grotesk Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
+    --font-serif: ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    /* Sign-in, sign-up, account setup and the wordmark stay Poppins. */
+    --font-auth: 'Poppins', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
 
     --tracking-normal: 0em;
     --spacing: 0.25rem;
-
-    /* CP16A: values the Tailwind theme reads (tailwind.config.ts). These are exactly the radii and
-       shadows the app renders today; the design preview (src/design/tokens.css) overrides them. */
-    --radius-xl: 0.75rem;
-    --radius-2xl: 1rem;
-    --radius-3xl: 1.5rem;
-    --elev-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-    --elev: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
-    --elev-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-    --elev-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-    --elev-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
-    --elev-2xl: 0 25px 50px -12px rgb(0 0 0 / 0.25);
-    /* Sign-in and sign-up typography stays Poppins in every design. */
-    --font-auth: 'Poppins', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+    color-scheme: light;
   }
 
   /* CP16: sign-in / sign-up screens (useAuthTypography) keep Poppins in every design. */
@@ -116,65 +119,55 @@ All colors MUST be HSL.
     --font-sans: var(--font-auth);
   }
 
+  /* CP16: a designed dark palette (warm near-black, sage green), not an inversion. Forest on
+     near-black is only 2:1, so dark mode highlights with a lighter sage and dark text on it. Applied
+     from the system appearance (src/lib/appearance.ts). */
   .dark {
-    /* Dark mode - Deep, rich tones */
-    --background: 220 20% 10%;
-    --foreground: 40 15% 95%;
-
-    --card: 220 18% 14%;
-    --card-foreground: 40 15% 95%;
-
-    --popover: 220 18% 18%;
-    --popover-foreground: 40 15% 95%;
-
-    /* Primary: Burnt Orange - warm and appetizing */
-    --primary: 25 85% 55%;
-    --primary-foreground: 220 20% 10%;
-
-    /* Secondary: Slate gray */
-    --secondary: 220 15% 35%;
-    --secondary-foreground: 40 15% 95%;
-
-    /* Muted */
-    --muted: 220 15% 25%;
-    --muted-foreground: 40 10% 70%;
-
-    /* Accent: Mustard Yellow */
-    --accent: 45 80% 50%;
-    --accent-foreground: 220 20% 10%;
-
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 85% 97%;
-
-    --border: 220 15% 25%;
-    --input: 220 15% 25%;
-    --ring: 25 85% 55%;
-
-    --sidebar-background: 220 18% 12%;
-    --sidebar-foreground: 40 15% 95%;
-    --sidebar-primary: 25 85% 55%;
-    --sidebar-primary-foreground: 220 20% 10%;
-    --sidebar-accent: 45 80% 50%;
-    --sidebar-accent-foreground: 220 20% 10%;
-    --sidebar-border: 220 15% 25%;
-    --sidebar-ring: 25 85% 55%;
-
-    --chart-1: 25 85% 55%;
-    --chart-2: 45 80% 50%;
-    --chart-3: 140 40% 50%;
-    --chart-4: 10 70% 55%;
-    --chart-5: 220 15% 45%;
-
-    --sidebar: 220 18% 14%;
-
-    --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
-    --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
-    --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
-    --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
-    --shadow-md: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 2px 4px -1px hsl(0 0% 0% / 0.1);
-    --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 4px 6px -1px hsl(0 0% 0% / 0.1);
-    --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 8px 10px -1px hsl(0 0% 0% / 0.1);
-    --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
+    --background: 120 5.3% 7.5%;        /* #121412 */
+    --foreground: 41.2 29.6% 89.4%;       /* #ECE7DC */
+    --card: 120 5.5% 10.8%;             /* #1A1D1A */
+    --card-foreground: 41.2 29.6% 89.4%;
+    --popover: 120 6% 14%;           /* #222622 */
+    --popover-foreground: 41.2 29.6% 89.4%;
+    --primary: 145 33% 67%;          /* #8FC7A6 sage */
+    --primary-foreground: 146 35% 9%;
+    --secondary: 108 6.3% 15.5%;        /* #262A25 */
+    --secondary-foreground: 41.2 29.6% 89.4%;
+    --muted: 108 6.3% 15.5%;
+    --muted-foreground: 81.8 6.1% 64.5%;  /* #A6AA9F */
+    --accent: 145 22% 15%;           /* #1E2F25 */
+    --accent-foreground: 145 33% 67%;
+    --destructive: 5.9 83.5% 76.3%;       /* #F59A90 */
+    --destructive-foreground: 120 5.3% 7.5%;
+    --border: 97.5 7.7% 20.4%;            /* #333830 */
+    --input: 87.3 5.1% 42.2%;             /* #6C7166 */
+    --ring: 145 33% 67%;
+    --success: 143 37% 65%;           /* #85C79E */
+    --success-surface: 145 22% 15%;
+    --warning: 40 76% 64%;            /* #E9BA5D */
+    --warning-surface: 40 30% 14%;
+    --danger-surface: 5 30% 15%;      /* #321D1B */
+    --star: 40 68% 62%;               /* #E0B45C */
+    --disabled: 87.3 5.1% 42.2%;
+    --elev-md: 0 1px 2px rgb(0 0 0 / 0.4);
+    --elev-lg: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+    --elev-xl: 0 12px 32px -10px rgb(0 0 0 / 0.65);
+    --elev-2xl: 0 16px 40px -12px rgb(0 0 0 / 0.7);
+    --sidebar-background: 120 5% 9%;
+    --sidebar-foreground: 41.2 29.6% 89.4%;
+    --sidebar-primary: 145 33% 67%;
+    --sidebar-primary-foreground: 146 35% 9%;
+    --sidebar-accent: 145 22% 15%;
+    --sidebar-accent-foreground: 145 33% 67%;
+    --sidebar-border: 97.5 7.7% 20.4%;
+    --sidebar-ring: 145 33% 67%;
+    --sidebar: 120 5.5% 10.8%;
+    --chart-1: 145 33% 60%;
+    --chart-2: 40 68% 62%;
+    --chart-3: 205 50% 68%;
+    --chart-4: 6 70% 70%;
+    --chart-5: 270 30% 72%;
+    color-scheme: dark;
   }
 }
 
@@ -255,7 +248,25 @@ All colors MUST be HSL.
 
   body {
     @apply bg-background text-foreground;
+    font-feature-settings: 'kern' 1;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
+}
+
+/* CP16 type scale (rem, so it grows with larger text). One family; hierarchy from size and weight -
+   no uppercase labels, no tracking, weights 400/500/600 only. See docs/design/cp16/DESIGN_SYSTEM.md. */
+@layer components {
+  .type-page-title { font-size: 1.625rem; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; }
+  .type-title      { font-size: 1.375rem; line-height: 1.2;  font-weight: 600; letter-spacing: -0.01em; }
+  .type-section    { font-size: 1.0625rem; line-height: 1.3; font-weight: 600; }
+  .type-item-name  { font-size: 1rem;     line-height: 1.3;  font-weight: 500; }
+  .type-body       { font-size: 0.9375rem; line-height: 1.45; font-weight: 400; }
+  .type-meta       { font-size: 0.8125rem; line-height: 1.35; font-weight: 400; color: hsl(var(--muted-foreground)); }
+  .type-label      { font-size: 0.8125rem; line-height: 1.3;  font-weight: 500; color: hsl(var(--muted-foreground)); }
+  .type-caption    { font-size: 0.75rem;  line-height: 1.35; font-weight: 400; color: hsl(var(--muted-foreground)); }
+  .type-number     { font-size: 1.75rem;  line-height: 1.1;  font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .font-wordmark   { font-family: var(--font-auth); }
 }
 
 @layer utilities {

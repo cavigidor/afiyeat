@@ -45,8 +45,8 @@ export function UnlockCelebration({ badge, tier, onDismiss }: { badge: BadgeDef;
             <BadgeArt emblem={badge.emblem} hue={badge.hue} tier={tier} size={128} />
           </span>
         </div>
-        <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-muted-foreground">New badge tier</p>
-        <h2 className="mt-1 text-xl font-bold">{badge.name}</h2>
+        <p className="type-label mt-4">New badge tier</p>
+        <h2 className="mt-1 type-title">{badge.name}</h2>
         <p className={cn('text-base font-semibold', TIER_TEXT[tier])}>{TIER_NAMES[tier]}</p>
         <button type="button" onClick={onDismiss} className="mt-5 h-11 w-full rounded-full bg-primary text-sm font-semibold text-primary-foreground active-press">
           Nice!

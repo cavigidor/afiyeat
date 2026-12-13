@@ -3,7 +3,7 @@ import { memo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { MapPin, Star, DollarSign, MoreHorizontal, Check, Clock, X } from 'lucide-react';
+import { MapPin, Star, MoreHorizontal, Check, Clock, X } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,12 +45,14 @@ function RestaurantCardImpl({ restaurant, onEdit, onDelete, onMarkVisited, quick
   const FallbackIcon = getFolderIcon(restaurant.folders?.[0]?.name);
   const showFallback = !firstImage || imgFailed;
 
+  // CP16: a photo card on a hairline, no hover shadow; the placeholder is a short, quiet band rather than a
+  // large gradient; status and price are plain text, ratings use the palette's star colour.
   return (
-    <Card interactive className="group overflow-hidden hover:shadow-lg transition-shadow">
-      <div className="relative aspect-video bg-muted overflow-hidden">
+    <Card interactive className="group overflow-hidden rounded-xl border-border/80 shadow-none">
+      <div className="relative aspect-[2/1] bg-secondary overflow-hidden">
         {imageLoading ? (
-          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/10 to-accent/10">
-            <Spinner className="h-8 w-8 animate-spin text-muted-foreground/50" />
+          <div className="w-full h-full flex items-center justify-center">
+            <Spinner className="h-6 w-6 animate-spin text-muted-foreground/60" />
           </div>
         ) : !showFallback ? (
           <img
@@ -59,15 +61,15 @@ function RestaurantCardImpl({ restaurant, onEdit, onDelete, onMarkVisited, quick
             onError={() => setImgFailed(true)}
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover transition-transform group-hover:scale-105"
+            className="w-full h-full object-cover"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/10 via-secondary/20 to-accent/10">
-            <FallbackIcon className="h-28 w-28 text-primary/70" strokeWidth={1.5} />
+          <div className="w-full h-full flex items-center justify-center">
+            <FallbackIcon className="h-12 w-12 text-muted-foreground/70" strokeWidth={1.5} />
           </div>
         )}
         {restaurant.folders && restaurant.folders.length > 0 && (
-          <div className="absolute top-3 left-3 flex flex-wrap gap-1 max-w-[80%]">
+          <div className="absolute bottom-2 left-2 flex flex-wrap gap-1 max-w-[80%]">
             {restaurant.folders.map((f) => (
               <Badge key={f.name} style={{ backgroundColor: f.color }}>
                 {f.name}
@@ -75,32 +77,32 @@ function RestaurantCardImpl({ restaurant, onEdit, onDelete, onMarkVisited, quick
             ))}
           </div>
         )}
-        <div className="absolute top-3 right-3">
+        <div className="absolute right-0.5 top-0.5">
           {quickDelete ? (
             onDelete && (
               <Button
-                variant="destructive"
+                variant="ghost"
                 size="icon"
                 aria-label="Delete restaurant"
-                className="h-8 w-8"
+                className="group/del hover:bg-transparent"
                 onClick={(e) => {
                   e.stopPropagation();
                   onDelete();
                 }}
               >
-                <X className="h-4 w-4" />
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-destructive text-destructive-foreground"><X className="h-4 w-4" /></span>
               </Button>
             )
           ) : (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
-                  variant="secondary"
+                  variant="ghost"
                   size="icon"
                   aria-label="Restaurant options"
-                  className="h-8 w-8 reveal-on-hover"
+                  className="reveal-on-hover hover:bg-transparent"
                 >
-                  <MoreHorizontal className="h-4 w-4" />
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground"><MoreHorizontal className="h-4 w-4" /></span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -125,62 +127,34 @@ function RestaurantCardImpl({ restaurant, onEdit, onDelete, onMarkVisited, quick
           )}
         </div>
       </div>
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-lg truncate">{restaurant.name}</h3>
-            {cardAddress(restaurant) && (
-              <p className="text-sm text-muted-foreground truncate flex items-center gap-1 mt-1">
-                <MapPin className="h-3 w-3 flex-shrink-0" />
-                {cardAddress(restaurant)}
-              </p>
-            )}
-          </div>
-        <Badge variant={restaurant.status === 'went_to' ? 'default' : 'secondary'}>
-            {restaurant.status === 'went_to' ? (
-              <><Check className="h-3 w-3 mr-1" /> Been There</>
-            ) : (
-              <><Clock className="h-3 w-3 mr-1" /> To Go</>
-            )}
-          </Badge>
-        </div>
-        <div className="flex items-center gap-4 mt-3">
+      <CardContent className="p-3.5">
+        <h3 className="type-item-name line-clamp-2 [overflow-wrap:anywhere]">{restaurant.name}</h3>
+        {cardAddress(restaurant) && (
+          <p className="type-meta mt-0.5 flex items-center gap-1 truncate">
+            <MapPin className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />
+            <span className="truncate">{cardAddress(restaurant)}</span>
+          </p>
+        )}
+        <p className="type-meta mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="inline-flex items-center gap-1">
+            {restaurant.status === 'went_to'
+              ? <><Check className="h-3.5 w-3.5 text-primary" aria-hidden /> Been There</>
+              : <><Clock className="h-3.5 w-3.5" aria-hidden /> To Go</>}
+          </span>
           {restaurant.rating != null && restaurant.rating > 0 && (
-            <div className="flex items-center gap-1">
-              {Array.from({ length: 5 }).map((_, i) => {
-                const starValue = restaurant.rating! / 2;
-                const filled = i < Math.floor(starValue);
-                const half = !filled && i < starValue;
-                return (
-                  <div key={i} className="relative h-4 w-4">
-                    <Star className="h-4 w-4 text-muted absolute inset-0" />
-                    {filled && <Star className="h-4 w-4 text-yellow-500 fill-yellow-500 absolute inset-0" />}
-                    {half && (
-                      <div className="absolute inset-0 overflow-hidden" style={{ width: '50%' }}>
-                        <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              <span className="text-xs text-muted-foreground ml-1">{restaurant.rating}/10</span>
-            </div>
+            <span className="inline-flex items-center gap-1 font-medium text-foreground">
+              <Star className="h-3.5 w-3.5 fill-[hsl(var(--star))] text-[hsl(var(--star))]" aria-hidden />
+              {restaurant.rating}/10
+            </span>
           )}
-          {restaurant.price_level && (
-            <div className="flex items-center">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <DollarSign
-                  key={i}
-                  className={`h-4 w-4 -ml-1 first:ml-0 ${
-                    i < restaurant.price_level! ? 'text-primary' : 'text-muted'
-                  }`}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+          {restaurant.price_level ? (
+            <span className="text-foreground" aria-label={`Price level ${restaurant.price_level} of 4`}>
+              {'$'.repeat(restaurant.price_level)}<span className="text-muted-foreground/50" aria-hidden>{'$'.repeat(Math.max(0, 4 - restaurant.price_level))}</span>
+            </span>
+          ) : null}
+        </p>
         {restaurant.notes && (
-          <p className="text-sm text-muted-foreground mt-3 line-clamp-2">{restaurant.notes}</p>
+          <p className="type-body mt-2 line-clamp-2 text-muted-foreground">{restaurant.notes}</p>
         )}
         {addedBy && (
           <div className="mt-3 pt-3 border-t">

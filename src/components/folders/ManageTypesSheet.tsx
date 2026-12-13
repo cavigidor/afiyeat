@@ -137,7 +137,7 @@ export function ManageTypesSheet({ open, onOpenChange, folders, onFoldersChange 
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8"
+                    
                     onClick={() => moveFolder(folder.id, 'up')}
                     disabled={index === 0}
                     aria-label="Move up"
@@ -147,7 +147,7 @@ export function ManageTypesSheet({ open, onOpenChange, folders, onFoldersChange 
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8"
+                    
                     onClick={() => moveFolder(folder.id, 'down')}
                     disabled={index === sortedFolders.length - 1}
                     aria-label="Move down"
@@ -157,7 +157,7 @@ export function ManageTypesSheet({ open, onOpenChange, folders, onFoldersChange 
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8"
+                    
                     onClick={() => startEditing(folder)}
                     aria-label="Edit type"
                   >
@@ -166,7 +166,7 @@ export function ManageTypesSheet({ open, onOpenChange, folders, onFoldersChange 
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 text-destructive hover:text-destructive"
+                    className="text-destructive hover:text-destructive"
                     onClick={() => handleDeleteFolder(folder.id)}
                     aria-label="Delete type"
                   >

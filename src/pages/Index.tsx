@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Seo } from '@/components/Seo';
 import { HOME_PATH } from '@/lib/navigation';
+import { useAuthTypography } from '@/design/useAuthTypography';
 
 // Set this to the App Store listing URL once the iPhone app is live. Until
 // then the download button stays hidden - the page shouldn't advertise an
@@ -100,6 +101,8 @@ function HeroPreview() {
 }
 
 export default function Index() {
+  // CP16: the public homepage keeps its typography until its redesign (CP19).
+  useAuthTypography();
   const { user, loading } = useAuth();
   const navigate = useNavigate();
 

@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { useGoBack } from '@/hooks/useGoBack';
 import Recipes from './Recipes';
@@ -13,8 +13,8 @@ export default function RecipesScreen() {
     <div className="min-h-screen bg-background">
       <Navbar />
       <div className="container px-4 pt-3 sm:px-6 lg:px-8">
-        <button type="button" onClick={goBack} className="-ml-1 flex items-center gap-1 rounded-full py-1 pr-2 text-sm text-muted-foreground active-press">
-          <ArrowLeft className="h-4 w-4" />
+        <button type="button" onClick={goBack} className="-ml-2 flex min-h-11 items-center gap-1 rounded-lg px-2 font-medium active-press">
+          <ChevronLeft className="h-5 w-5" />
           Lists
         </button>
       </div>

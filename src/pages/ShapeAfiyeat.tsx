@@ -73,9 +73,9 @@ export default function ShapeAfiyeat() {
       <Navbar />
       <main className="container max-w-2xl space-y-5 px-4 py-4 sm:px-6 sm:py-8">
         <div className="flex items-start gap-2">
-          <button type="button" onClick={goBack} aria-label="Back" className="-ml-1.5 mt-0.5 rounded-full p-1.5 active-press"><ArrowLeft className="h-5 w-5" /></button>
+          <button type="button" onClick={goBack} aria-label="Back" className="-ml-3 inline-flex h-11 w-11 items-center justify-center rounded-full active-press"><ArrowLeft className="h-5 w-5" /></button>
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold">Shape Afiyeat</h1>
+            <h1 className="type-page-title">Shape Afiyeat</h1>
             <p className="text-sm text-muted-foreground">Help us decide what to build next.</p>
           </div>
         </div>
