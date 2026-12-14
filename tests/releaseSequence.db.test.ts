@@ -98,14 +98,14 @@ describe('the complete sequence', () => {
     expect(rows.map((r) => r.f).filter((f) => !allowedBefore.has(f))).toEqual([]);
   });
 
-  it('CP17: signed out can run only the five guest readers it adds, and they start empty', async () => {
+  it('CP17: signed out can run only the six guest readers it adds, and they start empty', async () => {
     const rows = await q<{ f: string }>(`
       SELECT n.nspname || '.' || p.proname f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE (n.nspname = 'afiyeat_guest' OR p.proname LIKE 'guest\\_%' OR p.proname LIKE '%guest\\_visibility%')
          AND has_function_privilege('anon', p.oid, 'EXECUTE') ORDER BY 1`);
     expect(rows.map((r) => r.f)).toEqual([
-      'afiyeat_guest.collection_impl', 'afiyeat_guest.collections_impl', 'afiyeat_guest.list_impl', 'afiyeat_guest.profile_impl', 'afiyeat_guest.search_profiles_impl',
-      'public.guest_collection', 'public.guest_collections', 'public.guest_list', 'public.guest_profile', 'public.guest_search_profiles',
+      'afiyeat_guest.collection_impl', 'afiyeat_guest.collection_presets_impl', 'afiyeat_guest.collections_impl', 'afiyeat_guest.list_impl', 'afiyeat_guest.profile_impl', 'afiyeat_guest.search_profiles_impl',
+      'public.guest_collection', 'public.guest_collection_presets', 'public.guest_collections', 'public.guest_list', 'public.guest_profile', 'public.guest_search_profiles',
     ]);
     expect(await as(null, () => q(`SELECT * FROM guest_collections()`))).toEqual([]);
     expect(await as(null, () => q(`SELECT * FROM guest_search_profiles('oldclient')`))).toEqual([]);

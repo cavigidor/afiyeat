@@ -395,25 +395,138 @@ describe('direct requests without an account', () => {
   });
 });
 
+describe('CP17.1: shared links follow the guest switches', () => {
+  const RESTAURANT = id(60), RECIPE = id(61), PRIVATE_RECIPE = id(62);
+  const preview = (uid: string | null, type: string, pid: string) => one<Json>(uid, `SELECT get_shared_preview($1, $2) r`, [type, pid]);
+  beforeAll(async () => {
+    await asOwner(`UPDATE profiles SET is_private = false WHERE user_id = $1`, [ALICE]);
+    await asOwner(`UPDATE custom_lists SET visibility = 'profile' WHERE id = ANY($1::uuid[])`, [[WINES, BOOKS]]);
+    await asOwner(`INSERT INTO restaurants (id, user_id, name, address, latitude, longitude, apple_place_id) VALUES ($1, $2, 'Alice Diner', '12 Home St', 41.9, -87.6, 'I0000000000REST1')`, [RESTAURANT, ALICE]);
+    await asOwner(`INSERT INTO recipes (id, user_id, title, is_public) VALUES ($1, $3, 'Public soup', true), ($2, $3, 'Private soup', false)`, [RECIPE, PRIVATE_RECIPE, ALICE]);
+    await setProfile(ALICE, true);
+    await setList(ALICE, WINES, true);
+    await setList(ALICE, BOOKS, false);
+  });
+
+  it('signed out: an eligible list returns guest-safe fields only, counting only the owner\'s visible items', async () => {
+    const p = (await preview(null, 'custom_list', WINES))!;
+    expect(Object.keys(p).sort()).toEqual(['color', 'icon', 'id', 'item_count', 'items', 'name', 'owner', 'type']);
+    expect(p.item_count).toBe(2);
+    expect(p.items).toEqual([{ name: 'Barolo 2016', categories: ['Red'] }, { name: 'Unlabelled orange wine', categories: [] }]);
+    expect(Object.keys(p.owner as Json).sort()).toEqual(['avatar_color', 'avatar_emoji', 'display_name', 'user_id', 'username']);
+    expect(JSON.stringify(p)).not.toMatch(/Home St|41\.9|I0000|anniversary|Planted|Hidden bottle|example\.test|private-photo/);
+  });
+
+  it('signed out: no consent, the wrong kind of list, moderation or a guessed id all return nothing', async () => {
+    expect(await preview(null, 'custom_list', BOOKS)).toBeNull();          // profile-visible, but no list switch (was visible before CP17.1)
+    for (const l of [PRIVATE_LIST, ANON_LIST, LEGACY, BOB_LIST, CAROL_LIST, HIDDEN_LIST, PICK_OK, id(999)]) {
+      expect(await preview(null, 'custom_list', l), l).toBeNull();
+    }
+    await setProfile(ALICE, false);
+    expect(await preview(null, 'custom_list', WINES)).toBeNull();          // the profile switch matters too
+    await setProfile(ALICE, true);
+    await asOwner(`INSERT INTO moderation_hidden (content_type, content_id, owner_id, reason) VALUES ('custom_list', $1, $2, 'moderator')`, [WINES, ALICE]);
+    expect(await preview(null, 'custom_list', WINES)).toBeNull();
+    await asOwner(`DELETE FROM moderation_hidden WHERE content_type = 'custom_list' AND content_id = $1`, [WINES]);
+    expect(await preview(null, 'custom_list', WINES)).not.toBeNull();
+    await setList(ALICE, WINES, false);
+    expect(await preview(null, 'custom_list', WINES)).toBeNull();          // revoked on the next request
+    await setList(ALICE, WINES, true);
+  });
+
+  it('signed out: places need an account; explicitly public recipes still open', async () => {
+    expect(await preview(null, 'restaurant', RESTAURANT)).toBeNull();
+    expect((await preview(null, 'recipe', RECIPE))?.title).toBe('Public soup');
+    expect(await preview(null, 'recipe', PRIVATE_RECIPE)).toBeNull();
+    expect(await preview(null, 'nonsense', RECIPE)).toBeNull();
+  });
+
+  it('signed in: unchanged, including the block check', async () => {
+    expect((await preview(VIEWER, 'restaurant', RESTAURANT))?.address).toBe('12 Home St');
+    const list = (await preview(VIEWER, 'custom_list', BOOKS))!;          // the existing signed-in rule, no guest switch needed
+    expect(list.items).toEqual([{ name: 'A book', address: null, apple_place_id: null }]);
+    expect(await preview(VIEWER, 'custom_list', PRIVATE_LIST)).toBeNull();
+    expect(await preview(BLOCKED, 'custom_list', WINES)).toBeNull();
+    expect(await preview(BLOCKED, 'restaurant', RESTAURANT)).toBeNull();
+    expect((await preview(VIEWER, 'recipe', RECIPE))?.title).toBe('Public soup');
+  });
+});
+
+describe('CP17.1: collections hide moderated content', () => {
+  it('a hidden item leaves the items and the count; a hidden collection list disappears everywhere', async () => {
+    await approve(ADMIN, PICK_OK, true);
+    const before = (await guestCollection(null, PICK_OK))!;
+    await asOwner(`INSERT INTO moderation_hidden (content_type, content_id, owner_id, reason) SELECT 'custom_list_item', id, user_id, 'moderator' FROM custom_list_items WHERE list_id = $1`, [PICK_OK]);
+    const after = (await guestCollection(null, PICK_OK))!;
+    expect([before.item_count, after.item_count, (after.items as unknown[]).length]).toEqual([1, 0, 0]);
+    expect((await collections(null)).find((c) => c.list_id === PICK_OK)?.item_count).toBe(0);
+    await asOwner(`DELETE FROM moderation_hidden WHERE content_type = 'custom_list_item' AND content_id IN (SELECT id FROM custom_list_items WHERE list_id = $1)`, [PICK_OK]);
+
+    await asOwner(`INSERT INTO moderation_hidden (content_type, content_id, owner_id, reason) VALUES ('custom_list', $1, $2, 'moderator')`, [PICK_OK, ADMIN]);
+    expect(await guestCollection(null, PICK_OK)).toBeNull();
+    expect((await collections(null)).map((c) => c.list_id)).not.toContain(PICK_OK);
+    expect(await as(null, () => q(`SELECT * FROM guest_collection_presets()`))).toEqual([]);
+    await asOwner(`DELETE FROM moderation_hidden WHERE content_type = 'custom_list' AND content_id = $1`, [PICK_OK]);
+    expect(await guestCollection(null, PICK_OK)).not.toBeNull();
+  });
+});
+
+describe('CP17.1: every collection of every preset is reachable', () => {
+  const PRESETS = ['restaurants', 'drinks', 'coffee_beans', 'movies', 'stores', 'travel', 'coffee_shops', 'shows', 'books', 'concerts', 'wines', 'beers', 'bars_nightlife', 'things_to_do'];
+  it('70 approved collections: server-side preset filter, chips for all 14 presets, bounded pages', async () => {
+    const lists = Array.from({ length: 70 }, (_, i) => id(3000 + i));
+    for (const [i, l] of lists.entries()) {
+      await asOwner(`INSERT INTO custom_lists (id, user_id, name, icon, visibility) VALUES ($1, $2, $3, '☕', 'private')`, [l, ADMIN, `bulk ${i}`]);
+      await asOwner(`INSERT INTO custom_list_items (list_id, user_id, name) VALUES ($1, $2, 'Something good')`, [l, ADMIN]);
+      await as(ADMIN, () => q(`SELECT save_official_collection($1, $2, 'x', $3, 'Chicago', 'sunrise', $4)`, [l, `Bulk ${String(i).padStart(2, '0')}`, PRESETS[i % 14], 100 + i]));
+      await as(ADMIN, () => q(`SELECT set_official_collection_status($1, 'published')`, [l]));
+      await approve(ADMIN, l, true);
+    }
+    const chips = await as(null, () => q<{ preset_key: string; collection_count: number }>(`SELECT * FROM guest_collection_presets()`));
+    expect(chips.map((c) => c.preset_key).sort()).toEqual([...PRESETS].sort());
+    const total = chips.reduce((n, c) => n + c.collection_count, 0);
+    expect(total).toBe(71); // 70 + PICK_OK
+
+    const pageAll = async (preset: string | null) => {
+      const seen: string[] = [];
+      for (let offset = 0; ; offset += 20) {
+        const page = await collections(null, preset, 20, offset);
+        expect(page.length).toBeLessThanOrEqual(20);
+        if (preset) expect(page.every((c) => c.preset_key === preset)).toBe(true);
+        seen.push(...page.map((c) => c.list_id as string));
+        if (page.length < 20) return seen;
+      }
+    };
+    const all = await pageAll(null);
+    expect(new Set(all).size).toBe(71);
+    expect(all).toEqual(expect.arrayContaining(lists));
+    for (const preset of PRESETS) {
+      const got = await pageAll(preset);
+      expect(got.length, preset).toBe(chips.find((c) => c.preset_key === preset)!.collection_count);
+    }
+    expect((await collections(null, null, 1000)).length).toBe(50);
+  });
+});
+
 describe('how the functions are built', () => {
   it('implementations are SECURITY DEFINER with an empty search_path in the private schema; entry points are invoker', async () => {
     const fns = await asOwner<{ schema: string; name: string; definer: boolean; config: string[] | null }>(`
       SELECT n.nspname AS schema, p.proname AS name, p.prosecdef AS definer, p.proconfig AS config
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-       WHERE n.nspname = 'afiyeat_guest' OR (n.nspname = 'public' AND p.proname IN ('guest_collections', 'guest_collection', 'guest_search_profiles', 'guest_profile', 'guest_list',
+       WHERE n.nspname = 'afiyeat_guest' OR (n.nspname = 'public' AND p.proname IN ('guest_collections', 'guest_collection_presets', 'guest_collection', 'guest_search_profiles', 'guest_profile', 'guest_list',
          'my_guest_visibility', 'set_my_guest_profile_visibility', 'set_my_guest_list_visibility', 'set_official_collection_guest_visibility', 'official_collection_guest_visibility'))`);
-    expect(fns.filter((f) => f.schema === 'public')).toHaveLength(10);
+    expect(fns.filter((f) => f.schema === 'public')).toHaveLength(11);
     for (const f of fns) {
       expect(f.config, f.name).toContain('search_path=""');
       if (f.schema === 'public') expect(f.definer, f.name).toBe(false);
       if (f.name.endsWith('_impl') || f.name.endsWith('_eligible')) expect(f.definer, f.name).toBe(true);
     }
-    // anon may call exactly the five readers.
+    // anon may call exactly the six readers.
     const anon = await asOwner<{ name: string }>(`
       SELECT p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname IN ('public', 'afiyeat_guest') AND (p.proname LIKE 'guest_%' OR n.nspname = 'afiyeat_guest' OR p.proname LIKE '%guest_visibility%')
          AND has_function_privilege('anon', p.oid, 'EXECUTE') ORDER BY 1`);
-    expect(anon.map((r) => r.name)).toEqual(['collection_impl', 'collections_impl', 'guest_collection', 'guest_collections', 'guest_list', 'guest_profile', 'guest_search_profiles', 'list_impl', 'profile_impl', 'search_profiles_impl']);
+    expect(anon.map((r) => r.name)).toEqual(['collection_impl', 'collection_presets_impl', 'collections_impl', 'guest_collection', 'guest_collection_presets', 'guest_collections', 'guest_list', 'guest_profile', 'guest_search_profiles', 'list_impl', 'profile_impl', 'search_profiles_impl']);
   });
 });
 
@@ -426,7 +539,15 @@ describe('rollback', () => {
     expect((await asOwner(`SELECT count(*)::int n FROM information_schema.columns WHERE table_name = 'official_collections' AND column_name LIKE 'guest_%'`))[0]).toEqual({ n: 0 });
     // Lists, items and collections are untouched.
     expect((await asOwner(`SELECT count(*)::int n FROM custom_list_items WHERE list_id = $1`, [WINES]))[0]).toEqual({ n: 4 });
-    expect((await as(VIEWER, () => q(`SELECT list_id FROM get_official_collections(NULL)`))).length).toBe(3);
+    expect((await as(VIEWER, () => q(`SELECT list_id FROM get_official_collections(NULL)`))).length).toBe(73);
+    // Shared links after rollback: nobody has consented any more, so signed-out list and place previews stay
+    // closed (never back to the pre-CP17.1 behaviour); recipes and signed-in previews still work.
+    const pv = (uid: string | null, type: string, pid: string) => one<Json>(uid, `SELECT get_shared_preview($1, $2) r`, [type, pid]);
+    expect(await pv(null, 'custom_list', WINES)).toBeNull();
+    expect(await pv(null, 'restaurant', id(60))).toBeNull();
+    expect((await pv(null, 'recipe', id(61)))?.title).toBe('Public soup');
+    expect((await pv(VIEWER, 'custom_list', WINES))?.name).toBe('Wines I love');
+    expect((await pv(VIEWER, 'restaurant', id(60)))?.name).toBe('Alice Diner');
     await db.exec(SQL);
     expect(await guestProfile(null, ALICE)).toBeNull();
     expect(await collections(null)).toEqual([]);

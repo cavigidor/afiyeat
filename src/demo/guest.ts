@@ -36,6 +36,13 @@ const itemsOf = (db: DemoDb, l: Row) => rows(db, 'custom_list_items')
   .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
 
 export const demoGuestRpc = {
+  guest_collection_presets: () => {
+    const counts = new Map<string, number>();
+    for (const c of demoOfficialCollections({ p_preset: null }).filter((x) => DEMO_GUEST_APPROVED.has(x.list_id))) {
+      counts.set(c.preset_key, (counts.get(c.preset_key) ?? 0) + 1);
+    }
+    return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([preset_key, collection_count]) => ({ preset_key, collection_count }));
+  },
   guest_collections: (a: Row) => demoOfficialCollections({ p_preset: a.p_preset ?? null })
     .filter((c) => DEMO_GUEST_APPROVED.has(c.list_id))
     .slice(offsetOf(a.p_offset), offsetOf(a.p_offset) + limitOf(a.p_limit))

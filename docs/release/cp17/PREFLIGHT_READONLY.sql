@@ -1,7 +1,10 @@
 -- =====================================================================
--- CP17 guest browsing - READ-ONLY preflight additions (section 16).
--- Run after docs/release/cp15/PREFLIGHT_READONLY.sql (sections 1-15), in the Supabase SQL editor or psql
--- as the project owner. Everything reads; the transaction is READ ONLY and rolled back.
+-- CP17 guest browsing - READ-ONLY preflight (section 16).
+-- WHEN: immediately before step 9d - that is, AFTER step 9b (official_collections.sql) and 9c have been
+-- applied, not at the start with sections 1-15. 16a depends on 9b: if official_collections is still
+-- missing, stop and apply 9b first (never 9d without it).
+-- Run in the Supabase SQL editor or psql as the project owner. Everything reads; the transaction is
+-- READ ONLY and rolled back.
 -- Prints no emails, ids, names or settings - aggregate counts and catalog facts only.
 -- =====================================================================
 
@@ -9,7 +12,7 @@ BEGIN READ ONLY;
 SET LOCAL statement_timeout = '30s';
 
 -- 16a. Prerequisites: every object guest_browsing.sql relies on. Expected: all true.
---      (official_collections comes from step 9b; apply that first.)
+--      official_collections = false means step 9b has not been applied yet: stop here.
 SELECT to_regclass('public.official_collections') IS NOT NULL                       AS official_collections,
        to_regprocedure('public.has_role(text)') IS NOT NULL                         AS has_role,
        to_regprocedure('public.is_blocked_pair(uuid,uuid)') IS NOT NULL             AS is_blocked_pair,
@@ -22,7 +25,7 @@ SELECT to_regclass('public.official_collections') IS NOT NULL                   
 --      repository file before re-running - it is replay-safe, but a different version must not be mixed in).
 SELECT to_regnamespace('afiyeat_guest') AS guest_schema,
        (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-         WHERE n.nspname = 'public' AND p.proname IN ('guest_collections', 'guest_collection', 'guest_search_profiles', 'guest_profile', 'guest_list',
+         WHERE n.nspname = 'public' AND p.proname IN ('guest_collections', 'guest_collection_presets', 'guest_collection', 'guest_search_profiles', 'guest_profile', 'guest_list',
            'my_guest_visibility', 'set_my_guest_profile_visibility', 'set_my_guest_list_visibility',
            'set_official_collection_guest_visibility', 'official_collection_guest_visibility')) AS guest_functions,
        (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'official_collections' AND column_name LIKE 'guest\_%') AS guest_columns;
@@ -56,8 +59,9 @@ SELECT (SELECT count(*) FROM public.profiles WHERE NOT COALESCE(is_private, fals
        (SELECT count(*) FROM public.custom_lists WHERE visibility = 'anonymous')     AS anonymous_lists,
        (SELECT count(*) FROM public.official_collections WHERE status = 'published') AS published_collections;
 
--- 16g. The signed-out share-preview reader that predates CP17 (unchanged by it; for the record).
---      Expected: get_shared_preview executable by anon = true (existing behaviour, see the CP17 report).
+-- 16g. The signed-out share-preview reader that CP17.1 replaces (section 7 of guest_browsing.sql).
+--      Expected now: present and executable by anon (until 9d, signed-out previews still follow the
+--      pre-CP17 rule; 9d makes them follow the guest switches).
 SELECT p.oid::regprocedure AS function, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_can_run
   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
  WHERE n.nspname = 'public' AND p.proname = 'get_shared_preview';

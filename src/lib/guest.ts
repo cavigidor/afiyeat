@@ -81,15 +81,21 @@ async function read<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 
 export const guestKeys = {
   all: ['guest'] as const,
-  collections: (preset: string | null) => ['guest', 'collections', preset ?? 'all'] as const,
+  collections: (preset: string | null, limit: number = GUEST_PAGE_SIZE) => ['guest', 'collections', preset ?? 'all', limit] as const,
+  collectionPresets: ['guest', 'collection-presets'] as const,
   collection: (id: string, limit: number) => ['guest', 'collection', id, limit] as const,
   search: (q: string, limit: number) => ['guest', 'people', q, limit] as const,
   profile: (userId: string, limit: number) => ['guest', 'profile', userId, limit] as const,
   list: (userId: string, listId: string, limit: number) => ['guest', 'list', userId, listId, limit] as const,
 };
 
-export const fetchGuestCollections = (preset: string | null = null, limit = 50, offset = 0) =>
+/** One page of approved collections, filtered by preset on the server (CP17.1: never filter a capped page locally). */
+export const fetchGuestCollections = (preset: string | null = null, limit = GUEST_PAGE_SIZE, offset = 0) =>
   read<GuestCollectionSummary[] | null>('guest_collections', { p_preset: preset, p_limit: limit, p_offset: offset }).then((r) => r ?? []);
+export interface GuestCollectionPreset { preset_key: string; collection_count: number }
+/** Every preset with at least one approved collection, so the filter chips never depend on a loaded page. */
+export const fetchGuestCollectionPresets = () =>
+  read<GuestCollectionPreset[] | null>('guest_collection_presets', {}).then((r) => r ?? []);
 export const fetchGuestCollection = (listId: string, limit = GUEST_PAGE_SIZE, offset = 0) =>
   read<GuestCollection | null>('guest_collection', { p_list_id: listId, p_limit: limit, p_offset: offset });
 export const searchGuestPeople = (query: string, limit = GUEST_PAGE_SIZE, offset = 0) =>

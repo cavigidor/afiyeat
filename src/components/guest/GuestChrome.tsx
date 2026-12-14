@@ -65,3 +65,18 @@ export function GuestUnavailable() {
     </div>
   );
 }
+
+/**
+ * CP17.1: a shared link that isn't open to people without an account. Says the same thing whether the
+ * content is protected, gone or never existed, so nothing about it is revealed; signing in comes back here.
+ */
+export function GuestSignInInvite({ what }: { what: string }) {
+  return (
+    <div className="px-2 py-12 text-center" data-testid="guest-sign-in-invite">
+      <p className="type-section">Sign in to see this {what}</p>
+      <p className="type-body mx-auto mt-1 max-w-sm text-muted-foreground">If it was shared with you, you’ll see it after signing in, if its owner allows it.</p>
+      <GuestBrowseBar className="mx-auto mt-6 max-w-sm" showSearch={false} />
+      <Link to="/picks" className="mt-2 inline-flex min-h-11 items-center type-meta underline-offset-4 hover:underline">Browse Afiyeat Picks</Link>
+    </div>
+  );
+}

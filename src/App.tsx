@@ -110,7 +110,7 @@ function AnimatedRoutes() {
         <Route path="/explore" element={null} />
         {/* CP17: without an account these read only what owners opened to guests (src/pages/Guest.tsx). */}
         <Route path="/u/:userId" element={<GuestAware guest={<GuestProfilePage />} member={<PublicProfile />} />} />
-        <Route path="/u/:userId/lists/:listId" element={<GuestAware guest={<GuestListPage fallback={<PublicListDetail />} />} member={<PublicListDetail />} />} />
+        <Route path="/u/:userId/lists/:listId" element={<GuestAware guest={<GuestListPage />} member={<PublicListDetail />} />} />
         <Route path="/people" element={<GuestAware guest={<GuestPeoplePage />} member={<Navigate to="/search" replace />} />} />
         {/* A list shared anonymously: reached by its discovery token, never
             by its id or its owner. Signed-in only. */}

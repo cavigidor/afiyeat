@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { ListGlyph } from '@/components/lists/v2/ListGlyph';
-import { GuestBrowseBar, GuestFooter, GuestUnavailable } from '@/components/guest/GuestChrome';
+import { GuestBrowseBar, GuestFooter, GuestSignInInvite, GuestUnavailable } from '@/components/guest/GuestChrome';
 import { useGuestAuthPrompt } from '@/components/guest/GuestAuthPrompt';
 import { useGoBack } from '@/hooks/useGoBack';
 import { presetByKey } from '@/lib/quickSave';
@@ -212,10 +212,11 @@ export function GuestProfilePage() {
 }
 
 /**
- * /u/:userId/lists/:listId without an account. A list its owner opened to guests shows here; any other
- * link falls back to `fallback` (the existing share preview, unchanged since before CP17).
+ * /u/:userId/lists/:listId without an account. A list its owner opened to guests shows here. Any other
+ * link (not opened, private, removed, or guest browsing not live yet) invites the visitor to sign in,
+ * without saying which (CP17.1: no fallback to the older share preview).
  */
-export function GuestListPage({ fallback }: { fallback: React.ReactNode }) {
+export function GuestListPage() {
   const { userId, listId } = useParams<{ userId: string; listId: string }>();
   const { ask, prompt } = useGuestAuthPrompt();
   const list = useInfiniteQuery({
@@ -236,8 +237,7 @@ export function GuestListPage({ fallback }: { fallback: React.ReactNode }) {
   if (list.isLoading) {
     return <Shell><div className="flex justify-center py-16"><Spinner className="h-6 w-6 animate-spin text-muted-foreground" /></div></Shell>;
   }
-  // Not a guest list (or guest browsing isn't live yet): exactly what such a link showed before CP17.
-  if (!first) return <>{fallback}</>;
+  if (!first) return <Shell><GuestSignInInvite what="list" /><GuestFooter /></Shell>;
 
   const preset = presetByKey(first.preset_key);
   const noun = first.item_count === 1 ? preset?.itemNoun.one : preset?.itemNoun.many;

@@ -112,15 +112,43 @@ describe('where people without an account land', () => {
 });
 
 describe('Afiyeat Picks without an account', () => {
-  it('reads only guest_collections (never the member readers or tables) and offers find people, sign in and join', async () => {
-    h.rpc.mockImplementation((fn: string) => (fn === 'guest_collections' ? ok(GUEST_COLLECTIONS) : Promise.reject(new Error(`unexpected ${fn}`))));
+  it('reads only the guest collection readers (never the member readers or tables) and offers find people, sign in and join', async () => {
+    h.rpc.mockImplementation((fn: string) => (fn === 'guest_collections' ? ok(GUEST_COLLECTIONS)
+      : fn === 'guest_collection_presets' ? ok([{ preset_key: 'coffee_shops', collection_count: 1 }]) : Promise.reject(new Error(`unexpected ${fn}`))));
     wrap(<AfiyeatPicksPage />, '/picks');
     expect(await screen.findByText('Chicago - Coffee')).toBeTruthy();
-    expect(h.rpc.mock.calls.map((c) => c[0])).toEqual(['guest_collections']);
+    expect([...new Set(h.rpc.mock.calls.map((c) => c[0]))].sort()).toEqual(['guest_collection_presets', 'guest_collections']);
     expect(screen.getByRole('searchbox', { name: 'Find people' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Report a concern' }).getAttribute('href')).toBe('/support');
+  });
+
+  it('CP17.1: 70 collections - chips for every preset, filtering and paging on the server, 20 at a time', async () => {
+    const PRESETS = ['restaurants', 'drinks', 'coffee_beans', 'movies', 'stores', 'travel', 'coffee_shops', 'shows', 'books', 'concerts', 'wines', 'beers', 'bars_nightlife', 'things_to_do'];
+    const all = Array.from({ length: 70 }, (_, i) => ({ ...GUEST_COLLECTIONS[0], list_id: `c${i}`, title: `Pick ${String(i).padStart(2, '0')}`, preset_key: PRESETS[i % 14] }));
+    h.rpc.mockImplementation((fn: string, a: Record<string, unknown>) => {
+      if (fn === 'guest_collection_presets') return ok(PRESETS.map((k) => ({ preset_key: k, collection_count: 5 })));
+      if (fn !== 'guest_collections') return Promise.reject(new Error(fn));
+      const rows = all.filter((c) => !a.p_preset || c.preset_key === a.p_preset);
+      expect(a.p_limit).toBe(20);
+      return ok(rows.slice(a.p_offset as number, (a.p_offset as number) + (a.p_limit as number)));
+    });
+    wrap(<AfiyeatPicksPage />, '/picks');
+    expect(await screen.findByText('Pick 00')).toBeTruthy();
+    expect(screen.getAllByRole('tab')).toHaveLength(15); // All + 14 presets, whatever page is loaded
+    expect(screen.queryByText('Pick 20')).toBeNull();
+    for (let page = 1; page <= 3; page++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      expect(await screen.findByText(`Pick ${String(page * 20).padStart(2, '0')}`)).toBeTruthy();
+    }
+    expect(screen.getByText('Pick 69')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull());
+    // A preset at the end of the list: asked for by the server, not filtered from the loaded page.
+    fireEvent.click(screen.getByRole('tab', { name: /Things to Do/ }));
+    expect(await screen.findByText('Pick 69')).toBeTruthy();
+    expect(h.rpc.mock.calls.some(([fn, a]) => fn === 'guest_collections' && a.p_preset === 'things_to_do' && a.p_offset === 0)).toBe(true);
+    await waitFor(() => expect(screen.queryByText('Pick 00')).toBeNull());
   });
 
   it('says so plainly while the server doesn\'t offer guest browsing yet (proposal not applied)', async () => {
@@ -250,25 +278,28 @@ describe('people, profiles and lists without an account', () => {
     expect(await screen.findByText('This profile isn’t available without an account')).toBeTruthy();
   });
 
-  it('a guest list shows names and categories; any other list link keeps the pre-CP17 share preview', async () => {
+  it('a guest list shows names and categories; any other list link invites sign-in without the old preview', async () => {
     h.rpc.mockImplementation((_fn: string, a: Record<string, unknown>) => ok(a.p_list_id === 'l1'
       ? { list_id: 'l1', user_id: 'u1', name: 'Wines I love', preset_key: 'wines', icon: '🍷', color: '#7B4FA0', item_count: 1,
         owner: { user_id: 'u1', username: 'alice_eats', display_name: 'Alice', avatar_emoji: '🦊', avatar_color: '#194B38' },
         items: [{ name: 'Barolo 2016', categories: ['Red'] }] }
       : null));
-    const r = wrap(null, '/u/u1/lists/l1', <Route path="/u/:userId/lists/:listId" element={<GuestListPage fallback={<div data-testid="existing-preview" />} />} />);
+    const r = wrap(null, '/u/u1/lists/l1', <Route path="/u/:userId/lists/:listId" element={<GuestListPage />} />);
     expect(await screen.findByText('Barolo 2016')).toBeTruthy();
     expect(screen.getByText('Red')).toBeTruthy();
     expect(screen.getByRole('link', { name: /A list by Alice/ }).getAttribute('href')).toBe('/u/u1');
     r.unmount();
-    wrap(null, '/u/u1/lists/l9', <Route path="/u/:userId/lists/:listId" element={<GuestListPage fallback={<div data-testid="existing-preview" />} />} />);
-    expect(await screen.findByTestId('existing-preview')).toBeTruthy();
+    wrap(null, '/u/u1/lists/l9', <Route path="/u/:userId/lists/:listId" element={<GuestListPage />} />);
+    expect(await screen.findByTestId('guest-sign-in-invite')).toBeTruthy();
+    expect(screen.getByText('Sign in to see this list')).toBeTruthy();
+    expect(screen.queryByTestId('existing-preview')).toBeNull();
+    expect(h.rpc.mock.calls.map((c) => c[0])).not.toContain('get_shared_preview');
   });
 
   it('routes: signed-in people get the ordinary profile and never call the guest readers', () => {
     const app = readFileSync('src/App.tsx', 'utf8');
     expect(app).toMatch(/path="\/u\/:userId" element=\{<GuestAware guest=\{<GuestProfilePage \/>\} member=\{<PublicProfile \/>\} \/>\}/);
-    expect(app).toMatch(/path="\/u\/:userId\/lists\/:listId" element=\{<GuestAware guest=\{<GuestListPage fallback=\{<PublicListDetail \/>\} \/>\} member=\{<PublicListDetail \/>\} \/>\}/);
+    expect(app).toMatch(/path="\/u\/:userId\/lists\/:listId" element=\{<GuestAware guest=\{<GuestListPage \/>\} member=\{<PublicListDetail \/>\} \/>\}/);
     expect(app).toMatch(/if \(loading\) return null;\s*return <>\{user \? member : guest\}<\/>;/);
   });
 });
@@ -342,6 +373,26 @@ describe('owner and admin switches', () => {
     const src = readFileSync('src/components/picks/OfficialCollectionAdminCard.tsx', 'utf8');
     expect(src).toMatch(/Visible without an account/);
     expect(src).toMatch(/setCollectionGuestVisibility\(listId, visible\)/);
+  });
+});
+
+describe('CP17.1: shared links without an account', () => {
+  it('a shared place invites sign-in and never asks the server (or Apple) for it', async () => {
+    const { default: PublicRestaurant } = await import('@/pages/PublicRestaurant');
+    wrap(null, '/r/7b000000-0000-4000-8000-000000000060', <Route path="/r/:id" element={<PublicRestaurant />} />);
+    expect(await screen.findByText('Sign in to see this place')).toBeTruthy();
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.from).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(peekReturnTo()).toBe('/r/7b000000-0000-4000-8000-000000000060');
+  });
+
+  it('a list preview that the server refuses invites sign-in, saying nothing about the list', async () => {
+    const { SharedListPreview } = await import('@/components/sharing/SharedListPreview');
+    h.rpc.mockImplementation(() => ok(null));
+    wrap(<SharedListPreview listId="7b000000-0000-4000-8000-000000000024" />, '/u/u1/lists/x');
+    expect(await screen.findByTestId('guest-sign-in-invite')).toBeTruthy();
+    expect(screen.queryByText(/isn't available/)).toBeNull();
   });
 });
 

@@ -15,6 +15,7 @@ import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { ShareButton } from '@/components/sharing/ShareButton';
 import { JoinAfiyeatCta, OwnerByline, SharedNotAvailable } from '@/components/sharing/SharedContentBits';
+import { GuestSignInInvite } from '@/components/guest/GuestChrome';
 import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
 import { isDuplicateRestaurant } from '@/lib/duplicateRestaurant';
 import { hapticSuccess } from '@/lib/haptics';
@@ -100,7 +101,8 @@ export default function PublicRestaurant() {
   const { data: restaurant, isLoading } = useQuery({
     queryKey: ['shared-restaurant', id, !!user],
     queryFn: () => fetchRestaurant(id!, !!user),
-    enabled: !!id && !authLoading,
+    // CP17.1: a shared place needs an account (the server returns nothing signed out); don't even ask.
+    enabled: !!id && !authLoading && !!user,
     staleTime: 60 * 1000,
   });
 
@@ -160,7 +162,9 @@ export default function PublicRestaurant() {
     <div className="min-h-screen bg-background">
       <Navbar />
       <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-2xl space-y-4">
-        {isLoading || authLoading ? (
+        {!authLoading && !user ? (
+          <GuestSignInInvite what="place" />
+        ) : isLoading || authLoading ? (
           <div className="space-y-4">
             <Skeleton className="aspect-video w-full rounded-xl" />
             <Skeleton className="h-7 w-2/3" />

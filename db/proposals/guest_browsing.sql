@@ -8,8 +8,9 @@
 --   * lists on such a profile whose owner separately turned on guest viewing for that list.
 --
 -- Nothing becomes visible by default: every existing profile, list and collection starts off.
--- No anonymous Supabase Auth user is involved, and no existing table, policy or function changes:
--- guests get no access to any raw table. Everything they can read goes through the public.guest_*
+-- No anonymous Supabase Auth user is involved, and no existing table or policy changes: guests get no
+-- access to any raw table. One existing function changes (CP17.1, section 7): get_shared_preview, so a
+-- shared link shows signed-out visitors only what guest browsing would. Everything they can read goes through the public.guest_*
 -- entry points below, which return explicit allowlists (names, avatars, list names and presets,
 -- item names, editorial notes) and re-check eligibility on every call. Never notes written by
 -- people, ratings, prices, statuses, visit dates, addresses, coordinates, Apple place IDs,
@@ -36,7 +37,8 @@
 --
 -- Requires: official_collections.sql (CP11/CP15) applied first.
 -- No transaction statements: the runner supplies the transaction. Safe to run twice.
--- Rollback: guest_browsing_rollback.sql.
+-- Rollback: guest_browsing_rollback.sql - DESTRUCTIVE (deletes every guest consent setting); by hand only,
+-- with owner approval, never automatically.
 -- =====================================================================
 
 DO $guard$
@@ -156,6 +158,39 @@ AS $$ SELECT LEAST(GREATEST(COALESCE(p_offset, 0), 0), 10000); $$;
 -- ---------------------------------------------------------------------
 -- 3. Readers (implementations)
 -- ---------------------------------------------------------------------
+-- A collection guests may see: published, approved for guests, and neither the collection's list nor
+-- (for counts and items) an item moderation-hidden. CP17.1: moderation applies here too.
+CREATE OR REPLACE FUNCTION afiyeat_guest.collection_visible(p_list_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.official_collections oc
+      JOIN public.custom_lists l ON l.id = oc.list_id
+     WHERE oc.list_id = p_list_id
+       AND oc.status = 'published' AND oc.guest_visible
+       AND NOT public.is_moderation_hidden('custom_list', l.id, l.user_id)
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION afiyeat_guest.collection_item_count(p_list_id uuid)
+RETURNS integer
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT count(*)::integer FROM public.custom_list_items i
+   WHERE i.list_id = p_list_id
+     AND NOT public.is_moderation_hidden('custom_list_item', i.id, i.user_id);
+$$;
+
+-- Collections, filtered by preset on the server (CP17.1) and paged: every collection of every preset is
+-- reachable by paging, whatever the total.
 CREATE OR REPLACE FUNCTION afiyeat_guest.collections_impl(p_preset text, p_limit integer, p_offset integer)
 RETURNS TABLE (list_id uuid, title text, description text, preset_key text, city text, cover text, item_count integer)
 LANGUAGE sql
@@ -164,12 +199,30 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT oc.list_id, oc.title, oc.description, oc.preset_key, oc.city, oc.cover,
-         (SELECT count(*)::integer FROM public.custom_list_items i WHERE i.list_id = oc.list_id)
+         afiyeat_guest.collection_item_count(oc.list_id)
     FROM public.official_collections oc
    WHERE oc.status = 'published' AND oc.guest_visible
      AND (p_preset IS NULL OR oc.preset_key = p_preset)
+     AND afiyeat_guest.collection_visible(oc.list_id)
    ORDER BY oc.sort_order, oc.published_at DESC NULLS LAST, oc.title, oc.list_id
    LIMIT afiyeat_guest.page_limit(p_limit) OFFSET afiyeat_guest.page_offset(p_offset);
+$$;
+
+-- The preset filter chips: every preset that has at least one guest-visible collection, with its count
+-- (at most 14 rows), so a chip never depends on which page has been loaded.
+CREATE OR REPLACE FUNCTION afiyeat_guest.collection_presets_impl()
+RETURNS TABLE (preset_key text, collection_count integer)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT oc.preset_key, count(*)::integer
+    FROM public.official_collections oc
+   WHERE oc.status = 'published' AND oc.guest_visible
+     AND afiyeat_guest.collection_visible(oc.list_id)
+   GROUP BY oc.preset_key
+   ORDER BY oc.preset_key;
 $$;
 
 CREATE OR REPLACE FUNCTION afiyeat_guest.collection_impl(p_list_id uuid, p_limit integer, p_offset integer)
@@ -183,7 +236,7 @@ AS $$
     'list_id', oc.list_id, 'title', oc.title, 'description', oc.description,
     'preset_key', oc.preset_key, 'city', oc.city, 'cover', oc.cover,
     'source_label', 'Afiyeat Picks',
-    'item_count', (SELECT count(*)::integer FROM public.custom_list_items i WHERE i.list_id = oc.list_id),
+    'item_count', afiyeat_guest.collection_item_count(oc.list_id),
     'items', COALESCE((
       SELECT jsonb_agg(jsonb_build_object(
         -- The item id is only used to reopen Save after signing in (it is not a place id).
@@ -192,12 +245,14 @@ AS $$
           SELECT i.id, i.name, NULLIF(btrim(i.notes), '') AS note, i.created_at
             FROM public.custom_list_items i
            WHERE i.list_id = oc.list_id
+             AND NOT public.is_moderation_hidden('custom_list_item', i.id, i.user_id)
            ORDER BY i.created_at, i.id
            LIMIT afiyeat_guest.page_limit(p_limit) OFFSET afiyeat_guest.page_offset(p_offset)
         ) x), '[]'::jsonb)
   )
   FROM public.official_collections oc
-  WHERE oc.list_id = p_list_id AND oc.status = 'published' AND oc.guest_visible;
+  WHERE oc.list_id = p_list_id AND oc.status = 'published' AND oc.guest_visible
+    AND afiyeat_guest.collection_visible(oc.list_id);
 $$;
 
 CREATE OR REPLACE FUNCTION afiyeat_guest.search_profiles_impl(p_query text, p_limit integer, p_offset integer)
@@ -433,6 +488,11 @@ RETURNS TABLE (list_id uuid, title text, description text, preset_key text, city
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
 AS $$ SELECT * FROM afiyeat_guest.collections_impl(p_preset, p_limit, p_offset); $$;
 
+CREATE OR REPLACE FUNCTION public.guest_collection_presets()
+RETURNS TABLE (preset_key text, collection_count integer)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
+AS $$ SELECT * FROM afiyeat_guest.collection_presets_impl(); $$;
+
 CREATE OR REPLACE FUNCTION public.guest_collection(p_list_id uuid, p_limit integer DEFAULT 20, p_offset integer DEFAULT 0)
 RETURNS jsonb
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
@@ -485,6 +545,7 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA afiyeat_guest FROM PUBLIC, anon, authentic
 
 -- Readers: guests and signed-in people.
 GRANT EXECUTE ON FUNCTION afiyeat_guest.collections_impl(text, integer, integer),
+                          afiyeat_guest.collection_presets_impl(),
                           afiyeat_guest.collection_impl(uuid, integer, integer),
                           afiyeat_guest.search_profiles_impl(text, integer, integer),
                           afiyeat_guest.profile_impl(uuid, integer, integer),
@@ -499,6 +560,7 @@ GRANT EXECUTE ON FUNCTION afiyeat_guest.my_visibility_impl(),
   TO authenticated;
 
 REVOKE ALL ON FUNCTION public.guest_collections(text, integer, integer),
+                       public.guest_collection_presets(),
                        public.guest_collection(uuid, integer, integer),
                        public.guest_search_profiles(text, integer, integer),
                        public.guest_profile(uuid, integer, integer),
@@ -510,6 +572,7 @@ REVOKE ALL ON FUNCTION public.guest_collections(text, integer, integer),
                        public.official_collection_guest_visibility(uuid)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.guest_collections(text, integer, integer),
+                          public.guest_collection_presets(),
                           public.guest_collection(uuid, integer, integer),
                           public.guest_search_profiles(text, integer, integer),
                           public.guest_profile(uuid, integer, integer),
@@ -521,3 +584,112 @@ GRANT EXECUTE ON FUNCTION public.my_guest_visibility(),
                           public.set_official_collection_guest_visibility(uuid, boolean),
                           public.official_collection_guest_visibility(uuid)
   TO authenticated;
+
+-- ---------------------------------------------------------------------
+-- 7. Shared links (CP17.1): signed-out previews follow the guest switches
+-- ---------------------------------------------------------------------
+-- PM decision: a shared link must not show more to someone without an account than guest browsing does.
+-- Replaces get_shared_preview (last defined in 20261030120000_list_visibility_and_anonymous_discovery.sql).
+--   signed out, custom_list  only a list guest-eligible under section 2 (both owner switches on, the real
+--                            owner, profile-visible preset list, not an official list, nothing hidden).
+--                            Guest-safe fields only: name, icon, colour, count, item names and categories,
+--                            owner name and avatar. No addresses, coordinates, Apple place IDs or notes.
+--                            Counts and items exclude moderation-hidden items and items the owner didn't add.
+--   signed out, restaurant   nothing (sign in to view).
+--   recipe                   unchanged: explicitly public recipes, for everyone.
+--   signed in                unchanged from 20261030120000 (block checks included).
+CREATE OR REPLACE FUNCTION public.get_shared_preview(p_type text, p_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_result jsonb;
+  v_owner uuid;
+  v_signed_in boolean := auth.uid() IS NOT NULL;
+  v_list jsonb;
+BEGIN
+  IF p_type = 'restaurant' THEN
+    IF NOT v_signed_in THEN
+      RETURN NULL;
+    END IF;
+    SELECT jsonb_build_object(
+             'type', 'restaurant', 'id', r.id, 'name', r.name, 'address', r.address,
+             'category', r.category, 'rating', r.rating, 'price_level', r.price_level,
+             'status', r.status, 'latitude', r.latitude, 'longitude', r.longitude,
+             'place_id', r.place_id, 'apple_place_id', r.apple_place_id),
+           r.user_id
+      INTO v_result, v_owner
+      FROM public.restaurants r
+      JOIN public.profiles p ON p.user_id = r.user_id
+     WHERE r.id = p_id AND p.is_private = false
+       AND NOT public.is_moderation_hidden('restaurant', r.id, r.user_id);
+
+  ELSIF p_type = 'recipe' THEN
+    SELECT jsonb_build_object(
+             'type', 'recipe', 'id', x.id, 'title', x.title, 'description', x.description,
+             'prep_time_minutes', x.prep_time_minutes, 'cook_time_minutes', x.cook_time_minutes,
+             'servings', x.servings, 'difficulty', x.difficulty, 'cook_temp', x.cook_temp,
+             'cook_temp_unit', x.cook_temp_unit, 'ingredients', x.ingredients,
+             'instructions', x.instructions, 'tags', x.tags, 'image_url', x.image_url),
+           x.user_id
+      INTO v_result, v_owner
+      FROM public.recipes x
+     WHERE x.id = p_id AND x.is_public = true
+       AND NOT public.is_moderation_hidden('recipe', x.id, x.user_id);
+
+  ELSIF p_type = 'custom_list' AND NOT v_signed_in THEN
+    SELECT l.user_id INTO v_owner FROM public.custom_lists l WHERE l.id = p_id;
+    IF v_owner IS NULL OR NOT afiyeat_guest.list_eligible(v_owner, p_id) THEN
+      RETURN NULL;
+    END IF;
+    v_list := afiyeat_guest.list_impl(v_owner, p_id, 12, 0);
+    IF v_list IS NULL THEN
+      RETURN NULL;
+    END IF;
+    v_result := jsonb_build_object(
+      'type', 'custom_list', 'id', p_id, 'name', v_list->'name', 'icon', v_list->'icon',
+      'color', v_list->'color', 'item_count', v_list->'item_count', 'items', v_list->'items');
+
+  ELSIF p_type = 'custom_list' THEN
+    SELECT jsonb_build_object(
+             'type', 'custom_list', 'id', l.id, 'name', l.name, 'icon', l.icon, 'color', l.color,
+             'item_count', (SELECT count(*) FROM public.custom_list_items i WHERE i.list_id = l.id),
+             'items', COALESCE((
+               SELECT jsonb_agg(jsonb_build_object('name', i.name, 'address', i.address, 'apple_place_id', i.apple_place_id))
+                 FROM (SELECT ci.name, ci.address, ci.apple_place_id
+                         FROM public.custom_list_items ci
+                        WHERE ci.list_id = l.id
+                          AND NOT public.is_moderation_hidden('custom_list_item', ci.id, ci.user_id)
+                        ORDER BY ci.created_at DESC
+                        LIMIT 12) i), '[]'::jsonb)),
+           l.user_id
+      INTO v_result, v_owner
+      FROM public.custom_lists l
+      JOIN public.profiles p ON p.user_id = l.user_id
+     WHERE l.id = p_id AND p.is_private = false
+       AND l.visibility = 'profile'
+       AND NOT public.is_moderation_hidden('custom_list', l.id, l.user_id);
+
+  ELSE
+    RETURN NULL;
+  END IF;
+
+  IF v_result IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  IF v_signed_in AND public.is_blocked_pair(auth.uid(), v_owner) THEN
+    RETURN NULL;
+  END IF;
+
+  RETURN v_result || jsonb_build_object(
+    'owner', (SELECT jsonb_build_object('user_id', p.user_id, 'display_name', p.display_name, 'username', p.username,
+                                        'avatar_emoji', p.avatar_emoji, 'avatar_color', p.avatar_color)
+                FROM public.profiles p WHERE p.user_id = v_owner));
+END;
+$$;
+REVOKE ALL ON FUNCTION public.get_shared_preview(text, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_shared_preview(text, uuid) TO anon, authenticated;

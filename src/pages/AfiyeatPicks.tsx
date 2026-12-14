@@ -15,12 +15,14 @@ import { CompactPlaceMap } from '@/components/maps/CompactPlaceMap';
 import { CollectionCard, CollectionCover, OfficialBadge, useOfficialCollections } from '@/components/picks/OfficialCollections';
 import { resolveApplePlaces } from '@/lib/appleMaps';
 import { presetByKey, type QuickSaveItem } from '@/lib/quickSave';
+import { MORE_PRESETS, V2_PRESETS } from '@/lib/listPresets';
 import { GuestBrowseBar, GuestFooter, GuestUnavailable } from '@/components/guest/GuestChrome';
 import { useGuestAuthPrompt } from '@/components/guest/GuestAuthPrompt';
 import {
   clearGuestIntent,
   fetchGuestCollection,
   fetchGuestCollections,
+  fetchGuestCollectionPresets,
   GUEST_PAGE_SIZE,
   GuestUnavailableError,
   guestKeys,
@@ -37,6 +39,9 @@ import {
   type OfficialCollectionItem,
 } from '@/lib/officialCollections';
 
+// The fourteen presets in their usual order (the guest chips follow it).
+const PRESET_ORDER = [...V2_PRESETS, ...MORE_PRESETS].map((p) => p.key);
+
 /** /picks: every published Afiyeat Picks collection, filterable by preset (?preset=coffee_shops). */
 export function AfiyeatPicksPage() {
   const { user, loading } = useAuth();
@@ -48,21 +53,39 @@ export function AfiyeatPicksPage() {
   const goBack = useGoBack('/my-lists?tab=discover');
   const preset = new URLSearchParams(location.search).get('preset');
   const member = useOfficialCollections();
-  const guest = useQuery({
-    queryKey: guestKeys.collections(null),
-    queryFn: () => fetchGuestCollections(null),
+  // CP17.1: guests page through the server, filtered by preset there; the chips come from their own
+  // small reader, so every preset with an approved collection shows whatever has been loaded.
+  const guestPresets = useQuery({
+    queryKey: guestKeys.collectionPresets,
+    queryFn: fetchGuestCollectionPresets,
+    enabled: isGuest,
+    staleTime: 60_000,
+    retry: (n, e) => !(e instanceof GuestUnavailableError) && n < 2,
+  });
+  const guest = useInfiniteQuery({
+    queryKey: guestKeys.collections(preset, GUEST_PAGE_SIZE),
+    queryFn: ({ pageParam }) => fetchGuestCollections(preset, GUEST_PAGE_SIZE, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (last.length === GUEST_PAGE_SIZE ? pages.length * GUEST_PAGE_SIZE : undefined),
     enabled: isGuest,
     staleTime: 60_000,
     retry: (n, e) => !(e instanceof GuestUnavailableError) && n < 2,
   });
   const { isLoading, isError, refetch } = isGuest ? guest : member;
   const data = useMemo(
-    () => (isGuest ? (guest.data ?? []).map((c) => ({ ...c, status: 'published' as CollectionStatus, sort_order: 0 })) : member.data ?? []),
+    () => (isGuest
+      ? (guest.data?.pages.flat() ?? []).map((c) => ({ ...c, status: 'published' as CollectionStatus, sort_order: 0 }))
+      : member.data ?? []),
     [isGuest, guest.data, member.data],
   );
-  const unavailable = isGuest && guest.error instanceof GuestUnavailableError;
-  const presets = useMemo(() => presetsWithCollections(data), [data]);
-  const shown = preset ? data.filter((c) => c.preset_key === preset) : data;
+  const unavailable = isGuest && (guest.error instanceof GuestUnavailableError || guestPresets.error instanceof GuestUnavailableError);
+  const presets = useMemo(
+    () => (isGuest
+      ? PRESET_ORDER.filter((k) => guestPresets.data?.some((p) => p.preset_key === k && p.collection_count > 0))
+      : presetsWithCollections(data)),
+    [isGuest, guestPresets.data, data],
+  );
+  const shown = preset && !isGuest ? data.filter((c) => c.preset_key === preset) : data;
   const setPreset = (key: string | null) => navigate(key ? `/picks?preset=${key}` : '/picks', { replace: true });
 
   return (
@@ -131,6 +154,11 @@ export function AfiyeatPicksPage() {
           <div className="grid gap-2.5">
             {shown.map((c) => <CollectionCard key={c.list_id} collection={c} />)}
           </div>
+        )}
+        {isGuest && guest.hasNextPage && (
+          <Button variant="secondary" className="w-full" disabled={guest.isFetchingNextPage} onClick={() => void guest.fetchNextPage()}>
+            {guest.isFetchingNextPage ? 'Loading…' : 'Show more'}
+          </Button>
         )}
         {isGuest && <GuestFooter />}
       </main>

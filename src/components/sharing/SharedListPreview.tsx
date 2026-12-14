@@ -3,7 +3,8 @@ import { Navbar } from '@/components/layout/Navbar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MapPin } from 'lucide-react';
-import { JoinAfiyeatCta, OwnerByline, SharedNotAvailable } from './SharedContentBits';
+import { JoinAfiyeatCta, OwnerByline } from './SharedContentBits';
+import { GuestSignInInvite } from '@/components/guest/GuestChrome';
 import { fetchListPreview } from '@/lib/sharedPreview';
 
 /**
@@ -12,6 +13,9 @@ import { fetchListPreview } from '@/lib/sharedPreview';
  *
  * Used to be a redirect straight to the login screen, which meant the
  * person a list was shared with never saw a single place on it.
+ *
+ * CP17.1: the server only answers signed out for a list both of whose guest switches are on, with names
+ * and categories only (no addresses); anything else invites the visitor to sign in.
  */
 export function SharedListPreview({ listId }: { listId: string }) {
   const { data: list, isLoading } = useQuery({
@@ -34,7 +38,7 @@ export function SharedListPreview({ listId }: { listId: string }) {
             ))}
           </div>
         ) : !list ? (
-          <SharedNotAvailable what="list" />
+          <GuestSignInInvite what="list" />
         ) : (
           <>
             <div className="flex items-center gap-3">
