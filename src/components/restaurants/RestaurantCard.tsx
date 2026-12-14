@@ -1,4 +1,5 @@
 import { cardAddress, type AppleFilled } from '@/lib/appleMaps';
+import { FadeImg } from '@/components/shared/FadeImg';
 import { memo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -13,7 +14,6 @@ import {
 import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
 import { getFolderIcon } from '@/lib/folderIcons';
 import { AddedByBadge, type AddedByInfo } from '@/components/shared/AddedByBadge';
-import { Spinner } from '@/components/ui/spinner';
 
 interface RestaurantCardProps {
   restaurant: {
@@ -50,12 +50,11 @@ function RestaurantCardImpl({ restaurant, onEdit, onDelete, onMarkVisited, quick
   return (
     <Card interactive className="group overflow-hidden rounded-xl border-border/80 shadow-none">
       <div className="relative aspect-[2/1] bg-secondary overflow-hidden">
+        {/* CP20: the band's own neutral colour while the photo loads, then a short fade. */}
         {imageLoading ? (
-          <div className="w-full h-full flex items-center justify-center">
-            <Spinner className="h-6 w-6 animate-spin text-muted-foreground/60" />
-          </div>
+          <div className="w-full h-full" aria-hidden data-testid="photo-placeholder" />
         ) : !showFallback ? (
-          <img
+          <FadeImg
             src={firstImage}
             alt={restaurant.name}
             onError={() => setImgFailed(true)}

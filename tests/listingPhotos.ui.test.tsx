@@ -64,15 +64,18 @@ beforeEach(() => {
 });
 
 describe('listing carousel', () => {
-  it('shows a spinner until the photo has loaded, then the photo (no broken icon)', async () => {
+  it('a neutral placeholder (no spinner) until the photo has loaded, then the photo fades in (no broken icon)', async () => {
     fake.current.seed('restaurant-images', `${OWNER}/r1/a.jpg`);
     wrap(<RestaurantDetailDialog restaurant={place([toStoredImageUrl('restaurant-images', `${OWNER}/r1/a.jpg`)])} onOpenChange={() => {}} />);
 
     const img = await screen.findByRole('img', { name: 'Bistro Monadnock' });
     expect(img.getAttribute('src')).toMatch(/\/object\/sign\/restaurant-images\/user-1\/r1\/a\.jpg/);
-    expect(screen.getByTestId('photo-loading')).toBeTruthy();
+    expect(screen.getByTestId('photo-placeholder')).toBeTruthy();
+    expect(screen.queryByTestId('photo-loading')).toBeNull();
+    expect(img.className).toMatch(/opacity-0/);
     loadImg(img);
-    await waitFor(() => expect(screen.queryByTestId('photo-loading')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('photo-placeholder')).toBeNull());
+    expect(img.className).toMatch(/opacity-100/);
   });
 
   it('a photo added from Edit (bare storage path) displays on reopen - the Bistro Monadnock case (#2, #6)', async () => {

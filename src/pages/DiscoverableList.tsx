@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, EyeOff, Flag } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
+import { RowsSkeleton } from '@/components/loading/LoadStates';
 import { ReportDialog } from '@/components/moderation/ReportDialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGoBack } from '@/hooks/useGoBack';
@@ -66,9 +66,7 @@ export default function DiscoverableListPage() {
         </div>
 
         {authLoading || isLoading ? (
-          <div className="flex justify-center py-16">
-            <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
-          </div>
+          <RowsSkeleton />
         ) : isError ? (
           <div className="rounded-xl bg-card px-6 py-12 text-center">
             <p className="mb-3 text-muted-foreground">Couldn't load this list.</p>

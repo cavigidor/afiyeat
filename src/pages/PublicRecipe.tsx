@@ -1,4 +1,5 @@
 import { useParams, useNavigate } from 'react-router-dom';
+import { FadeImg } from '@/components/shared/FadeImg';
 import { useQuery } from '@tanstack/react-query';
 import { Navbar } from '@/components/layout/Navbar';
 import { Card, CardContent } from '@/components/ui/card';
@@ -10,6 +11,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { ShareButton } from '@/components/sharing/ShareButton';
 import { JoinAfiyeatCta, OwnerByline, SharedNotAvailable } from '@/components/sharing/SharedContentBits';
+import { LoadFailure } from '@/components/loading/LoadStates';
 import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
 import { SITE_URL } from '@/lib/site';
 import { RECIPES_PATH } from '@/lib/navigation';
@@ -28,13 +30,14 @@ async function fetchRecipe(id: string, signedIn: boolean): Promise<RecipePreview
   if (!isUuid(id)) return null;
 
   if (signedIn) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('recipes')
       .select(
         'id, title, description, prep_time_minutes, cook_time_minutes, servings, difficulty, cook_temp, cook_temp_unit, ingredients, instructions, tags, image_url, user_id',
       )
       .eq('id', id)
       .maybeSingle();
+    if (error) throw error; // CP20: a failure, not "not available"
     if (data) {
       const { data: owner } = await supabase
         .from('profiles')
@@ -76,7 +79,7 @@ export default function PublicRecipe() {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
 
-  const { data: recipe, isLoading } = useQuery({
+  const { data: recipe, isLoading, isError, refetch } = useQuery({
     queryKey: ['shared-recipe', id, !!user],
     queryFn: () => fetchRecipe(id!, !!user),
     enabled: !!id && !authLoading,
@@ -100,6 +103,10 @@ export default function PublicRecipe() {
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-5/6" />
           </div>
+        ) : isError ? (
+          // CP20: shared content depends on its owner's settings: a failed read (also a refresh) can't
+          // re-verify access, so the failure replaces it - and isn't called "not available".
+          <LoadFailure what="this recipe" onRetry={() => void refetch()} />
         ) : !recipe ? (
           <SharedNotAvailable what="recipe" />
         ) : (
@@ -107,7 +114,7 @@ export default function PublicRecipe() {
             <Card className="overflow-hidden">
               <div className="relative aspect-video bg-muted">
                 {image ? (
-                  <img src={image} alt={recipe.title} className="w-full h-full object-cover" decoding="async" />
+                  <FadeImg src={image} alt={recipe.title} className="w-full h-full object-cover" decoding="async" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center bg-secondary">
                     <ChefHat className="h-14 w-14 text-muted-foreground/70" strokeWidth={1.5} />

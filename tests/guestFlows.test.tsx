@@ -278,6 +278,37 @@ describe('people, profiles and lists without an account', () => {
     expect(await screen.findByText('This profile isn’t available without an account')).toBeTruthy();
   });
 
+  it('CP20: a guest list whose refresh fails (access not re-verified) is replaced by the failure, never kept', async () => {
+    const LIST = { list_id: 'l1', user_id: 'u1', name: 'Wines I love', preset_key: 'wines', icon: '🍷', color: '#7B4FA0', item_count: 1,
+      owner: { user_id: 'u1', username: 'alice_eats', display_name: 'Alice', avatar_emoji: '🦊', avatar_color: '#194B38' },
+      items: [{ name: 'Barolo 2016', categories: ['Red'] }] };
+    let fail = false;
+    h.rpc.mockImplementation(() => (fail ? Promise.resolve({ data: null, error: { code: '500', message: 'offline' } }) : ok(LIST)));
+    wrap(null, '/u/u1/lists/l1', <Route path="/u/:userId/lists/:listId" element={<GuestListPage />} />);
+    expect(await screen.findByText('Barolo 2016')).toBeTruthy();
+    fail = true;
+    await act(async () => { await client.refetchQueries(); });
+    expect(await screen.findByTestId('load-failure')).toBeTruthy();
+    expect(screen.queryByText('Barolo 2016')).toBeNull();
+    // Revoked (the server now answers "nothing"): the sign-in invite, not the old list.
+    fail = false;
+    h.rpc.mockImplementation(() => ok(null));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('guest-sign-in-invite')).toBeTruthy();
+    expect(screen.queryByText('Barolo 2016')).toBeNull();
+  });
+
+  it('CP20: the homepage Picks section disappears when a refresh fails, rather than showing earlier picks', async () => {
+    let fail = false;
+    h.rpc.mockImplementation(() => (fail ? Promise.resolve({ data: null, error: { code: '500', message: 'offline' } }) : ok(GUEST_COLLECTIONS)));
+    wrap(<Index />, '/');
+    expect(await screen.findByText('Chicago - Coffee')).toBeTruthy();
+    fail = true;
+    await act(async () => { await client.refetchQueries(); });
+    await waitFor(() => expect(screen.queryByText('Chicago - Coffee')).toBeNull());
+    expect(screen.queryByTestId('home-picks')).toBeNull();
+  });
+
   it('a guest list shows names and categories; any other list link invites sign-in without the old preview', async () => {
     h.rpc.mockImplementation((_fn: string, a: Record<string, unknown>) => ok(a.p_list_id === 'l1'
       ? { list_id: 'l1', user_id: 'u1', name: 'Wines I love', preset_key: 'wines', icon: '🍷', color: '#7B4FA0', item_count: 1,

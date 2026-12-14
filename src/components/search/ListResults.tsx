@@ -3,6 +3,7 @@ import { ListChecks } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { ExploreListCard } from '@/components/explore/ExploreListCard';
+import { LoadFailure } from '@/components/loading/LoadStates';
 import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
 import { communityListKey, fetchCommunityLists, uniqueLists } from '@/lib/communityLists';
 
@@ -15,7 +16,7 @@ import { communityListKey, fetchCommunityLists, uniqueLists } from '@/lib/commun
 export function ListResults({ query }: { query: string }) {
   const { user } = useAuth();
   const term = query.trim();
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['community-lists', user?.id, 'all', term, 'search-preview'],
     queryFn: () => fetchCommunityLists({ mode: 'all', query: term, limit: 20 }),
     enabled: !!user && term.length >= 2,
@@ -24,12 +25,14 @@ export function ListResults({ query }: { query: string }) {
   if (term.length < 2) return null;
   if (isLoading) return <CardGridSkeleton />;
 
+  // CP20: other people's lists depend on their visibility, so a failed search shows the failure.
+  if (isError) return <LoadFailure what="lists" onRetry={() => void refetch()} />;
   const matches = uniqueLists(data?.lists ?? []);
-  if (isError || matches.length === 0) {
+  if (matches.length === 0) {
     return (
       <div className="flex flex-col items-center gap-2 py-10 text-center text-muted-foreground">
         <ListChecks className="h-8 w-8 opacity-60" />
-        <p>{isError ? "Couldn't search lists right now." : `No lists match "${query}" yet.`}</p>
+        <p>{`No lists match "${query}" yet.`}</p>
       </div>
     );
   }

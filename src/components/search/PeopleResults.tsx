@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -10,6 +10,7 @@ import { Lock, Clock, UserPlus, UserCheck, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { hapticSuccess } from '@/lib/haptics';
 import { Spinner } from '@/components/ui/spinner';
+import { LoadFailure, RowsSkeleton } from '@/components/loading/LoadStates';
 
 interface Profile {
   id: string;
@@ -43,17 +44,25 @@ export function PeopleResults({ query }: { query: string }) {
   const searchQuery = query;
   const [searchResults, setSearchResults] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // CP20: only the latest search (and the current account) may update the results.
+  const searchSeq = useRef(0);
   const [followStatus, setFollowStatus] = useState<FollowStatus>({});
   const [processingFollow, setProcessingFollow] = useState<string | null>(null);
 
   const handleSearch = async () => {
     const term = cleanTerm(searchQuery);
     if (term.length < 2 || !user) {
+      searchSeq.current++;
+      setFailed(false);
+      setLoading(false);
       setSearchResults([]);
       return;
     }
 
+    const seq = ++searchSeq.current;
     setLoading(true);
+    setFailed(false);
     const { data, error } = await supabase
       .from('profiles')
       .select('*')
@@ -61,9 +70,12 @@ export function PeopleResults({ query }: { query: string }) {
       .neq('user_id', user.id)
       .limit(20);
 
+    if (seq !== searchSeq.current) return; // a newer search (or another account) has taken over
     if (error) {
-      toast.error('Search failed');
+      // CP20: a failure, not "No users found" (and not the previous search's people).
       console.error('Search error:', error);
+      setSearchResults([]);
+      setFailed(true);
     } else {
       setSearchResults(data || []);
       
@@ -76,6 +88,7 @@ export function PeopleResults({ query }: { query: string }) {
           .eq('follower_id', user.id)
           .in('following_id', userIds);
 
+        if (seq !== searchSeq.current) return;
         const statusMap: FollowStatus = {};
         userIds.forEach(id => {
           const follow = followsData?.find(f => f.following_id === id);
@@ -234,12 +247,9 @@ export function PeopleResults({ query }: { query: string }) {
 
   return (
     <div className="space-y-3">
-      {loading && searchResults.length === 0 && (
-        <div className="flex justify-center py-8">
-          <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      )}
-      {searchResults.length === 0 && cleanTerm(searchQuery).length >= 2 && !loading && (
+      {loading && searchResults.length === 0 && <RowsSkeleton rows={3} />}
+      {failed && !loading && <LoadFailure what="people" onRetry={() => void handleSearch()} />}
+      {searchResults.length === 0 && cleanTerm(searchQuery).length >= 2 && !loading && !failed && (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground">
             <Users className="h-12 w-12 mx-auto mb-4 opacity-50" />

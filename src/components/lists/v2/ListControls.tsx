@@ -6,7 +6,8 @@ import {
 import type { ListView, ViewOption } from '@/lib/listPresets';
 import { cn } from '@/lib/utils';
 
-export interface Segment { id: string; label: string; count: number }
+/** `count` is null while it isn't known (loading or failed): no number is shown rather than a 0 (CP20). */
+export interface Segment { id: string; label: string; count: number | null }
 
 /**
  * Statuses as a segmented control. Two or three fit side by side even at 320 pt; more scroll
@@ -21,12 +22,12 @@ export function StatusSegments({ segments, value, onChange }: { segments: Segmen
           const active = s.id === value;
           return (
             <button
-              key={s.id} type="button" role="tab" aria-selected={active} aria-label={`${s.label}, ${s.count}`} onClick={() => onChange(s.id)}
+              key={s.id} type="button" role="tab" aria-selected={active} aria-label={s.count === null ? s.label : `${s.label}, ${s.count}`} onClick={() => onChange(s.id)}
               className={cn("relative flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-[0.9375rem] font-medium transition-colors duration-150 active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']",
                 active ? 'bg-card text-primary font-semibold shadow-[0_0_0_1px_hsl(var(--primary)/0.35)]' : 'text-muted-foreground')}
             >
               <span className="truncate">{s.label}</span>
-              <span className="tabular-nums text-muted-foreground">{s.count}</span>
+              {s.count !== null && <span className="tabular-nums text-muted-foreground">{s.count}</span>}
             </button>
           );
         })}
@@ -36,8 +37,8 @@ export function StatusSegments({ segments, value, onChange }: { segments: Segmen
   return (
     <div role="tablist" aria-label="Status" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar">
       {segments.map((s) => (
-        <Chip key={s.id} active={s.id === value} onClick={() => onChange(s.id)} role="tab" ariaLabel={`${s.label}, ${s.count}`}>
-          {s.label} <span className="ml-1 tabular-nums opacity-70">{s.count}</span>
+        <Chip key={s.id} active={s.id === value} onClick={() => onChange(s.id)} role="tab" ariaLabel={s.count === null ? s.label : `${s.label}, ${s.count}`}>
+          {s.label} {s.count !== null && <span className="ml-1 tabular-nums opacity-70">{s.count}</span>}
         </Chip>
       ))}
     </div>

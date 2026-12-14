@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FadeImg } from '@/components/shared/FadeImg';
 import { MapPin, Pencil, Trash2, StickyNote } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -63,7 +64,7 @@ export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDele
           <div className="-mx-4 mb-3 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 no-scrollbar">
             {photos.map((p, i) => (
               <span key={p.id} className={cn('block aspect-[4/3] shrink-0 snap-center overflow-hidden rounded-2xl bg-muted', photos.length > 1 ? 'w-[85%]' : 'w-full')}>
-                {signedUrls[i] && <img src={signedUrls[i]!} alt="" className="h-full w-full object-cover" />}
+                {signedUrls[i] && <FadeImg src={signedUrls[i]!} alt="" className="h-full w-full object-cover" />}
               </span>
             ))}
           </div>

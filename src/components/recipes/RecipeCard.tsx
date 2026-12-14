@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { FadeImg } from '@/components/shared/FadeImg';
 import { Clock, Users, Thermometer, Trash2, ChefHat } from 'lucide-react';
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -6,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
 import type { Recipe } from '@/pages/Recipes';
-import { Spinner } from '@/components/ui/spinner';
 
 interface RecipeCardProps {
   recipe: Recipe;
@@ -40,11 +40,9 @@ function RecipeCardImpl({ recipe, isOwner, onDelete, onClick }: RecipeCardProps)
     >
       <div className="relative aspect-video bg-muted">
         {imageLoading ? (
-          <div className="w-full h-full flex items-center justify-center">
-            <Spinner className="h-8 w-8 animate-spin text-muted-foreground/30" />
-          </div>
+          <div className="w-full h-full" aria-hidden data-testid="photo-placeholder" />
         ) : imageUrl ? (
-          <img
+          <FadeImg
             src={imageUrl}
             alt={recipe.title}
             loading="lazy"

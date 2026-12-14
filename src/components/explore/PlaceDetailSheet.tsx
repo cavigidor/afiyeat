@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { RowsSkeleton } from '@/components/loading/LoadStates';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -10,7 +11,6 @@ import { supabase } from '@/integrations/supabase/client';
 import { formatCategory, toNumber, type ExplorePlace } from './ExplorePlaceCard';
 import { CompactPlaceMap } from '@/components/maps/CompactPlaceMap';
 import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
-import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/contexts/AuthContext';
 
 interface PlaceComment {
@@ -148,9 +148,7 @@ export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: Pla
               </h4>
 
               {isLoading ? (
-                <div className="flex justify-center py-6">
-                  <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
+                <RowsSkeleton rows={2} thumb={false} />
               ) : comments.length === 0 ? (
                 <p className="text-sm text-muted-foreground py-4">
                   No comments visible for this place yet.

@@ -5,6 +5,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { MapPin } from 'lucide-react';
 import { JoinAfiyeatCta, OwnerByline } from './SharedContentBits';
 import { GuestSignInInvite } from '@/components/guest/GuestChrome';
+import { LoadFailure } from '@/components/loading/LoadStates';
 import { fetchListPreview } from '@/lib/sharedPreview';
 
 /**
@@ -18,7 +19,7 @@ import { fetchListPreview } from '@/lib/sharedPreview';
  * and categories only (no addresses); anything else invites the visitor to sign in.
  */
 export function SharedListPreview({ listId }: { listId: string }) {
-  const { data: list, isLoading } = useQuery({
+  const { data: list, isLoading, isError, refetch } = useQuery({
     queryKey: ['shared-list-preview', listId],
     queryFn: () => fetchListPreview(listId),
     staleTime: 60 * 1000,
@@ -37,6 +38,9 @@ export function SharedListPreview({ listId }: { listId: string }) {
               <Skeleton key={i} className="h-14 w-full rounded-xl" />
             ))}
           </div>
+        ) : isError ? (
+          // CP20: guest visibility can't be re-verified - the failure, never the earlier preview.
+          <LoadFailure what="this list" onRetry={() => void refetch()} />
         ) : !list ? (
           <GuestSignInInvite what="list" />
         ) : (

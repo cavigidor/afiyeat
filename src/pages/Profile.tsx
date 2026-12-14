@@ -46,6 +46,7 @@ import { buildLabel } from '@/lib/buildInfo';
 import { NotificationSettingsCard } from '@/components/shared/NotificationSettingsCard';
 import { SignInMethodsCard } from '@/components/auth/SignInMethodsCard';
 import { useAccountDeletion } from '@/components/auth/useAccountDeletion';
+import { LoadFailure, ProfileSkeleton, StaleNotice, StatValue, RowsSkeleton } from '@/components/loading/LoadStates';
 import { BlockedAccountsCard } from '@/components/moderation/BlockedAccountsCard';
 import { PassportBadge } from '@/components/passport/PassportBadge';
 import { ProfileAchievements } from '@/components/achievements/ProfileAchievements';
@@ -97,6 +98,9 @@ async function fetchStatsFor(userId: string) {
     supabase.from('follows').select('id', { count: 'exact', head: true }).eq('following_id', userId).eq('status', 'pending'),
   ]);
 
+  // CP20: a failed count is a failure, never a 0.
+  const failed = [restaurantsRes, followingRes, followersRes, pendingRes].find((r) => r.error);
+  if (failed?.error) throw failed.error;
   return {
     restaurants: restaurantsRes.count || 0,
     following: followingRes.count || 0,
@@ -157,7 +161,7 @@ export default function Profile() {
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
 
-  const { data: profile, isLoading: profileLoading } = useQuery({
+  const { data: profile, isLoading: profileLoading, isError: profileFailed, refetch: refetchProfile } = useQuery({
     queryKey: ['profile', user?.id],
     queryFn: () => fetchProfileFor(user!.id),
     enabled: !!user,
@@ -192,11 +196,13 @@ export default function Profile() {
     }
   }, [user, authLoading, navigate]);
 
-  const { data: stats = { restaurants: 0, following: 0, followers: 0, pending: 0 } } = useQuery({
+  const statsQuery = useQuery({
     queryKey: ['profile-stats', user?.id],
     queryFn: () => fetchStatsFor(user!.id),
     enabled: !!user,
   });
+  const stats = statsQuery.data ?? { restaurants: 0, following: 0, followers: 0, pending: 0 };
+  const statsKnown = !!statsQuery.data;
 
   const { data: pendingRequests = [] } = usePendingRequests(user?.id, stats.pending > 0);
 
@@ -360,10 +366,16 @@ export default function Profile() {
     if (!deleted) setDeletingAccount(false);
   };
 
-  if (authLoading || profileLoading) {
+  // CP20: the page's frame with its shape while loading. If the profile can't be loaded, an error -
+  // never an empty, editable form that could overwrite the real one.
+  if (authLoading || profileLoading || (profileFailed && !profile)) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-2xl">
+          <h1 className="type-page-title mb-4 sm:mb-6">Profile</h1>
+          {profileFailed && !profile ? <LoadFailure what="your profile" onRetry={() => void refetchProfile()} /> : <ProfileSkeleton />}
+        </main>
       </div>
     );
   }
@@ -391,6 +403,9 @@ export default function Profile() {
           </div>
         )}
 
+        {statsQuery.isError && (
+          <StaleNotice onRetry={() => void statsQuery.refetch()} message={statsKnown ? undefined : 'Couldn’t load your counts.'} />
+        )}
         {/* CP16: who you are, open on the page - avatar, milestone and counts. */}
         <section aria-label="Your profile" className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
           <div className="flex flex-col items-center gap-2 shrink-0">
@@ -417,7 +432,7 @@ export default function Profile() {
           </div>
           <div className="flex gap-2 sm:gap-4">
             <div className="flex min-h-11 min-w-[4.5rem] flex-col items-center justify-center text-center">
-              <div className="text-xl font-semibold tabular-nums">{stats.restaurants}</div>
+              <div className="text-xl font-semibold tabular-nums"><StatValue known={statsKnown} value={stats.restaurants} /></div>
               <div className="type-meta">Restaurants</div>
             </div>
             <button
@@ -425,7 +440,7 @@ export default function Profile() {
               className="flex min-h-11 min-w-[4.5rem] flex-col items-center justify-center rounded-lg text-center transition-colors hover:bg-muted/60 active-press"
               onClick={() => setFollowingDialogOpen(true)}
             >
-              <div className="text-xl font-semibold tabular-nums">{stats.following}</div>
+              <div className="text-xl font-semibold tabular-nums"><StatValue known={statsKnown} value={stats.following} /></div>
               <div className="type-meta">Following</div>
             </button>
             <button
@@ -433,7 +448,7 @@ export default function Profile() {
               className="flex min-h-11 min-w-[4.5rem] flex-col items-center justify-center rounded-lg text-center transition-colors hover:bg-muted/60 active-press"
               onClick={() => setFollowersDialogOpen(true)}
             >
-              <div className="text-xl font-semibold tabular-nums">{stats.followers}</div>
+              <div className="text-xl font-semibold tabular-nums"><StatValue known={statsKnown} value={stats.followers} /></div>
               <div className="type-meta">Followers</div>
             </button>
           </div>
@@ -651,9 +666,7 @@ export default function Profile() {
           </DialogHeader>
           <div className="max-h-[400px] overflow-y-auto">
             {followersLoading ? (
-              <div className="flex justify-center py-8">
-                <Spinner className="h-6 w-6 animate-spin text-primary" />
-              </div>
+              <RowsSkeleton rows={4} />
             ) : followers.length === 0 ? (
               <p className="text-center py-8 text-muted-foreground">No followers yet</p>
             ) : (
@@ -690,9 +703,7 @@ export default function Profile() {
           </DialogHeader>
           <div className="max-h-[400px] overflow-y-auto">
             {followingLoading ? (
-              <div className="flex justify-center py-8">
-                <Spinner className="h-6 w-6 animate-spin text-primary" />
-              </div>
+              <RowsSkeleton rows={4} />
             ) : following.length === 0 ? (
               <p className="text-center py-8 text-muted-foreground">Not following anyone yet</p>
             ) : (

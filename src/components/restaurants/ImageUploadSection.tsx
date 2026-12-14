@@ -10,6 +10,7 @@ import { PhotoCapNote } from '@/components/shared/PhotoCapNote';
 import { uploadRestaurantPhotos, photoUploadSummary } from '@/lib/photoUpload';
 import { StorageImage } from '@/components/shared/StorageImage';
 import { Spinner } from '@/components/ui/spinner';
+import { IndeterminateBar } from '@/components/loading/LoadStates';
 
 interface ExistingImage {
   id: string;
@@ -150,12 +151,15 @@ export function ImageUploadSection({ restaurantId, existingImages, onImagesChang
           <ImageThumbnail key={img.id} image={img} onDelete={handleDeleteImage} />
         ))}
         {Array.from({ length: pendingCount }, (_, i) => (
+          // CP20: the photo's space with an honest "working on it" bar (no measurable progress here).
           <div
             key={`pending-${i}`}
-            className="aspect-square rounded-lg bg-muted flex items-center justify-center"
+            role="status"
+            aria-label="Uploading photo"
+            className="relative aspect-square rounded-lg bg-muted"
             data-testid="photo-uploading"
           >
-            <Spinner className="h-4 w-4 animate-spin text-muted-foreground" label="Uploading photo" />
+            <IndeterminateBar className="absolute inset-x-2 bottom-2 bg-background/70" />
           </div>
         ))}
         {shown < MAX_IMAGES_PER_RESTAURANT && (

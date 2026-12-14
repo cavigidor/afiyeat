@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, RotateCw } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
+import { StaleNotice, StatsSkeleton } from '@/components/loading/LoadStates';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGoBack } from '@/hooks/useGoBack';
 import { useAchievements } from '@/hooks/useAchievements';
@@ -102,9 +102,10 @@ export default function Achievements() {
           <h1 className="type-page-title">Achievements</h1>
         </div>
 
-        {isLoading ? (
-          <div className="flex justify-center py-16"><Spinner className="h-6 w-6 animate-spin text-primary" /></div>
-        ) : isError || !data ? (
+        {isError && data && <StaleNotice onRetry={() => void refetch()} />}
+        {authLoading || isLoading ? (
+          <StatsSkeleton tiles={6} />
+        ) : !data ? (
           // A failed read is never shown as zero progress.
           <div className="px-2 py-12 text-center">
             <p className="type-section">Couldn’t load your progress</p>

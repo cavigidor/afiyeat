@@ -1,11 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { RowsSkeleton } from '@/components/loading/LoadStates';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { Ban } from 'lucide-react';
 import { toast } from 'sonner';
 import { fetchBlockedUsers, unblockUser } from '@/lib/moderation';
-import { Spinner } from '@/components/ui/spinner';
 
 /**
  * The blocked-accounts list, shown on Profile.
@@ -49,9 +49,7 @@ export function BlockedAccountsCard() {
       </CardHeader>
       <CardContent>
         {isLoading ? (
-          <div className="flex justify-center py-6">
-            <Spinner className="h-5 w-5 animate-spin text-muted-foreground" />
-          </div>
+          <RowsSkeleton rows={2} />
         ) : (
           <div className="space-y-2">
             {blocked.map((entry) => (

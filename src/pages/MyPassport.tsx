@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, RotateCw } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
+import { StaleNotice, StatsSkeleton } from '@/components/loading/LoadStates';
 import { BadgeArt } from '@/components/achievements/BadgeArt';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGoBack } from '@/hooks/useGoBack';
@@ -111,9 +111,10 @@ export default function MyPassport() {
           </div>
         </div>
 
+        {isError && data && <StaleNotice onRetry={() => void refetch()} />}
         {authLoading || isLoading ? (
-          <div className="flex justify-center py-16" data-testid="passport-loading"><Spinner className="h-6 w-6 animate-spin text-primary" /></div>
-        ) : isError || !data ? (
+          <div data-testid="passport-loading"><StatsSkeleton /></div>
+        ) : !data ? (
           // A failed read is never shown as zero.
           <div className="px-2 py-12 text-center" data-testid="passport-error">
             <p className="type-section">Couldn’t load your Passport</p>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RowsSkeleton } from '@/components/loading/LoadStates';
 import { Link, Navigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EyeOff, Eye, ShieldAlert, ShieldCheck, UserX, UserCheck, X } from 'lucide-react';
@@ -112,9 +113,11 @@ export default function Moderation() {
   });
 
   if (authLoading || (user && roleLoading)) {
+    // CP20: the page's frame and the shape of what's coming, not a page spinner.
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container max-w-2xl px-4 py-4 sm:px-6 sm:py-8"><RowsSkeleton rows={5} /></main>
       </div>
     );
   }
@@ -166,9 +169,7 @@ export default function Moderation() {
         </Tabs>
 
         {isLoading ? (
-          <div className="flex justify-center py-12">
-            <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
-          </div>
+          <RowsSkeleton rows={4} thumb={false} />
         ) : reports.length === 0 ? (
           <Card>
             <CardContent className="p-8 text-center text-muted-foreground">

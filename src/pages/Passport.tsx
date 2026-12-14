@@ -4,6 +4,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { LoadFailure } from '@/components/loading/LoadStates';
 import { Copy, Share2, Check, Stamp } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
@@ -41,7 +42,7 @@ const REFERRAL_STATUS_LABEL: Record<ReferralStatus, string> = {
 export default function Passport() {
   const { user } = useAuth();
 
-  const { data: summary, isLoading } = useQuery({
+  const { data: summary, isLoading, isError: summaryFailed, refetch: refetchSummary } = useQuery({
     queryKey: ['passport-summary', user?.id],
     queryFn: fetchPassportSummary,
     enabled: !!user,
@@ -107,8 +108,11 @@ export default function Passport() {
           </p>
         </div>
 
-        {isLoading ? (
+        {isLoading || !user ? (
           <Skeleton className="h-40 w-full rounded-xl" />
+        ) : summaryFailed && !summary ? (
+          // CP20: a failed read is never "0 friends joined".
+          <LoadFailure what="your invites" onRetry={() => void refetchSummary()} />
         ) : (
           <Card>
             <CardContent className="p-5 space-y-5">

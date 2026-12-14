@@ -83,7 +83,12 @@ export interface RestaurantFields {
   visitedAt?: string | null;
 }
 
-export async function saveRestaurant(userId: string, item: ItemBasics, fields: RestaurantFields): Promise<SaveResult> {
+export async function saveRestaurant(
+  userId: string,
+  item: ItemBasics,
+  fields: RestaurantFields,
+  photoOptions?: Pick<AttachOptions, 'onProgress'>,
+): Promise<SaveResult> {
   try {
     const duplicate = await isDuplicateRestaurant(userId, {
       name: item.name,
@@ -124,7 +129,7 @@ export async function saveRestaurant(userId: string, item: ItemBasics, fields: R
     // Fetch Apple's details into the short-lived cache now, so the new
     // place appears on lists and maps straight away.
     if (restaurant.apple_place_id) void resolveApplePlaces([restaurant.apple_place_id]);
-    const photos = await uploadRestaurantPhotos(userId, restaurant.id, fields.photos ?? []);
+    const photos = await uploadRestaurantPhotos(userId, restaurant.id, fields.photos ?? [], photoOptions);
     // The place is saved either way; a Cuisine that couldn't be saved is only warned about.
     const detailsFailed = fields.cuisine?.trim() ? !(await saveRestaurantCuisine(userId, restaurant.id, fields.cuisine)) : false;
     return { status: 'saved', id: restaurant.id, photos, ...(detailsFailed ? { detailsFailed } : {}) };

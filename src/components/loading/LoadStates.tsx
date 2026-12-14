@@ -3,10 +3,55 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 /**
- * CP20A (proposed loading): quiet placeholders shaped like the content they stand in for, and failure
- * states that never look like an empty list. No minimum duration: callers swap in real content as soon as
- * it's there. The pulse stops under Reduce Motion.
+ * CP20 native-feeling loading: quiet placeholders shaped like the content they stand in for, and failure
+ * states that never look like an empty list or zero. No minimum duration: real content replaces them as
+ * soon as it's there. The pulse stops under Reduce Motion.
  */
+import type { ReactNode } from 'react';
+
+/** The parts of a TanStack query result the loading states need. */
+export interface QueryLike {
+  isLoading: boolean;
+  isError: boolean;
+  /** 0 until the query has succeeded at least once. */
+  dataUpdatedAt: number;
+  refetch: () => unknown;
+}
+
+/**
+ * Where a query stands, for screens to tell apart loading, a failed first load (never "empty"), and a
+ * failed refresh of content already shown (keep it, say so). `pending` covers waiting for the account.
+ */
+export function loadPhase(q: QueryLike, pending = false): { phase: 'loading' | 'failed' | 'ready'; refreshFailed: boolean } {
+  if (pending || q.isLoading) return { phase: 'loading', refreshFailed: false };
+  if (q.isError && !q.dataUpdatedAt) return { phase: 'failed', refreshFailed: false };
+  return { phase: 'ready', refreshFailed: q.isError };
+}
+
+/**
+ * The common case in one place: skeleton while loading, an error with Try again if the first load
+ * failed, otherwise the content - with a small notice if a background refresh failed (personal content
+ * only; permission-dependent screens must hide content instead, see `hideOnError`).
+ */
+export function QueryBoundary({ query, pending, what, skeleton, hideOnError, children }: {
+  query: QueryLike;
+  pending?: boolean;
+  what: string;
+  skeleton: ReactNode;
+  /** Guest/shared content: a failed refresh can't re-verify access, so show the failure, not old data. */
+  hideOnError?: boolean;
+  children: ReactNode;
+}) {
+  const { phase, refreshFailed } = loadPhase(query, pending);
+  if (phase === 'loading') return <>{skeleton}</>;
+  if (phase === 'failed' || (hideOnError && query.isError)) return <LoadFailure what={what} onRetry={() => void query.refetch()} />;
+  return (
+    <>
+      {refreshFailed && <div className="mb-2"><StaleNotice onRetry={() => void query.refetch()} /></div>}
+      {children}
+    </>
+  );
+}
 export function Bone({ className }: { className?: string }) {
   return <div aria-hidden className={cn('rounded-md bg-muted animate-pulse motion-reduce:animate-none', className)} />;
 }
@@ -67,6 +112,49 @@ export function ListDetailSkeleton() {
   );
 }
 
+/** A stats page (My Passport, Achievements): a headline number, a grid of tiles, then rows. */
+export function StatsSkeleton({ tiles = 4 }: { tiles?: number }) {
+  return (
+    <div className="space-y-5" role="status" aria-label="Loading" data-testid="stats-skeleton">
+      <div className="space-y-2">
+        <Bone className="h-9 w-28" />
+        <Bone className="h-3 w-40" />
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        {Array.from({ length: tiles }, (_, i) => <Bone key={i} className="h-20 rounded-2xl" />)}
+      </div>
+      <RowsSkeleton rows={3} thumb={false} />
+    </div>
+  );
+}
+
+/** A profile: avatar and counts, then a card of fields. */
+export function ProfileSkeleton() {
+  return (
+    <div className="space-y-6" role="status" aria-label="Loading" data-testid="profile-skeleton">
+      <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
+        <Bone className="h-20 w-20 rounded-full sm:h-24 sm:w-24" />
+        <div className="flex gap-4">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex min-w-[4.5rem] flex-col items-center gap-1.5">
+              <Bone className="h-6 w-8" />
+              <Bone className="h-3 w-14" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-4 rounded-xl border bg-card p-4">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="space-y-2">
+            <Bone className="h-3 w-20" />
+            <Bone className="h-10 w-full" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Explore before the account is known: the search bar, filters and the map area. */
 export function ExploreSkeleton() {
   return (
@@ -98,12 +186,31 @@ export function LoadFailure({ what, onRetry, className }: { what: string; onRetr
 }
 
 /** Personal content stays on screen when a background refresh fails; this says so, with a retry. */
-export function StaleNotice({ onRetry }: { onRetry: () => void }) {
+export function StaleNotice({ onRetry, message }: { onRetry: () => void; message?: string }) {
   const offline = isOffline();
   return (
     <div role="status" className="flex items-center justify-between gap-2 rounded-xl bg-secondary px-3 py-1.5" data-testid="stale-notice">
-      <span className="type-meta">{offline ? 'Offline. Showing what’s already loaded.' : 'Couldn’t refresh. Showing what’s already loaded.'}</span>
+      <span className="type-meta">{message ?? (offline ? 'Offline. Showing what’s already loaded.' : 'Couldn’t refresh. Showing what’s already loaded.')}</span>
       <Button variant="ghost" size="sm" className="min-h-11 shrink-0 text-primary" onClick={onRetry}>Retry</Button>
+    </div>
+  );
+}
+
+/** A number that isn't known yet (loading or failed): never shown as 0. */
+export function StatValue({ value, known, className }: { value: number | string; known: boolean; className?: string }) {
+  if (known) return <span className={className}>{value}</span>;
+  return (
+    <span className={cn('inline-block h-[1em] w-6 rounded-md bg-muted align-middle animate-pulse motion-reduce:animate-none', className)} data-testid="stat-pending">
+      <span className="sr-only">Not loaded</span>
+    </span>
+  );
+}
+
+/** Work whose progress can't be measured: a moving segment (a dim full bar under Reduce Motion). */
+export function IndeterminateBar({ className }: { className?: string }) {
+  return (
+    <div className={cn('h-1 overflow-hidden rounded-full bg-muted', className)} aria-hidden>
+      <div className="h-full w-1/3 rounded-full bg-primary/70 animate-indeterminate motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-40" data-indeterminate />
     </div>
   );
 }

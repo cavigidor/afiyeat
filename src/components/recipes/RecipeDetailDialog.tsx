@@ -1,3 +1,4 @@
+import { FadeImg } from '@/components/shared/FadeImg';
 import {
   Dialog,
   DialogContent,
@@ -16,7 +17,6 @@ import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { ShareButton } from '@/components/sharing/ShareButton';
 import { SITE_URL } from '@/lib/site';
-import { Spinner } from '@/components/ui/spinner';
 
 interface RecipeDetailDialogProps {
   recipe: Recipe | null;
@@ -123,11 +123,9 @@ export function RecipeDetailDialog({
               {/* Image */}
               <div className="relative aspect-video bg-muted rounded-lg overflow-hidden">
                 {imageLoading ? (
-                  <div className="w-full h-full flex items-center justify-center">
-                    <Spinner className="h-12 w-12 animate-spin text-muted-foreground/30" />
-                  </div>
+                  <div className="w-full h-full" aria-hidden data-testid="photo-placeholder" />
                 ) : imageUrl ? (
-                  <img
+                  <FadeImg
                     src={imageUrl}
                     alt={recipe.title}
                     className="w-full h-full object-cover"

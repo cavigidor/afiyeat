@@ -34,7 +34,8 @@ import type { ManagedListStatus } from '@/hooks/useListStatusManagement';
 import { getPriceSortValue, getRatingSortValue } from '@/lib/customListValues';
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { SharedListPreview } from '@/components/sharing/SharedListPreview';
-import { Spinner } from '@/components/ui/spinner';
+import { ListDetailSkeleton, LoadFailure, RowsSkeleton } from '@/components/loading/LoadStates';
+import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
 
 type SortBy = 'name' | 'price_asc' | 'price_desc' | 'rating_desc';
 
@@ -142,7 +143,7 @@ export default function PublicListDetail() {
   // CP4: save one of someone else's items to your own lists.
   const [saving, setSaving] = useState<QuickSaveItem | null>(null);
 
-  const { data: ownerProfile, isLoading: loadingProfile } = useQuery({
+  const { data: ownerProfile, isLoading: loadingProfile, isError: profileFailed, refetch: refetchProfile } = useQuery({
     queryKey: ['public-list-owner', user?.id, userId],
     queryFn: () => fetchOwnerProfile(userId!),
     enabled: !!userId && !!user,
@@ -156,7 +157,7 @@ export default function PublicListDetail() {
 
   const canView = isOwnList || !ownerProfile?.is_private || followStatus === 'accepted';
 
-  const { data: list, isLoading: loadingList } = useQuery({
+  const { data: list, isLoading: loadingList, isError: listFailed, refetch: refetchList } = useQuery({
     // Per viewer, and re-checked on every visit: what may be seen depends on who asks (row-level
     // security), and the owner can make the list private at any time.
     queryKey: ['public-list', user?.id, listId, userId],
@@ -165,7 +166,7 @@ export default function PublicListDetail() {
     staleTime: 0,
   });
 
-  const { data: items = [], isLoading: loadingItems } = useQuery({
+  const { data: items = [], isLoading: loadingItems, isError: itemsFailed, refetch: refetchItems } = useQuery({
     queryKey: ['public-list-items', user?.id, listId],
     queryFn: () => fetchItems(listId!),
     enabled: !!listId && !!list,
@@ -236,10 +237,18 @@ export default function PublicListDetail() {
     return <SharedListPreview listId={listId} />;
   }
 
-  if (authLoading || loadingProfile || (canView && loadingList)) {
+  // CP20: the list's shape while it loads. Someone else's list depends on their privacy, follows and
+  // blocks, so any failed read (including a background refresh) replaces what was shown with the failure.
+  if (authLoading || loadingProfile || (canView && loadingList) || profileFailed || (canView && listFailed)) {
+    const failed = profileFailed || listFailed;
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container px-4 pt-4 sm:px-6 lg:px-8">
+          {failed
+            ? <LoadFailure what="this list" onRetry={() => void (profileFailed ? refetchProfile() : refetchList())} />
+            : <ListDetailSkeleton />}
+        </main>
       </div>
     );
   }
@@ -316,7 +325,7 @@ export default function PublicListDetail() {
             <div className="min-w-0">
               <h1 className="type-title truncate">{list.name}</h1>
               <p className="text-xs text-muted-foreground">
-                {items.length} item{items.length === 1 ? '' : 's'} · by {ownerLabel}
+                {loadingItems || itemsFailed ? '' : `${items.length} item${items.length === 1 ? '' : 's'} · `}by {ownerLabel}
               </p>
             </div>
           </div>
@@ -393,9 +402,9 @@ export default function PublicListDetail() {
 
               <TabsContent value={activeStatusId ?? ''}>
                 {loadingItems ? (
-                  <div className="flex justify-center py-8">
-                    <Spinner className="h-6 w-6 animate-spin text-primary" />
-                  </div>
+                  viewMode === 'list' ? <RowsSkeleton /> : <CardGridSkeleton count={4} />
+                ) : itemsFailed ? (
+                  <LoadFailure what="the items" onRetry={() => void refetchItems()} />
                 ) : currentItems.length === 0 ? (
                   <div className="text-center py-12 text-muted-foreground">
                     <span className="text-3xl mb-2 block opacity-50">{list.icon}</span>

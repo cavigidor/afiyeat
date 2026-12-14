@@ -5,7 +5,7 @@ import { Bell, UserPlus, MessageCircle, Plus } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
-import { Spinner } from '@/components/ui/spinner';
+import { QueryBoundary, RowsSkeleton } from '@/components/loading/LoadStates';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePendingRequests } from '@/lib/followRequests';
 import { fetchActivity, type ActivityItem } from '@/lib/activity';
@@ -76,24 +76,17 @@ export default function Activity() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const { data: requests = [] } = usePendingRequests(user?.id);
-  const { data: feed = [], isLoading } = useQuery({
+  const feedQuery = useQuery({
     queryKey: ['activity', user?.id],
     queryFn: () => fetchActivity(user!.id),
     enabled: !!user,
     staleTime: 60 * 1000,
   });
+  const feed = feedQuery.data ?? [];
 
   useEffect(() => {
     if (!authLoading && !user) navigate('/auth');
   }, [user, authLoading, navigate]);
-
-  if (authLoading || !user) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -110,18 +103,17 @@ export default function Activity() {
           </Button>
         </div>
 
-        {requests.length > 0 && <FollowRequestsCard userId={user.id} requests={requests} />}
+        {user && requests.length > 0 && <FollowRequestsCard userId={user.id} requests={requests} />}
 
         {/* What people you follow saved lately - on Home until CP3 folded Home into Explore. */}
-        <CircleSection inviteWhenEmpty={false} />
+        {user && <CircleSection inviteWhenEmpty={false} />}
 
         <section className="space-y-3" aria-label="Recent activity">
           {requests.length > 0 && <h2 className="text-lg font-semibold">Recent</h2>}
-          {isLoading ? (
-            <div className="flex justify-center py-12">
-              <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : feed.length === 0 ? (
+          {/* CP20: rows while loading (also while the account is checked); a failed load is an error, not
+              "Nothing new yet"; a failed refresh keeps the feed with a notice. */}
+          <QueryBoundary query={feedQuery} pending={authLoading || !user} what="your activity" skeleton={<RowsSkeleton rows={5} />}>
+          {feed.length === 0 ? (
             /* CP16: an open empty state (no card, no icon disc), one filled action. */
             <div className="px-2 py-12 text-center">
               <Bell className="mx-auto mb-3 h-7 w-7 text-muted-foreground" strokeWidth={1.5} aria-hidden />
@@ -141,6 +133,7 @@ export default function Activity() {
               ))}
             </ul>
           )}
+          </QueryBoundary>
         </section>
       </main>
     </div>

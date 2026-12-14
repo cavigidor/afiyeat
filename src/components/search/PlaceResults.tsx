@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Plus, SearchX } from 'lucide-react';
+import { LoadFailure } from '@/components/loading/LoadStates';
 import { usePlaceAutocomplete, type PlaceResult } from '@/hooks/usePlaceAutocomplete';
 import type { ExplorePlace } from '@/components/explore/ExplorePlaceCard';
 import { emojiForPlace } from '@/lib/discovery';
@@ -28,7 +29,7 @@ function toExplorePlace(p: PlaceResult): ExplorePlace {
 export function PlaceResults({ query, onSave }: { query: string; onSave: (place: ExplorePlace) => void }) {
   // onSelect isn't used: the hook's select flow is built for filling a form
   // field, and here a tap goes straight to "save to a list".
-  const { setSearchQuery, searchResults, searching, noResults } = usePlaceAutocomplete({
+  const { setSearchQuery, searchResults, searching, noResults, searchFailed, retrySearch } = usePlaceAutocomplete({
     kind: 'any',
     onSelect: () => {},
   });
@@ -44,16 +45,18 @@ export function PlaceResults({ query, onSave }: { query: string; onSave: (place:
       <div className="space-y-2" aria-hidden>
         {[0, 1, 2].map((i) => (
           <div key={i} className="flex items-center gap-3 rounded-xl border bg-card p-3">
-            <div className="h-10 w-10 rounded-lg bg-muted animate-pulse" />
+            <div className="h-10 w-10 rounded-lg bg-muted animate-pulse motion-reduce:animate-none" />
             <div className="flex-1 space-y-2">
-              <div className="h-3.5 w-2/5 rounded bg-muted animate-pulse" />
-              <div className="h-3 w-4/5 rounded bg-muted/70 animate-pulse" />
+              <div className="h-3.5 w-2/5 rounded bg-muted animate-pulse motion-reduce:animate-none" />
+              <div className="h-3 w-4/5 rounded bg-muted/70 animate-pulse motion-reduce:animate-none" />
             </div>
           </div>
         ))}
       </div>
     );
   }
+
+  if (searchFailed) return <LoadFailure what="places" onRetry={retrySearch} />;
 
   if (noResults) {
     return (

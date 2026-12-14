@@ -17,13 +17,12 @@ import type { ManagedListStatus } from '@/hooks/useListStatusManagement';
 import { blockedByContentFilter } from '@/lib/contentFilter';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { useProposedLoading } from '@/lib/loadingStyle';
 import { DetailsFields } from '@/components/lists/v2/DetailsFields';
 import { NAME_LABELS, visibleFields, type FieldDef } from '@/lib/presetFields';
 import { clearDetailsDraft, readDetailsDraft, saveDetailsDraft, saveItemValues, validateValues, type FieldValue, type ItemValues } from '@/lib/itemDetails';
 import { presetForIcon } from '@/lib/listPresets';
 import { isSharedList, removeSharedPhotoRecords, saveSharedItemChanges, SharedItemConflict, type SharedItem, type SharedStatus } from '@/lib/sharedLists';
-import { EditorAlert, EditorShell, PriceSegments, Stepper } from '@/components/editor/CompactEditor';
+import { EditorAlert, EditorShell, PriceSegments, Stepper, useSaveProgress } from '@/components/editor/CompactEditor';
 import { LocationPage, NotesPage, NumberField, PhotosPage } from '@/components/editor/EditorParts';
 import { EditorFields } from '@/components/editor/EditorFields';
 import { PRICE_LABELS, notesSummary, photoSummary, snapshot } from '@/components/editor/editorPages';
@@ -97,10 +96,8 @@ export function AddCustomListItemDialog({
   const detailFields = shared ? null : fields;
   const bucket = shared ? 'shared-list-images' : 'custom-list-images';
   const [loading, setLoading] = useState(false);
-  // CP20A (proposed loading): real photo progress for the editor's own status line.
-  const proposed = useProposedLoading();
-  const [upload, setUpload] = useState<{ finished: number; total: number } | null>(null);
-  const photoProgress = proposed ? { onProgress: (finished: number, total: number) => setUpload({ finished, total }) } : undefined;
+  // CP20: real photo progress for the editor's own status line.
+  const { photoProgress, savingStatus, resetProgress } = useSaveProgress();
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -263,7 +260,7 @@ export function AddCustomListItemDialog({
       if (texts.length && blockedByContentFilter(...texts)) return;
     }
     setLoading(true);
-    setUpload(null);
+    resetProgress();
     setSaveError(null);
     try {
       let photos: PhotoUploadResult = { uploaded: 0, failed: 0 };
@@ -357,7 +354,7 @@ export function AddCustomListItemDialog({
       setSaveError(isEditing ? 'Couldn’t save your changes. Check your connection and try again.' : 'Couldn’t add it. Check your connection and try again.');
     } finally {
       setLoading(false);
-      setUpload(null);
+      resetProgress();
     }
   };
 
@@ -405,9 +402,7 @@ export function AddCustomListItemDialog({
       saveLabel={isEditing ? 'Save' : 'Add'}
       onSave={() => void handleSubmit()}
       saving={loading}
-      savingStatus={!upload || upload.finished >= upload.total ? undefined
-        : upload.total > 1 ? { label: `Uploading ${upload.finished + 1} of ${upload.total}`, progress: upload.finished / upload.total }
-        : { label: 'Uploading photo…' }}
+      savingStatus={savingStatus}
       dirty={dirty && !detailsRetry}
       pages={pages}
       pageId={page}

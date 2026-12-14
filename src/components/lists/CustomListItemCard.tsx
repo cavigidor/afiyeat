@@ -1,4 +1,5 @@
 import { cardAddress } from '@/lib/appleMaps';
+import { FadeImg } from '@/components/shared/FadeImg';
 import { memo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -19,7 +20,6 @@ import type { CustomList } from './CreateListDialog';
 import type { CustomListItem } from './AddCustomListItemDialog';
 import type { ManagedListStatus } from '@/hooks/useListStatusManagement';
 import type { ManagedListType } from '@/hooks/useListTypeManagement';
-import { Spinner } from '@/components/ui/spinner';
 
 function formatPrice(item: CustomListItem, list: CustomList): string | null {
   if (!list.show_price) return null;
@@ -59,17 +59,15 @@ function CustomListItemCardImpl({ item, list, statuses, types = [], onEdit, onDe
       {showImageArea && (
         <div className="relative aspect-video bg-muted overflow-hidden">
           {imageLoading ? (
-            <div className="w-full h-full flex items-center justify-center bg-secondary">
-              <Spinner className="h-8 w-8 animate-spin text-muted-foreground/50" />
-            </div>
+            <div className="w-full h-full" aria-hidden data-testid="photo-placeholder" />
           ) : !showFallback ? (
-            <img
+            <FadeImg
               src={firstImage}
               alt={item.name}
               onError={() => setImgFailed(true)}
               loading="lazy"
               decoding="async"
-              className="w-full h-full object-cover transition-transform group-hover:scale-105"
+              className="w-full h-full object-cover transition-[opacity,transform] group-hover:scale-105"
             />
           ) : (
             <div

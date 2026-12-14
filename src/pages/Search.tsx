@@ -5,7 +5,6 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { Search as SearchIcon, X, ArrowLeft } from 'lucide-react';
-import { Spinner } from '@/components/ui/spinner';
 import { PlaceResults } from '@/components/search/PlaceResults';
 import { PeopleResults } from '@/components/search/PeopleResults';
 import { ListResults } from '@/components/search/ListResults';
@@ -52,14 +51,6 @@ export default function Search() {
     }, 400);
     return () => clearTimeout(id);
   }, [query, type, setParams]);
-
-  if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
 
   const trimmed = query.trim();
   const hint = TYPES.find((t) => t.id === type)?.hint;

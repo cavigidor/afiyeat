@@ -8,8 +8,6 @@ import { ChevronLeft, Search, UserPlus } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Spinner } from '@/components/ui/spinner';
-import { useProposedLoading } from '@/lib/loadingStyle';
 import { LoadFailure, RowsSkeleton } from '@/components/loading/LoadStates';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { ListGlyph } from '@/components/lists/v2/ListGlyph';
@@ -72,7 +70,6 @@ const NotAvailable = ({ what }: { what: string }) => (
 
 /** /people?q=: find people who chose to be visible without an account. */
 export function GuestPeoplePage() {
-  const proposed = useProposedLoading();
   const [params, setParams] = useSearchParams();
   const initial = params.get('q') ?? '';
   const [text, setText] = useState(initial);
@@ -103,7 +100,7 @@ export function GuestPeoplePage() {
       {!query ? (
         <p className="type-meta px-1">Type at least 2 letters. Only people who share their profile publicly appear here.</p>
       ) : results.isLoading ? (
-        (proposed ? <RowsSkeleton rows={4} /> : <div className="flex justify-center py-10"><Spinner className="h-6 w-6 animate-spin text-muted-foreground" /></div>)
+        <RowsSkeleton rows={4} />
       ) : results.error instanceof GuestUnavailableError ? (
         <GuestUnavailable />
       ) : results.isError ? (
@@ -133,7 +130,6 @@ export function GuestPeoplePage() {
 
 /** /u/:userId without an account: the name, avatar and the lists the owner chose. */
 export function GuestProfilePage() {
-  const proposed = useProposedLoading();
   const { userId } = useParams<{ userId: string }>();
   const { ask, prompt } = useGuestAuthPrompt();
   const profile = useInfiniteQuery({
@@ -154,7 +150,7 @@ export function GuestProfilePage() {
   return (
     <Shell>
       {profile.isLoading ? (
-        (proposed ? <RowsSkeleton rows={4} /> : <div className="flex justify-center py-16"><Spinner className="h-6 w-6 animate-spin text-muted-foreground" /></div>)
+        <RowsSkeleton rows={4} />
       ) : profile.error instanceof GuestUnavailableError ? (
         <GuestUnavailable />
       ) : profile.isError ? (
@@ -221,7 +217,6 @@ export function GuestProfilePage() {
  * without saying which (CP17.1: no fallback to the older share preview).
  */
 export function GuestListPage() {
-  const proposed = useProposedLoading();
   const { userId, listId } = useParams<{ userId: string; listId: string }>();
   const { ask, prompt } = useGuestAuthPrompt();
   const list = useInfiniteQuery({
@@ -240,11 +235,11 @@ export function GuestListPage() {
   const items = list.data?.pages.flatMap((p) => p?.items ?? []) ?? [];
 
   if (list.isLoading) {
-    return <Shell>{proposed ? <RowsSkeleton /> : <div className="flex justify-center py-16"><Spinner className="h-6 w-6 animate-spin text-muted-foreground" /></div>}</Shell>;
+    return <Shell><RowsSkeleton /></Shell>;
   }
-  // CP20A proposed: when access can't be re-verified (a failed refresh), show the failure, never the
-  // guest list that was loaded earlier.
-  if (proposed && list.isError && !(list.error instanceof GuestUnavailableError)) {
+  // CP20: when access can't be re-verified (a failed refresh), show the failure, never the guest list
+  // that was loaded earlier.
+  if (list.isError && !(list.error instanceof GuestUnavailableError)) {
     return <Shell><LoadFailure what="this list" onRetry={() => void list.refetch()} /><GuestFooter /></Shell>;
   }
   if (!first) return <Shell><GuestSignInInvite what="list" /><GuestFooter /></Shell>;

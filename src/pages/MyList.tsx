@@ -19,6 +19,7 @@ import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
 import { RestaurantCard } from '@/components/restaurants/RestaurantCard';
 import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
+import { loadPhase, LoadFailure, RowsSkeleton, StaleNotice, StatValue } from '@/components/loading/LoadStates';
 import { hapticSuccess, hapticWarning } from '@/lib/haptics';
 import { RestaurantListRow } from '@/components/restaurants/RestaurantListRow';
 import { RestaurantDetailDialog, type DetailRestaurant } from '@/components/restaurants/RestaurantDetailDialog';
@@ -32,7 +33,6 @@ import type { RestaurantSortBy } from '@/hooks/useRestaurantListControls';
 import { toast } from 'sonner';
 import { LocationDeniedDialog } from '@/components/shared/LocationDeniedDialog';
 import { NearMeButton } from '@/components/shared/NearMeButton';
-import { Spinner } from '@/components/ui/spinner';
 
 interface Restaurant {
   id: string;
@@ -116,11 +116,15 @@ export default function MyList() {
     }
   }, [user, authLoading, navigate]);
 
-  const { data: restaurants = [], isLoading: loading } = useQuery({
+  const restaurantsQuery = useQuery({
     queryKey: ['restaurants', user?.id],
     queryFn: () => fetchMyRestaurants(user!.id),
     enabled: !!user,
   });
+  const { data: restaurants = [] } = restaurantsQuery;
+  // CP20: loading covers waiting for the account too; a failed first load is an error, never "no places".
+  const { phase, refreshFailed } = loadPhase(restaurantsQuery, authLoading);
+  const loading = phase === 'loading';
   const [surpriseOpen, setSurpriseOpen] = useState(false);
   // CP14: /my-list?item=<id> (Surprise Me's "View item") opens that place's details, on its own tab.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -268,14 +272,6 @@ export default function MyList() {
     }
   };
 
-  if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
@@ -317,7 +313,7 @@ export default function MyList() {
             <ListGlyph icon={MY_RESTAURANTS_GLYPH} size="lg" />
             <div className="min-w-0 flex-1">
               <h1 className="type-title">My Restaurants</h1>
-              <p className="type-meta">{toGoList.length} to go · {wentToList.length} been there</p>
+              <p className="type-meta">{phase === 'ready' ? `${toGoList.length} to go · ${wentToList.length} been there` : '\u00a0'}</p>
             </div>
           </div>
         </div>
@@ -400,20 +396,23 @@ export default function MyList() {
                   />
                 </div>
 
+                {refreshFailed && <div className="mb-3"><StaleNotice onRetry={() => void restaurantsQuery.refetch()} /></div>}
                 <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'to_go' | 'went_to')}>
                   <TabsList className="mb-3 grid w-full grid-cols-2">
-                    <TabsTrigger value="to_go" className="gap-1.5" aria-label={`To Go, ${toGoList.length}`}>
-                      To Go <span className="tabular-nums opacity-80">{toGoList.length}</span>
+                    <TabsTrigger value="to_go" className="gap-1.5" aria-label={phase === 'ready' ? `To Go, ${toGoList.length}` : 'To Go'}>
+                      To Go <StatValue known={phase === 'ready'} value={toGoList.length} className="tabular-nums opacity-80" />
                     </TabsTrigger>
-                    <TabsTrigger value="went_to" className="gap-1.5" aria-label={`Been There, ${wentToList.length}`}>
-                      Been There <span className="tabular-nums opacity-80">{wentToList.length}</span>
+                    <TabsTrigger value="went_to" className="gap-1.5" aria-label={phase === 'ready' ? `Been There, ${wentToList.length}` : 'Been There'}>
+                      Been There <StatValue known={phase === 'ready'} value={wentToList.length} className="tabular-nums opacity-80" />
                     </TabsTrigger>
                   </TabsList>
 
                   <TabsContent value="to_go">
                     {loading ? (
-                      <CardGridSkeleton count={3} />
-                    ) :toGoList.length === 0 ? (
+                      viewMode === 'list' ? <RowsSkeleton rows={4} /> : <CardGridSkeleton count={3} />
+                    ) : phase === 'failed' ? (
+                      <LoadFailure what="your places" onRetry={() => void restaurantsQuery.refetch()} />
+                    ) : toGoList.length === 0 ? (
                       <div className="text-center py-10 text-muted-foreground">
                         <Clock className="h-7 w-7 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
                         <p className="type-body">No restaurants on your to-go list yet</p>
@@ -464,8 +463,10 @@ export default function MyList() {
 
                   <TabsContent value="went_to">
                     {loading ? (
-                      <CardGridSkeleton count={3} />
-                    ) :wentToList.length === 0 ? (
+                      viewMode === 'list' ? <RowsSkeleton rows={4} /> : <CardGridSkeleton count={3} />
+                    ) : phase === 'failed' ? (
+                      <LoadFailure what="your places" onRetry={() => void restaurantsQuery.refetch()} />
+                    ) : wentToList.length === 0 ? (
                       <div className="text-center py-10 text-muted-foreground">
                         <Check className="h-7 w-7 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
                         <p className="type-body">You haven't been to any restaurants yet</p>

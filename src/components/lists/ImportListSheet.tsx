@@ -6,7 +6,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Spinner } from '@/components/ui/spinner';
+import { Bone, StaleNotice } from '@/components/loading/LoadStates';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 import { fetchAddDestinations } from '@/lib/addDestinations';
@@ -359,6 +359,11 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                     <option value="new">New {preset.label} list</option>
                     {compatible.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
                   </select>
+                  {/* CP20: say when your lists couldn't be loaded, rather than offering only "New list". */}
+                  {destinations.isLoading && <Bone className="h-3 w-40" />}
+                  {destinations.isError && (
+                    <StaleNotice message="Couldn’t load your lists to import into." onRetry={() => void destinations.refetch()} />
+                  )}
                   {destKey === 'new' && (
                     <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={preset.suggestedName} maxLength={60} aria-label="New list name" className="h-11 rounded-xl" />
                   )}
@@ -370,9 +375,9 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                 <section className="space-y-2" aria-label="Statuses">
                   <p className="text-sm font-medium">Statuses</p>
                   {destInfo.isLoading ? (
-                    <p className="text-xs text-muted-foreground">Loading the list’s statuses…</p>
+                    <Bone className="h-11 w-full rounded-lg" />
                   ) : destInfo.isError ? (
-                    <p role="alert" className="text-xs text-destructive">Couldn’t load this list. Check your connection.</p>
+                    <StaleNotice message="Couldn’t load this list’s statuses." onRetry={() => void destInfo.refetch()} />
                   ) : (
                     <>
                       <label className="flex items-center justify-between gap-2 text-sm">
@@ -447,9 +452,8 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
             <SheetTitle className="type-title">Importing…</SheetTitle>
             <SheetDescription>{progress.done} of {progress.total}</SheetDescription>
             <div className="mx-auto h-2 w-full max-w-xs overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
-              <div className="h-full bg-primary transition-[width]" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
+              <div className="h-full bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
             </div>
-            <Spinner className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
             {/* CP15: stopping never undoes anything; items already on their way may still be saved. */}
             <Button variant="outline" className="rounded-full" onClick={() => { stopRequested.current = true; setStopping(true); }} disabled={stopping}>
               {stopping ? 'Stopping…' : 'Stop'}

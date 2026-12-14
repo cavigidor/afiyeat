@@ -3,7 +3,7 @@
 // scrolls away, a bounded body that scrolls only when it must (small phones, big text, keyboard open),
 // and secondary editors (notes, photos, details, location) that open as subpages inside the same screen
 // so nothing typed is lost. All state stays with the editor that uses these parts.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PageCtx } from './editorPages';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ChevronLeft, ChevronRight, CircleAlert, Minus, Plus, X } from 'lucide-react';
@@ -11,9 +11,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
-import { useProposedLoading } from '@/lib/loadingStyle';
 
 export interface EditorPage { id: string; title: string; content: ReactNode }
 
@@ -28,7 +26,7 @@ interface EditorShellProps {
   onSave: () => void;
   saving?: boolean;
   /**
-   * CP20A (proposed loading): what the pending save is doing, shown in the editor itself. `progress` (0-1)
+   * CP20: what the pending save is doing, shown in the editor itself. `progress` (0-1)
    * only when real progress is known (finished photo uploads); otherwise the bar is indeterminate.
    */
   savingStatus?: { label: string; progress?: number };
@@ -52,7 +50,6 @@ interface EditorShellProps {
 }
 
 export function EditorShell({ open, onClose, title, saveLabel = 'Save', saveAriaLabel, onSave, saving, savingStatus, saveDisabled, dirty, children, pages = [], banner, takeover, description, testId, pageId: pageProp, onPageChange }: EditorShellProps) {
-  const proposed = useProposedLoading();
   const [innerPage, setInnerPage] = useState<string | null>(null);
   const pageId = pageProp !== undefined ? pageProp : innerPage;
   const setPageId = (id: string | null) => { setInnerPage(id); onPageChange?.(id); };
@@ -102,11 +99,11 @@ export function EditorShell({ open, onClose, title, saveLabel = 'Save', saveAria
             ) : (
               <button type="button" onClick={onSave} disabled={saving || saveDisabled} data-testid="editor-save" aria-label={saveAriaLabel}
                 className="inline-flex h-11 min-w-[72px] items-center justify-end gap-1.5 rounded-lg px-2 text-base font-semibold text-primary disabled:text-muted-foreground disabled:opacity-60 active-press">
-                {proposed ? (saving ? 'Saving…' : saveLabel) : <>{saving && <Spinner className="h-4 w-4 animate-spin" />}{saveLabel}</>}
+                {saving ? 'Saving…' : saveLabel}
               </button>
             )}
           </header>
-          {proposed && saving && !page && <SaveProgress status={savingStatus ?? { label: 'Saving…' }} />}
+          {saving && !page && <SaveProgress status={savingStatus ?? { label: 'Saving…' }} />}
           <PageCtx.Provider value={{ open: setPageId, close: () => setPageId(null) }}>
             <div ref={bodyRef} data-editor-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
               {page ? page.content : takeover ?? (<>{banner}{children}</>)}
@@ -278,4 +275,18 @@ function SaveProgress({ status }: { status: { label: string; progress?: number }
       </div>
     </div>
   );
+}
+
+/**
+ * CP20: what an editor's save is doing, for EditorShell's status line. `photoProgress` goes to the save
+ * or upload call; the status says "Uploading 2 of 4" only from what the uploader reports as finished
+ * (attached or failed - never counted as uploaded), "Uploading photo…" for one, otherwise "Saving…".
+ */
+export function useSaveProgress() {
+  const [upload, setUpload] = useState<{ finished: number; total: number } | null>(null);
+  const photoProgress = useMemo(() => ({ onProgress: (finished: number, total: number) => setUpload({ finished, total }) }), []);
+  const savingStatus: { label: string; progress?: number } | undefined = !upload || upload.finished >= upload.total ? undefined
+    : upload.total > 1 ? { label: `Uploading ${upload.finished + 1} of ${upload.total}`, progress: upload.finished / upload.total }
+    : { label: 'Uploading photo…' };
+  return { photoProgress, savingStatus, resetProgress: () => setUpload(null) };
 }

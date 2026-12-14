@@ -1,14 +1,13 @@
-// CP20A loading preview - DEMO BUILD ONLY (imported from demoClient.ts, which vite.config.ts swaps in for
-// the real Supabase client only in `--mode demo`). Nothing here can reach a production bundle.
+// Network simulation (CP20) - DEMO BUILD ONLY (imported from demoClient.ts, which vite.config.ts swaps in
+// for the real Supabase client only in `--mode demo`). Nothing here can reach a production bundle.
 //
-// - Simulated network: Fast / Normal / Slow / Offline-or-error, applied to every demo request, photo
-//   signing and photo upload.
-// - A small control to switch the app between the current and the proposed loading behaviour, with
-//   shortcuts to the representative screens.
+// Fast / Normal / Slow / Offline-or-error, applied to every demo request, photo signing and photo upload,
+// so the app's loading, refresh and failure states can be tried. A small panel picks the condition and
+// has shortcuts to representative screens.
 //
 // Opened with ?loading (npm run design:preview -- --loading); the choice is remembered on this device
 // until Reset.
-import { LOADING_STYLE_EVENT, LOADING_STYLE_KEY, type LoadingStyle } from '@/lib/loadingStyle';
+import { queryClient } from '@/lib/queryClient';
 
 export type DemoNetwork = 'fast' | 'normal' | 'slow' | 'offline';
 const NETWORK_KEY = 'afiyeat-demo-network';
@@ -35,12 +34,6 @@ export const uploadLatency = () => { const n = demoNetwork(); return n ? PROFILE
 export const networkFails = () => demoNetwork() === 'offline';
 export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function style(): LoadingStyle { return get(LOADING_STYLE_KEY) === 'proposed' ? 'proposed' : 'current'; }
-function setStyle(s: LoadingStyle) {
-  set(LOADING_STYLE_KEY, s);
-  window.dispatchEvent(new Event(LOADING_STYLE_EVENT));
-}
-
 /** The first demo list with photos (Wines), for the "open a list" and "photos" shortcuts. */
 function photoListPath(): string {
   try {
@@ -55,6 +48,10 @@ const SHORTCUTS: { label: string; hint: string; path: () => string }[] = [
   { label: 'Lists', hint: 'your lists', path: () => '/my-lists' },
   { label: 'A list', hint: 'items and photos', path: photoListPath },
   { label: 'Picks', hint: 'Afiyeat Picks', path: () => '/picks' },
+  { label: 'Places', hint: 'My Restaurants', path: () => '/my-list' },
+  { label: 'Activity', hint: 'friends', path: () => '/activity' },
+  { label: 'Profile', hint: 'stats', path: () => '/profile' },
+  { label: 'Passport', hint: 'My Passport', path: () => '/my-passport' },
 ];
 
 function segmented<T extends string>(name: string, options: [T, string][], value: () => T, onPick: (v: T) => void) {
@@ -97,13 +94,13 @@ function panel() {
   const root = document.createElement('div');
   root.id = 'cp20-loading-preview';
   root.setAttribute('role', 'region');
-  root.setAttribute('aria-label', 'Loading preview (demo only)');
+  root.setAttribute('aria-label', 'Network simulation (demo only)');
   root.style.cssText = 'position:fixed;left:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 64px);z-index:2147483646;width:min(300px,calc(100vw - 16px));background:#191B18f2;color:#fff;border-radius:14px;padding:10px;box-shadow:0 8px 24px #0005;font:12px/1.35 system-ui;display:flex;flex-direction:column;gap:8px;';
 
   const head = document.createElement('div');
   head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
   const title = document.createElement('strong');
-  title.textContent = 'Loading preview · demo';
+  title.textContent = 'Network simulation · demo';
   const body = document.createElement('div');
   body.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
   const toggle = button('Hide', 'Collapse this panel', () => {
@@ -113,7 +110,6 @@ function panel() {
   });
   head.append(title, toggle);
 
-  body.appendChild(segmented<LoadingStyle>('Loading behaviour', [['current', 'Current'], ['proposed', 'Proposed']], style, setStyle));
   body.appendChild(segmented<DemoNetwork>('Network', [['fast', 'Fast'], ['normal', 'Normal'], ['slow', 'Slow'], ['offline', 'Offline']],
     () => demoNetwork() ?? 'normal', (v) => set(NETWORK_KEY, v)));
 
@@ -122,8 +118,10 @@ function panel() {
   // A reload forgets everything loaded in memory, so screens load "for the first time" again.
   actions.append(
     button('Reload', 'Start over: every screen loads for the first time', () => location.reload()),
-    // TanStack Query refetches what's on screen when the page becomes visible: an ordinary background refresh.
-    button('Refresh in background', 'Refetch what is on screen, as when returning to the app', () => document.dispatchEvent(new Event('visibilitychange'))),
+    // What returning to the app after a while does: refetch what's on screen, in the background.
+    button('Refresh in background', 'Refetch what is on screen, as when returning to the app after a while', () => {
+      void queryClient.refetchQueries({ type: 'active' });
+    }),
   );
   body.appendChild(actions);
 
@@ -154,9 +152,9 @@ export function installLoadingPreview() {
     const q = new URLSearchParams(location.search);
     if (q.has('loading')) {
       set(PANEL_KEY, '1');
-      if (!demoNetwork()) set(NETWORK_KEY, 'normal');
-      const s = q.get('loading');
-      if (s === 'proposed' || s === 'current') setStyle(s);
+      const n = q.get('loading');
+      if (n === 'fast' || n === 'normal' || n === 'slow' || n === 'offline') set(NETWORK_KEY, n);
+      else if (!demoNetwork()) set(NETWORK_KEY, 'normal');
     }
   } catch { /* no storage: no panel */ }
   if (get(PANEL_KEY) !== '1') return;

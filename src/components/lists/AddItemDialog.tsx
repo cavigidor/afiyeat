@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { EditorAlert, EditorShell, FieldLabel, PriceSegments, Stepper, SummaryRow } from '@/components/editor/CompactEditor';
+import { EditorAlert, EditorShell, FieldLabel, PriceSegments, Stepper, SummaryRow, useSaveProgress } from '@/components/editor/CompactEditor';
 import { LocationPage, NotesPage, NumberField, PhotosPage } from '@/components/editor/EditorParts';
 import { EditorFields } from '@/components/editor/EditorFields';
 import { PRICE_LABELS, notesSummary, photoSummary, snapshot, useEditorPages } from '@/components/editor/editorPages';
@@ -235,6 +235,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
   const [folderIds, setFolderIds] = useState<string[]>([]);
 
   const [saving, setSaving] = useState(false);
+  const { photoProgress, savingStatus, resetProgress } = useSaveProgress(); // CP20: real photo progress
   const [nameError, setNameError] = useState<string | null>(null);
   const [initial, setInitial] = useState('');
   // Why the last save didn't go through, shown above the Add button (a
@@ -380,6 +381,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
     };
 
     setSaving(true);
+    resetProgress();
     setProblem(null);
     let result: SaveResult;
     if (target.kind === 'restaurants') {
@@ -392,7 +394,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
         category: picked?.category ?? startCategory,
         photos,
         cuisine: cuisineOk ? cuisine : null,
-      });
+      }, photoProgress);
     } else if (target.kind === 'custom') {
       result = await saveCustomListItem(user.id, target.list, item, {
         statusId: selectedCustomStatusId,
@@ -403,7 +405,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
         ratingManual,
         notes,
         photos,
-      });
+      }, photoProgress);
     } else if (shared) {
       // CP15.1: the shared list's own statuses, categories and shown fields.
       result = await saveSharedListItem(user.id, shared.list, item, {
@@ -413,12 +415,13 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
         rating,
         notes,
         photos,
-      }, shared.statuses as SharedStatus[]);
+      }, shared.statuses as SharedStatus[], photoProgress);
     } else {
       setSaving(false);
       return;
     }
     setSaving(false);
+    resetProgress();
 
     // On either failure everything entered is kept, so the fix is one tap.
     if (result.status === 'duplicate') {
@@ -487,6 +490,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
       saveAriaLabel={`Add to ${dest.label}`}
       onSave={() => void handleSave()}
       saving={saving}
+      savingStatus={savingStatus}
       saveDisabled={!name.trim() || !statusesReady || loadingDestinations}
       dirty={dirty}
       pages={pages}

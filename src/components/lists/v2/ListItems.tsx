@@ -1,4 +1,5 @@
 import { cardAddress } from '@/lib/appleMaps';
+import { FadeImg } from '@/components/shared/FadeImg';
 import { memo } from 'react';
 import { Star, MapPin } from 'lucide-react';
 import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
@@ -19,10 +20,14 @@ export function ItemThumb({ item, list, types, size = 44, className }: {
   const { signedUrl } = useSignedImageUrl(url, BUCKET);
   const first = categoriesOf(item, types)[0];
   const style = { width: size, height: size };
-  if (url && signedUrl) {
-    return <img src={signedUrl} alt="" style={style} className={cn('shrink-0 rounded-xl object-cover bg-muted', className)} loading="lazy" />;
+  // CP20: the thumbnail's space stays a neutral square until the photo has loaded, then it fades in.
+  if (url) {
+    return (
+      <span style={style} className={cn('block shrink-0 overflow-hidden rounded-xl bg-muted', className)} aria-hidden={!signedUrl}>
+        {signedUrl && <FadeImg src={signedUrl} alt="" className="h-full w-full object-cover" loading="lazy" />}
+      </span>
+    );
   }
-  if (url) return <span style={style} className={cn('shrink-0 rounded-xl bg-muted animate-pulse', className)} aria-hidden />;
   if (first?.icon) {
     return (
       <span aria-hidden style={{ ...style, backgroundColor: `${first.color}22` }} className={cn('inline-flex shrink-0 items-center justify-center rounded-xl text-lg', className)}>
@@ -73,7 +78,7 @@ export const ItemCard = memo(function ItemCard({ item, list, types, onOpen }: {
       {/* Cards stay in the proposed design: photo-rich items are where a card helps. */}
       <span className="relative block aspect-square w-full bg-muted">
         {signedUrl ? (
-          <img src={signedUrl} alt="" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" loading="lazy" />
+          <FadeImg src={signedUrl} alt="" className="h-full w-full object-cover transition-[opacity,transform] group-hover:scale-[1.02]" loading="lazy" />
         ) : (
           <span className="flex h-full w-full items-center justify-center"><ItemThumb item={{ ...item, images: [] }} list={list} types={types} size={56} /></span>
         )}

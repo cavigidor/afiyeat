@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
+import { RowsSkeleton } from '@/components/loading/LoadStates';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
@@ -275,9 +276,11 @@ export default function Friends() {
   };
 
   if (authLoading) {
+    // CP20: the page's frame and the shape of what's coming, not a page spinner.
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container max-w-2xl px-4 py-4 sm:px-6 sm:py-8"><RowsSkeleton rows={5} /></main>
       </div>
     );
   }
@@ -373,9 +376,7 @@ export default function Friends() {
               </CardHeader>
               <CardContent>
                 {suggestedLoading ? (
-                  <div className="flex justify-center py-4">
-                    <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
-                  </div>
+                  <RowsSkeleton rows={3} />
                 ) : suggested.length === 0 ? (
                   <p className="text-center text-muted-foreground py-4">
                     No suggestions available

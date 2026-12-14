@@ -4,7 +4,8 @@ import { useSearchParams } from 'react-router-dom';
 import { ChevronLeft, MoreHorizontal, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
+import { ListDetailSkeleton, LoadFailure, RowsSkeleton } from '@/components/loading/LoadStates';
+import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -217,17 +218,13 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
     </Button>
   );
 
+  // CP20: the list's shape while it loads. A shared list depends on membership, so when it can't be
+  // re-verified (any failed read, including a background refresh) the failure replaces what was shown.
   if (loadingList) {
-    return <div className="flex justify-center py-16"><Spinner className="h-8 w-8 animate-spin text-primary" /></div>;
+    return <div>{backButton}<div className="mt-2"><ListDetailSkeleton /></div></div>;
   }
   if (listError) {
-    return (
-      <div className="py-10 text-center">
-        {backButton}
-        <p className="mt-6 text-muted-foreground">Couldn’t load this list. Check your connection.</p>
-        <Button className="mt-4" onClick={() => void refetchList()}>Try again</Button>
-      </div>
-    );
+    return <div>{backButton}<LoadFailure what="this list" onRetry={() => void refetchList()} /></div>;
   }
   if (!list || !user) {
     return (
@@ -249,7 +246,8 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
   });
   const view: ListView = viewOptions.find((o) => o.view === storedView)?.available ? storedView : 'list';
   const sheetItem = items.find((i) => i.id === sheetItemId) ?? null;
-  const segments = statuses.map((s) => ({ id: s.id, label: s.name, count: filteredItems.filter((i) => i.status_id === s.id).length }));
+  // CP20: no counts until the items are known.
+  const segments = statuses.map((s) => ({ id: s.id, label: s.name, count: loadingItems || itemsError ? null : filteredItems.filter((i) => i.status_id === s.id).length }));
   const uncategorized = items.some((i) => categoriesOf(i, types).length === 0);
   const chips = [
     ...types.map((t) => ({ id: t.id, label: t.name, icon: t.icon })),
@@ -334,12 +332,9 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
 
       <div className="mt-3">
         {loadingItems ? (
-          <div className="flex justify-center py-12"><Spinner className="h-6 w-6 animate-spin text-primary" /></div>
+          view === 'cards' ? <CardGridSkeleton count={4} /> : <RowsSkeleton />
         ) : itemsError ? (
-          <div className="py-10 text-center text-muted-foreground">
-            <p>Couldn’t load the items. Check your connection.</p>
-            <Button className="mt-3" onClick={() => void refetchItems()}>Try again</Button>
-          </div>
+          <LoadFailure what="the items" onRetry={() => void refetchItems()} />
         ) : view === 'map' ? (
           <div className="space-y-3">
             <div className="relative h-[52vh] min-h-[280px] overflow-hidden rounded-2xl border">

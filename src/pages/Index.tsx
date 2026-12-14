@@ -19,12 +19,15 @@ const HOME_PICKS = 3;
 
 /** Up to three real guest-approved collections. Nothing to show (or no reader yet) -> no section. */
 function HomePicks() {
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: guestKeys.collections(null, HOME_PICKS),
     queryFn: () => fetchGuestCollections(null, HOME_PICKS, 0),
     staleTime: 60_000,
     retry: false,
   });
+  // CP20: guest visibility is rechecked on every read; if a refresh fails, the approval can't be
+  // re-verified, so earlier results are not shown.
+  if (isError) return null;
   const picks = (data ?? []).slice(0, HOME_PICKS);
   if (!picks.length) return null;
   return (

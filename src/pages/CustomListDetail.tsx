@@ -43,9 +43,8 @@ import { useMyShareIdentity } from '@/hooks/useMyShareIdentity';
 import { hapticWarning } from '@/lib/haptics';
 import { LocationDeniedDialog } from '@/components/shared/LocationDeniedDialog';
 import { NearMeButton } from '@/components/shared/NearMeButton';
-import { Spinner } from '@/components/ui/spinner';
-import { useProposedLoading } from '@/lib/loadingStyle';
 import { ListDetailSkeleton, LoadFailure, RowsSkeleton, StaleNotice } from '@/components/loading/LoadStates';
+import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
 import { useDeviceSetting } from '@/hooks/useDeviceSetting';
 import { defaultViewOf, layoutOf, nounOf, presetForIcon, viewsFor, type ListView } from '@/lib/listPresets';
 import { ListGlyph } from '@/components/lists/v2/ListGlyph';
@@ -112,7 +111,6 @@ const NO_CATEGORY = '__none__';
 export default function CustomListDetail() {
   const { listId } = useParams<{ listId: string }>();
   const { user, loading: authLoading } = useAuth();
-  const proposed = useProposedLoading();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -322,9 +320,9 @@ export default function CustomListDetail() {
     navigate('/my-lists');
   };
 
-  // CP20A proposed: keep the page's frame (navigation, back button) and show the list's shape while it
-  // loads; a failed load is an error with a retry, not "List not found".
-  if (proposed && (authLoading || loadingList || (listFailed && !list))) {
+  // CP20: keep the page's frame (navigation, back button) and show the list's shape while it loads; a
+  // failed load is an error with a retry, not "List not found".
+  if (authLoading || loadingList || (listFailed && !list)) {
     return (
       <div className="min-h-screen bg-background">
         <Navbar />
@@ -335,14 +333,6 @@ export default function CustomListDetail() {
           </Button>
           {listFailed && !list ? <LoadFailure what="this list" onRetry={() => void refetchList()} /> : <div className="mt-2"><ListDetailSkeleton /></div>}
         </main>
-      </div>
-    );
-  }
-
-  if (authLoading || loadingList) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
   }
@@ -373,9 +363,10 @@ export default function CustomListDetail() {
   const view: ListView = viewOptions.find((o) => o.view === storedView)?.available ? storedView : 'list';
   const sheetItem = items.find((i) => i.id === sheetItemId) ?? null;
 
-  const segments = sortedStatuses.map((s) => ({ id: s.id, label: s.name, count: filteredItems.filter((i) => i.status_id === s.id).length }));
-  const summary = proposed && (loadingItems || (itemsFailed && !itemsAt))
-    ? '' // CP20A proposed: don't claim "No … yet" before the items are known
+  const countsKnown = !loadingItems && !(itemsFailed && !itemsAt);
+  const segments = sortedStatuses.map((s) => ({ id: s.id, label: s.name, count: countsKnown ? filteredItems.filter((i) => i.status_id === s.id).length : null }));
+  const summary = loadingItems || (itemsFailed && !itemsAt)
+    ? '' // CP20: don't claim "No … yet" before the items are known
     : items.length === 0
     ? `No ${noun.many} yet`
     : sortedStatuses.map((s) => `${items.filter((i) => i.status_id === s.id).length} ${s.name.toLowerCase()}`).join(' · ');
@@ -497,13 +488,11 @@ export default function CustomListDetail() {
         </div>
 
         <div className="mt-3">
-          {proposed && itemsFailed && itemsAt > 0 && <div className="mb-2"><StaleNotice onRetry={() => void refetchItems()} /></div>}
-          {proposed && loadingItems ? (
-            <RowsSkeleton />
-          ) : proposed && itemsFailed && !itemsAt ? (
+          {itemsFailed && itemsAt > 0 && <div className="mb-2"><StaleNotice onRetry={() => void refetchItems()} /></div>}
+          {loadingItems ? (
+            view === 'cards' ? <CardGridSkeleton count={4} /> : <RowsSkeleton />
+          ) : itemsFailed && !itemsAt ? (
             <LoadFailure what="this list’s items" onRetry={() => void refetchItems()} />
-          ) : loadingItems ? (
-            <div className="flex justify-center py-12"><Spinner className="h-6 w-6 animate-spin text-primary" /></div>
           ) : view === 'map' ? (
             <div className="space-y-3">
               <div className="relative h-[52vh] min-h-[280px] overflow-hidden rounded-2xl border">

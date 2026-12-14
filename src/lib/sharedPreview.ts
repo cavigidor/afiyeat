@@ -78,10 +78,8 @@ export function isUuid(value: string | null | undefined): value is string {
 async function fetchPreview<T>(type: string, id: string): Promise<T | null> {
   if (!isUuid(id)) return null;
   const { data, error } = await supabase.rpc('get_shared_preview', { p_type: type, p_id: id });
-  if (error) {
-    console.error('get_shared_preview failed:', error);
-    return null;
-  }
+  // CP20: a failed request is a failure (shown with Try again), not "this isn't available".
+  if (error) throw error;
   return (data as T | null) ?? null;
 }
 

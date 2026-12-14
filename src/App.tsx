@@ -5,7 +5,7 @@ import { claimPendingReferral, readPendingReferral, type ReferrerInfo } from "@/
 import { InvitedByDialog } from "@/components/passport/InvitedByDialog";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { PushNotificationManager } from "@/components/shared/PushNotificationManager";
@@ -48,20 +48,10 @@ import Terms from "./pages/Terms";
 import Privacy from "./pages/Privacy";
 import Support from "./pages/Support";
 import Moderation from "./pages/Moderation";
+import { installForegroundRefresh, queryClient } from "@/lib/queryClient";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      // Data doesn't need to be refetched every single time a component
-      // remounts (e.g. switching tabs) - treat it as fresh for a minute so
-      // navigation shows cached data instantly instead of a full spinner.
-      staleTime: 60 * 1000,
-      gcTime: 10 * 60 * 1000,
-      refetchOnWindowFocus: false,
-      retry: 1,
-    },
-  },
-});
+// The query cache and CP20 foreground refresh live in lib/queryClient.
+installForegroundRefresh();
 
 // Paths PersistentTabs owns (see PersistentTabs.tsx) - their <Route> below
 // renders null, so there's nothing worth animating a fade-in for and no

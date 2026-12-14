@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
-import { Spinner } from '@/components/ui/spinner';
+import { ListDetailSkeleton } from '@/components/loading/LoadStates';
 import { SharedListDetail } from '@/components/shared/SharedListDetail';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGoBack } from '@/hooks/useGoBack';
@@ -24,9 +24,11 @@ export default function SharedListDetailPage() {
   }, [user, authLoading, navigate]);
 
   if (authLoading || !user || !listId) {
+    // CP20: the page's frame and the list's shape while the account is checked.
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container px-4 pt-14 sm:px-6 lg:px-8"><ListDetailSkeleton /></main>
       </div>
     );
   }

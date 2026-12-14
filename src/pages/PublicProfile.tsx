@@ -22,7 +22,8 @@ import type { SavedRestaurant } from '@/lib/restaurantTypes';
 import { UserPlus, UserMinus, Lock, ArrowLeft, Check, Clock, ListChecks } from 'lucide-react';
 import { toast } from 'sonner';
 import { useState } from 'react';
-import { Spinner } from '@/components/ui/spinner';
+import { LoadFailure, ProfileSkeleton, RowsSkeleton } from '@/components/loading/LoadStates';
+import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
 
 interface PublicListSummary {
   id: string;
@@ -126,7 +127,7 @@ export default function PublicProfile() {
     }
   }, [user, authLoading, navigate]);
 
-  const { data: profile, isLoading: profileLoading } = useQuery({
+  const { data: profile, isLoading: profileLoading, isError: profileFailed, refetch: refetchProfile } = useQuery({
     queryKey: ['public-profile', userId],
     queryFn: () => fetchPublicProfile(userId!),
     enabled: !!userId,
@@ -141,7 +142,7 @@ export default function PublicProfile() {
   const isOwnProfile = user?.id === userId;
   const canViewRestaurants = isOwnProfile || !profile?.is_private || followStatus === 'accepted';
 
-  const { data: restaurants = [], isLoading: restaurantsLoading } = useQuery({
+  const { data: restaurants = [], isLoading: restaurantsLoading, isError: restaurantsFailed, refetch: refetchRestaurants } = useQuery({
     queryKey: ['public-restaurants', userId],
     queryFn: () => fetchPublicRestaurants(userId!),
     enabled: !!userId && canViewRestaurants,
@@ -167,7 +168,7 @@ export default function PublicProfile() {
   // here since the underlying rule is identical, not restaurant-specific.
   const canViewLists = canViewRestaurants;
 
-  const { data: publicLists = [], isLoading: listsLoading } = useQuery({
+  const { data: publicLists = [], isLoading: listsLoading, isError: listsFailed, refetch: refetchLists } = useQuery({
     queryKey: ['public-lists', userId],
     queryFn: () => fetchPublicLists(userId!),
     enabled: !!userId && canViewLists && contentTab === 'lists',
@@ -214,10 +215,15 @@ export default function PublicProfile() {
   const [viewMode, setViewMode] = useViewMode('public-profile');
   const [detailRestaurant, setDetailRestaurant] = useState<DetailRestaurant | null>(null);
 
-  if (authLoading || profileLoading) {
+  // CP20: someone else's profile depends on their privacy and blocks, so any failed read (including a
+  // background refresh) shows the failure instead of what was loaded before - never "User not found".
+  if (authLoading || profileLoading || profileFailed) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-3xl">
+          {profileFailed ? <LoadFailure what="this profile" onRetry={() => void refetchProfile()} /> : <ProfileSkeleton />}
+        </main>
       </div>
     );
   }
@@ -317,9 +323,9 @@ export default function PublicProfile() {
 
             {contentTab === 'restaurants' ? (
               restaurantsLoading ? (
-                <div className="flex items-center justify-center py-16">
-                  <Spinner className="h-8 w-8 animate-spin text-primary" />
-                </div>
+                viewMode === 'list' ? <RowsSkeleton rows={4} /> : <CardGridSkeleton count={4} />
+              ) : restaurantsFailed ? (
+                <LoadFailure what="their places" onRetry={() => void refetchRestaurants()} />
               ) : restaurants.length === 0 ? (
                 <div className="text-center py-16 bg-card rounded-xl">
                   <p className="text-muted-foreground">No restaurants added yet.</p>
@@ -379,9 +385,9 @@ export default function PublicProfile() {
                 </div>
               )
             ) : listsLoading ? (
-              <div className="flex items-center justify-center py-16">
-                <Spinner className="h-8 w-8 animate-spin text-primary" />
-              </div>
+              <RowsSkeleton rows={4} />
+            ) : listsFailed ? (
+              <LoadFailure what="their lists" onRetry={() => void refetchLists()} />
             ) : publicLists.length === 0 ? (
               <div className="text-center py-16 bg-card rounded-xl">
                 <p className="text-muted-foreground">No lists yet.</p>

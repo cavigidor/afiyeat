@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { RowsSkeleton } from '@/components/loading/LoadStates';
 import { Bell } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/contexts/AuthContext';
 import { getPushPermission, isNative, type PushPermission } from '@/lib/native';
 import { askForPushPermissionFromSettings, openIPhoneSettings, syncPushRegistration } from '@/lib/pushPermission';
@@ -152,9 +152,7 @@ export function NotificationSettingsCard() {
         </div>
 
         {unavailable ? null : loading ? (
-          <div className="flex justify-center py-6">
-            <Spinner className="h-5 w-5 animate-spin text-muted-foreground" />
-          </div>
+          <RowsSkeleton rows={3} thumb={false} />
         ) : failed || !available ? (
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">Couldn't load your notification settings.</p>

@@ -75,7 +75,8 @@ describe('Add Item status retrieval', () => {
     await waitFor(() => expect(addButton().disabled).toBe(false));
     fireEvent.click(addButton());
     await waitFor(() => expect(saveCustomListItem).toHaveBeenCalledWith('owner', books.list,
-      expect.objectContaining({ name: 'Dune' }), expect.objectContaining({ statusId: 'want' })));
+      expect.objectContaining({ name: 'Dune' }), expect.objectContaining({ statusId: 'want' }),
+      expect.objectContaining({ onProgress: expect.any(Function) })));
   });
 
   it('keeps the draft and blocks saving after failure, then recovers through Retry', async () => {
@@ -91,7 +92,8 @@ describe('Add Item status retrieval', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Dune');
     fireEvent.click(addButton());
     await waitFor(() => expect(saveCustomListItem).toHaveBeenCalledWith('owner', books.list,
-      expect.objectContaining({ name: 'Dune' }), expect.objectContaining({ statusId: 'want' })));
+      expect.objectContaining({ name: 'Dune' }), expect.objectContaining({ statusId: 'want' }),
+      expect.objectContaining({ onProgress: expect.any(Function) })));
   });
 
   it('blocks cached statuses when a background refresh fails', async () => {
@@ -134,7 +136,8 @@ describe('Add Item status retrieval', () => {
     await waitFor(() => expect(button.disabled).toBe(false));
     fireEvent.click(button);
     await waitFor(() => expect(saveCustomListItem).toHaveBeenCalledWith('owner', movies.list,
-      expect.objectContaining({ name: 'Dune' }), expect.objectContaining({ statusId: 'watch' })));
+      expect.objectContaining({ name: 'Dune' }), expect.objectContaining({ statusId: 'watch' }),
+      expect.objectContaining({ onProgress: expect.any(Function) })));
   });
 });
 

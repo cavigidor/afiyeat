@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FadeImg } from '@/components/shared/FadeImg';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navbar } from '@/components/layout/Navbar';
@@ -15,6 +16,7 @@ import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { ShareButton } from '@/components/sharing/ShareButton';
 import { JoinAfiyeatCta, OwnerByline, SharedNotAvailable } from '@/components/sharing/SharedContentBits';
+import { LoadFailure } from '@/components/loading/LoadStates';
 import { GuestSignInInvite } from '@/components/guest/GuestChrome';
 import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
 import { isDuplicateRestaurant } from '@/lib/duplicateRestaurant';
@@ -39,13 +41,14 @@ async function fetchRestaurant(id: string, signedIn: boolean): Promise<Restauran
   if (!isUuid(id)) return null;
 
   if (signedIn) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('restaurants')
       .select(
         'id, name, address, category, rating, price_level, status, latitude, longitude, place_id, apple_place_id, user_id, images:restaurant_images(image_url)',
       )
       .eq('id', id)
       .maybeSingle();
+    if (error) throw error; // CP20: a failure, not "not available"
 
     if (data) {
       const { data: owner } = await supabase
@@ -98,7 +101,7 @@ export default function PublicRestaurant() {
   const { user, loading: authLoading } = useAuth();
   const [saving, setSaving] = useState(false);
 
-  const { data: restaurant, isLoading } = useQuery({
+  const { data: restaurant, isLoading, isError, refetch } = useQuery({
     queryKey: ['shared-restaurant', id, !!user],
     queryFn: () => fetchRestaurant(id!, !!user),
     // CP17.1: a shared place needs an account (the server returns nothing signed out); don't even ask.
@@ -170,6 +173,10 @@ export default function PublicRestaurant() {
             <Skeleton className="h-7 w-2/3" />
             <Skeleton className="h-4 w-1/2" />
           </div>
+        ) : isError ? (
+          // CP20: shared content depends on its owner's settings: a failed read (also a refresh) can't
+          // re-verify access, so the failure replaces it - and isn't called "not available".
+          <LoadFailure what="this place" onRetry={() => void refetch()} />
         ) : !restaurant ? (
           <SharedNotAvailable what="place" />
         ) : (
@@ -177,7 +184,7 @@ export default function PublicRestaurant() {
             <Card className="overflow-hidden">
               <div className="relative aspect-video bg-muted">
                 {photo ? (
-                  <img
+                  <FadeImg
                     src={photo}
                     alt={restaurant.name}
                     className="w-full h-full object-cover"

@@ -6,7 +6,7 @@
 //   npm run design:preview -- --port 4400  another port
 //   npm run design:preview -- --guest      open signed out, on Afiyeat Picks (CP17 guest browsing)
 //   npm run design:preview -- --home       open signed out, on the public homepage (CP19)
-//   npm run design:preview -- --loading    CP20A loading preview: current vs proposed, simulated network
+//   npm run design:preview -- --loading    CP20 loading states with a simulated network (Fast/Normal/Slow/Offline)
 //
 // The demo runs on invented demo data with an in-browser fake backend: it never talks to Afiyeat's
 // servers and writes nothing outside your browser's local storage. Light / dark follow your Mac's
@@ -44,7 +44,7 @@ http.createServer((req, res) => {
     : flag('--home') ? `http://127.0.0.1:${PORT}/?reset&guest#/`
     : flag('--guest') ? `http://127.0.0.1:${PORT}/?reset&guest#/picks` : `http://127.0.0.1:${PORT}/?reset#/explore`;
   console.log(`\n✔ Afiyeat preview: ${url}`);
-  if (flag('--loading')) console.log('  Use the dark panel (bottom left) to switch Current / Proposed and the simulated network.');
+  if (flag('--loading')) console.log('  Use the dark panel (bottom left) to pick a simulated network: Fast, Normal, Slow or Offline.');
   if (flag('--guest') || flag('--home')) console.log('  Signed out. Sign in with any password to continue as the demo user.');
   console.log('  Demo data only. Dark mode follows your Mac\'s appearance. Ctrl+C to stop.\n');
   if (!flag('--no-open')) spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { stdio: 'ignore', detached: true }).unref();

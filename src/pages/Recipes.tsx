@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Plus, Search, ChefHat, ScanLine } from 'lucide-react';
 import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
+import { QueryBoundary, RowsSkeleton } from '@/components/loading/LoadStates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -172,14 +173,12 @@ export default function Recipes({ embedded = false }: RecipesProps) {
     }
   }, [user, authLoading, navigate]);
 
-  const {
-    data: recipes = [],
-    isLoading: loading,
-  } = useQuery({
+  const recipesQuery = useQuery({
     queryKey: ['recipes', user?.id, activeTab],
     queryFn: () => fetchRecipesFor(user!.id, activeTab),
     enabled: !!user,
   });
+  const recipes = recipesQuery.data ?? [];
 
   const invalidateRecipes = () =>
     queryClient.invalidateQueries({ queryKey: ['recipes', user?.id] });
@@ -222,14 +221,6 @@ export default function Recipes({ embedded = false }: RecipesProps) {
     });
 
   const Root = embedded ? 'div' : 'main';
-
-  if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
 
   return (
     <>
@@ -318,9 +309,10 @@ export default function Recipes({ embedded = false }: RecipesProps) {
           </div>
         </div>
 
-        {loading ? (
-          <CardGridSkeleton />
-        ) : filteredRecipes.length === 0 ? (
+        {/* CP20: the chosen layout's shape while loading; failures are never "No recipes yet". */}
+        <QueryBoundary query={recipesQuery} pending={authLoading} what="recipes"
+          skeleton={viewMode === 'list' ? <RowsSkeleton rows={5} /> : <CardGridSkeleton />}>
+        {filteredRecipes.length === 0 ? (
           <div className="text-center py-12 bg-card rounded-xl">
             <ChefHat className="h-12 w-12 mx-auto text-muted-foreground/50 mb-4" />
             <h3 className="text-lg font-medium mb-2">
@@ -363,6 +355,7 @@ export default function Recipes({ embedded = false }: RecipesProps) {
             ))}
           </div>
         )}
+        </QueryBoundary>
       </Root>
 
       <AddRecipeDialog

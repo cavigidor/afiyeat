@@ -8,7 +8,7 @@ import { photoUploadWarning, saveRestaurant } from '@/lib/listItemSave';
 import { blockedByContentFilter } from '@/lib/contentFilter';
 import { errorMessage } from '@/lib/utils';
 import type { PickedPlace } from '@/lib/appleMaps';
-import { EditorAlert, EditorShell, PriceSegments, Stepper } from '@/components/editor/CompactEditor';
+import { EditorAlert, EditorShell, PriceSegments, Stepper, useSaveProgress } from '@/components/editor/CompactEditor';
 import { LocationPage, NotesPage, PhotosPage } from '@/components/editor/EditorParts';
 import { EditorFields } from '@/components/editor/EditorFields';
 import { PRICE_LABELS, notesSummary, photoSummary, snapshot } from '@/components/editor/editorPages';
@@ -36,6 +36,7 @@ const STATUSES = [{ id: 'to_go', name: 'To Go' }, { id: 'went_to', name: 'Been T
 export function AddRestaurantDialog({ open, onOpenChange, folders, onSuccess, onCreateType, defaultStatus = 'to_go', defaultFolderIds }: AddRestaurantDialogProps) {
   const { user } = useAuth();
   const [saving, setSaving] = useState(false);
+  const { photoProgress, savingStatus, resetProgress } = useSaveProgress(); // CP20: real photo progress
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -101,6 +102,7 @@ export function AddRestaurantDialog({ open, onOpenChange, folders, onSuccess, on
     if (!name.trim()) { setNameError('Restaurant name is required'); return; }
     if (blockedByContentFilter(name, notes)) return;
     setSaving(true);
+    resetProgress();
     setProblem(null);
     try {
       const result = await saveRestaurant(user.id, { name, address, latitude, longitude, picked }, {
@@ -112,7 +114,7 @@ export function AddRestaurantDialog({ open, onOpenChange, folders, onSuccess, on
         notes,
         category: picked.category,
         photos: images,
-      });
+      }, photoProgress);
       if (result.status === 'duplicate') { setProblem("You've already added this place to your list."); return; }
       if (result.status === 'error') throw result.error;
       const warning = photoUploadWarning(result.photos);
@@ -123,6 +125,7 @@ export function AddRestaurantDialog({ open, onOpenChange, folders, onSuccess, on
       setProblem(`Couldn’t add it: ${errorMessage(error, 'something went wrong')}. Try again.`);
     } finally {
       setSaving(false);
+      resetProgress();
     }
   };
 
@@ -137,6 +140,7 @@ export function AddRestaurantDialog({ open, onOpenChange, folders, onSuccess, on
       saveAriaLabel="Add place"
       onSave={() => void save()}
       saving={saving}
+      savingStatus={savingStatus}
       dirty={dirty}
       description="Add a place to My Restaurants"
       testId="add-restaurant-editor"
