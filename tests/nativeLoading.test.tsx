@@ -243,11 +243,6 @@ describe('foreground refresh', () => {
     u1(); u2(); focusManager.setFocused(undefined); queryClient.clear(); queryClient.unmount();
   });
 
-  it('on iPhone, the app becoming active is what counts as coming back', () => {
-    const src = readFileSync('src/lib/queryClient.ts', 'utf8');
-    expect(src).toMatch(/App\.addListener\('appStateChange', \(\{ isActive \}\) => focusManager\.setFocused\(isActive\)\)/);
-    expect(readFileSync('src/App.tsx', 'utf8')).toMatch(/installForegroundRefresh\(\);/);
-  });
 });
 
 describe('account switching and late responses', () => {

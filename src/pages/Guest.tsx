@@ -2,8 +2,9 @@
 // Everything here reads the guest_* functions only (src/lib/guest.ts). Signed-in people never get
 // these screens - the routes hand them the ordinary ones (see GuestAwareProfile / GuestAwareList).
 import { useEffect, useState, type FormEvent } from 'react';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@/lib/screenQuery';
 import { ChevronLeft, Search, UserPlus } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
@@ -76,12 +77,12 @@ export function GuestPeoplePage() {
   useEffect(() => setText(initial), [initial]);
   const query = guestSearchQuery(initial);
   const results = useInfiniteQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: guestKeys.search(query ?? '', GUEST_PAGE_SIZE),
     queryFn: ({ pageParam }) => searchGuestPeople(query!, GUEST_PAGE_SIZE, pageParam),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.length === GUEST_PAGE_SIZE ? pages.length * GUEST_PAGE_SIZE : undefined),
     enabled: !!query,
-    staleTime: 30_000,
     retry: noRetryWhenUnavailable,
   });
   const people = results.data?.pages.flat() ?? [];
@@ -133,6 +134,7 @@ export function GuestProfilePage() {
   const { userId } = useParams<{ userId: string }>();
   const { ask, prompt } = useGuestAuthPrompt();
   const profile = useInfiniteQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: guestKeys.profile(userId ?? '', GUEST_PAGE_SIZE),
     queryFn: ({ pageParam }) => fetchGuestProfile(userId!, GUEST_PAGE_SIZE, pageParam),
     initialPageParam: 0,
@@ -141,7 +143,6 @@ export function GuestProfilePage() {
       return last && last.lists.length === GUEST_PAGE_SIZE && loaded < last.list_count ? loaded : undefined;
     },
     enabled: !!userId,
-    staleTime: 30_000,
     retry: noRetryWhenUnavailable,
   });
   const first = profile.data?.pages[0] ?? null;
@@ -220,6 +221,7 @@ export function GuestListPage() {
   const { userId, listId } = useParams<{ userId: string; listId: string }>();
   const { ask, prompt } = useGuestAuthPrompt();
   const list = useInfiniteQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: guestKeys.list(userId ?? '', listId ?? '', GUEST_PAGE_SIZE),
     queryFn: ({ pageParam }) => fetchGuestList(userId!, listId!, GUEST_PAGE_SIZE, pageParam),
     initialPageParam: 0,
@@ -228,7 +230,6 @@ export function GuestListPage() {
       return last && last.items.length === GUEST_PAGE_SIZE && loaded < last.item_count ? loaded : undefined;
     },
     enabled: !!userId && !!listId,
-    staleTime: 30_000,
     retry: noRetryWhenUnavailable,
   });
   const first = list.data?.pages[0] ?? null;
@@ -237,9 +238,11 @@ export function GuestListPage() {
   if (list.isLoading) {
     return <Shell><RowsSkeleton /></Shell>;
   }
-  // CP20: when access can't be re-verified (a failed refresh), show the failure, never the guest list
-  // that was loaded earlier.
-  if (list.isError && !(list.error instanceof GuestUnavailableError)) {
+  // CP20 / CP20.1: whenever access can't be re-verified, nothing loaded earlier is shown. The guest
+  // reader being unavailable (not deployed, or withdrawn) invites sign-in like any closed list; any
+  // other failure is a failure with Try again.
+  if (list.isError) {
+    if (list.error instanceof GuestUnavailableError) return <Shell><GuestSignInInvite what="list" /><GuestFooter /></Shell>;
     return <Shell><LoadFailure what="this list" onRetry={() => void list.refetch()} /><GuestFooter /></Shell>;
   }
   if (!first) return <Shell><GuestSignInInvite what="list" /><GuestFooter /></Shell>;

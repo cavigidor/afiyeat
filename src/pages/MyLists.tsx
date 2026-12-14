@@ -1,8 +1,10 @@
 import { ImportListSheet } from '@/components/lists/ImportListSheet';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
 import { AfiyeatPicksSection } from '@/components/picks/OfficialCollections';
 import { useState, useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
 import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
@@ -35,7 +37,7 @@ import { CreateSharedListDialog } from '@/components/shared/CreateSharedListDial
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { useFollowing } from '@/hooks/useFollowing';
 import { Spinner } from '@/components/ui/spinner';
-import { LoadFailure, RowsSkeleton, StaleNotice } from '@/components/loading/LoadStates';
+import { loadPhase, LoadFailure, RowsSkeleton, StaleNotice } from '@/components/loading/LoadStates';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CommunityListsBrowser } from '@/components/discovery/CommunityListsBrowser';
 import { RECIPES_PATH, sharedListPath } from '@/lib/navigation';
@@ -205,23 +207,29 @@ export default function MyLists() {
     enabled: !!user,
   });
 
-  const { data: itemCounts = {} } = useQuery({
+  // CP20.1: counts are shown only once they've actually loaded - a failed or pending count is left out,
+  // never shown as 0.
+  const { data: itemCounts } = useQuery({
     queryKey: ['custom_list_item_counts', user?.id],
     queryFn: () => fetchItemCounts(user!.id),
     enabled: !!user,
   });
 
-  const { data: restaurantCount = 0 } = useQuery({
+  const { data: restaurantCount } = useQuery({
     queryKey: ['restaurant_count', user?.id],
     queryFn: () => fetchRestaurantCount(user!.id),
     enabled: !!user,
   });
 
-  const { data: sharedLists = [] } = useQuery({
+  const sharedQuery = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: ['shared_lists_preview', user?.id],
     queryFn: () => fetchSharedLists(user!.id),
     enabled: !!user,
   });
+  // Shared lists depend on membership: after a failed read nothing earlier is shown (no count either).
+  const sharedLists = sharedQuery.isError ? [] : sharedQuery.data ?? [];
+  const sharedPhase = loadPhase(sharedQuery, authLoading).phase;
 
 
   const invalidateLists = () => {
@@ -298,7 +306,7 @@ export default function MyLists() {
             <TabsTrigger value="mine" className="flex-1 sm:flex-initial">Mine</TabsTrigger>
             <TabsTrigger value="shared" className="flex-1 sm:flex-initial gap-1.5">
               Shared
-              {sharedLists.length > 0 && (
+              {sharedPhase === 'ready' && !sharedQuery.isError && sharedLists.length > 0 && (
                 <span className="text-xs text-muted-foreground">{sharedLists.length}</span>
               )}
             </TabsTrigger>
@@ -336,17 +344,18 @@ export default function MyLists() {
                   {/* Pinned: My Restaurants is the flagship list and always comes first. It isn't a
                       custom_lists row (it predates that table); it can still be cleared from its menu. */}
                   <Item icon={MY_RESTAURANTS_GLYPH} name="My Restaurants"
-                    meta={`${restaurantCount} place${restaurantCount === 1 ? '' : 's'} · Pinned`}
+                    meta={restaurantCount === undefined ? 'Pinned' : `${restaurantCount} place${restaurantCount === 1 ? '' : 's'} · Pinned`}
                     onOpen={() => navigate('/my-list')}
-                    menu={restaurantCount > 0 ? [{ label: 'Delete all places', destructive: true, onSelect: () => setDeleteRestaurantsOpen(true) }] : []} />
+                    menu={(restaurantCount ?? 0) > 0 ? [{ label: 'Delete all places', destructive: true, onSelect: () => setDeleteRestaurantsOpen(true) }] : []} />
                   {/* Pinned: Recipes (CP3 moved them here from Explore -> Food). */}
                   <Item icon="📖" name="Recipes" meta="Saved and scanned · Pinned" onOpen={() => navigate(RECIPES_PATH)} menu={[]} />
                   {lists.map((list) => {
-                    const count = itemCounts[list.id] || 0;
+                    const count = itemCounts ? itemCounts[list.id] || 0 : null;
                     const noun = nounOf(list);
+                    const audience = capitalize(audienceWord(list.visibility, identity.isPrivate));
                     return (
                       <Item key={list.id} icon={list.icon} color={list.color} name={list.name}
-                        meta={`${count} ${count === 1 ? noun.one : noun.many} · ${capitalize(audienceWord(list.visibility, identity.isPrivate))}`}
+                        meta={count === null ? audience : `${count} ${count === 1 ? noun.one : noun.many} · ${audience}`}
                         onOpen={() => navigate(`/my-lists/${list.id}`)}
                         menu={[
                           { label: 'List settings', onSelect: () => { setEditList(list); setCreateOpen(true); } },
@@ -379,7 +388,11 @@ export default function MyLists() {
               <Users className="h-4 w-4 shrink-0" />
               Lists you build together with a friend - you both add, tick off and comment.
             </p>
-            {sharedLists.length === 0 ? (
+            {sharedPhase === 'loading' ? (
+              <RowsSkeleton rows={2} />
+            ) : sharedPhase === 'failed' || sharedQuery.isError ? (
+              <LoadFailure what="your shared lists" onRetry={() => void sharedQuery.refetch()} />
+            ) : sharedLists.length === 0 ? (
               <Card>
                 <CardContent className="py-10 text-center">
                   <Users className="h-10 w-10 mx-auto text-muted-foreground/50 mb-3" />

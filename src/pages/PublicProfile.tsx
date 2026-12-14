@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from 'react';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { Navbar } from '@/components/layout/Navbar';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { Button } from '@/components/ui/button';
@@ -128,6 +130,7 @@ export default function PublicProfile() {
   }, [user, authLoading, navigate]);
 
   const { data: profile, isLoading: profileLoading, isError: profileFailed, refetch: refetchProfile } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: ['public-profile', userId],
     queryFn: () => fetchPublicProfile(userId!),
     enabled: !!userId,
@@ -143,6 +146,7 @@ export default function PublicProfile() {
   const canViewRestaurants = isOwnProfile || !profile?.is_private || followStatus === 'accepted';
 
   const { data: restaurants = [], isLoading: restaurantsLoading, isError: restaurantsFailed, refetch: refetchRestaurants } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: ['public-restaurants', userId],
     queryFn: () => fetchPublicRestaurants(userId!),
     enabled: !!userId && canViewRestaurants,
@@ -169,6 +173,7 @@ export default function PublicProfile() {
   const canViewLists = canViewRestaurants;
 
   const { data: publicLists = [], isLoading: listsLoading, isError: listsFailed, refetch: refetchLists } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: ['public-lists', userId],
     queryFn: () => fetchPublicLists(userId!),
     enabled: !!userId && canViewLists && contentTab === 'lists',

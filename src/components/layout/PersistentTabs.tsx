@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { ScreenVisibleContext } from '@/lib/screenQuery';
 import { useLocation } from 'react-router-dom';
 import MyLists from '@/pages/MyLists';
 import Friends from '@/pages/Friends';
@@ -39,7 +40,6 @@ export function PersistentTabs() {
     () => new Set(activePath ? [activePath] : []),
   );
   const scrollPositions = useRef<Record<string, number>>({});
-  const prevActiveRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (activePath && !visited.has(activePath)) {
@@ -52,12 +52,17 @@ export function PersistentTabs() {
   // of a freshly-shown tab can still be settling (images, async data), so
   // restoring on the next animation frame - rather than synchronously -
   // gives layout a beat to catch up before we scroll into it.
+  // CP20.1: record the visible tab's position as it scrolls. Reading it at the moment of switching was
+  // too late - hiding the tab has already shortened the page, so the browser had clamped it (often to 0).
+  useLayoutEffect(() => {
+    if (!activePath) return;
+    const path = activePath;
+    const onScroll = () => { scrollPositions.current[path] = window.scrollY; };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [activePath]);
+
   useEffect(() => {
-    const prev = prevActiveRef.current;
-    if (prev && prev !== activePath) {
-      scrollPositions.current[prev] = window.scrollY;
-    }
-    prevActiveRef.current = activePath;
 
     if (!activePath) return;
 
@@ -83,7 +88,10 @@ export function PersistentTabs() {
         const Page = TAB_PAGES[path];
         return (
           <div key={path} style={{ display: path === activePath ? 'block' : 'none' }}>
-            <Page />
+            {/* CP20.1: a hidden tab keeps its state, but its queries stop listening until it's shown again. */}
+            <ScreenVisibleContext.Provider value={path === activePath}>
+              <Page />
+            </ScreenVisibleContext.Provider>
           </div>
         );
       })}

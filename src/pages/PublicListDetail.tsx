@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { PERMISSION_GATE } from '@/lib/queryClient';
+import { useQuery } from '@/lib/screenQuery';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
@@ -144,6 +145,7 @@ export default function PublicListDetail() {
   const [saving, setSaving] = useState<QuickSaveItem | null>(null);
 
   const { data: ownerProfile, isLoading: loadingProfile, isError: profileFailed, refetch: refetchProfile } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: ['public-list-owner', user?.id, userId],
     queryFn: () => fetchOwnerProfile(userId!),
     enabled: !!userId && !!user,
@@ -158,12 +160,12 @@ export default function PublicListDetail() {
   const canView = isOwnList || !ownerProfile?.is_private || followStatus === 'accepted';
 
   const { data: list, isLoading: loadingList, isError: listFailed, refetch: refetchList } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     // Per viewer, and re-checked on every visit: what may be seen depends on who asks (row-level
     // security), and the owner can make the list private at any time.
     queryKey: ['public-list', user?.id, listId, userId],
     queryFn: () => fetchList(listId!, userId!),
     enabled: !!listId && !!userId && !!user && canView,
-    staleTime: 0,
   });
 
   const { data: items = [], isLoading: loadingItems, isError: itemsFailed, refetch: refetchItems } = useQuery({

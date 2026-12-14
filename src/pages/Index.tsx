@@ -1,5 +1,6 @@
 import { Link, Navigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { PERMISSION_GATE } from '@/lib/queryClient';
+import { useQuery } from '@/lib/screenQuery';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Seo } from '@/components/Seo';
@@ -20,9 +21,9 @@ const HOME_PICKS = 3;
 /** Up to three real guest-approved collections. Nothing to show (or no reader yet) -> no section. */
 function HomePicks() {
   const { data, isError } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: guestKeys.collections(null, HOME_PICKS),
     queryFn: () => fetchGuestCollections(null, HOME_PICKS, 0),
-    staleTime: 60_000,
     retry: false,
   });
   // CP20: guest visibility is rechecked on every read; if a refresh fails, the approval can't be

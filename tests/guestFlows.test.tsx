@@ -298,6 +298,31 @@ describe('people, profiles and lists without an account', () => {
     expect(screen.queryByText('Barolo 2016')).toBeNull();
   });
 
+  it('CP20.1: a guest list loaded fine, then the guest reader becomes unavailable: invite, no cached list', async () => {
+    const LIST = { list_id: 'l1', user_id: 'u1', name: 'Wines I love', preset_key: 'wines', icon: '🍷', color: '#7B4FA0', item_count: 1,
+      owner: { user_id: 'u1', username: 'alice_eats', display_name: 'Alice', avatar_emoji: '🦊', avatar_color: '#194B38' },
+      items: [{ name: 'Barolo 2016', categories: ['Red'] }] };
+    h.rpc.mockImplementation(() => ok(LIST));
+    wrap(null, '/u/u1/lists/l1', <Route path="/u/:userId/lists/:listId" element={<GuestListPage />} />);
+    expect(await screen.findByText('Barolo 2016')).toBeTruthy();
+    h.rpc.mockImplementation(() => Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.guest_list' } }));
+    await act(async () => { await client.refetchQueries(); });
+    expect(await screen.findByTestId('guest-sign-in-invite')).toBeTruthy();
+    expect(screen.queryByText('Barolo 2016')).toBeNull();
+    expect(screen.queryByText('Wines I love')).toBeNull();
+  });
+
+  it('CP20.1: guest pages are re-checked on every visit and not kept afterwards', async () => {
+    const LIST = { list_id: 'l1', user_id: 'u1', name: 'Wines I love', preset_key: 'wines', icon: '🍷', color: '#7B4FA0', item_count: 1,
+      owner: { user_id: 'u1', username: 'alice_eats', display_name: 'Alice', avatar_emoji: '🦊', avatar_color: '#194B38' },
+      items: [{ name: 'Barolo 2016', categories: ['Red'] }] };
+    h.rpc.mockImplementation(() => ok(LIST));
+    const r = wrap(null, '/u/u1/lists/l1', <Route path="/u/:userId/lists/:listId" element={<GuestListPage />} />);
+    expect(await screen.findByText('Barolo 2016')).toBeTruthy();
+    r.unmount();
+    await waitFor(() => expect(client.getQueryCache().findAll({ queryKey: ['guest'] })).toHaveLength(0));
+  });
+
   it('CP20: the homepage Picks section disappears when a refresh fails, rather than showing earlier picks', async () => {
     let fail = false;
     h.rpc.mockImplementation(() => (fail ? Promise.resolve({ data: null, error: { code: '500', message: 'offline' } }) : ok(GUEST_COLLECTIONS)));

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { useAuth } from '@/contexts/AuthContext';
 import { computeAchievements, type AchievementData } from '@/lib/achievements/compute';
 import { fetchAchievementData } from '@/lib/achievements/data';

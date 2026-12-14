@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { getCurrentPositionIfGranted } from '@/lib/native';
 import type { Origin } from '@/lib/discovery';
 

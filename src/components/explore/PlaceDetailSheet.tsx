@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { RowsSkeleton } from '@/components/loading/LoadStates';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { Link } from 'react-router-dom';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';

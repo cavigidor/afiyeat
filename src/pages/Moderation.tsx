@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { RowsSkeleton } from '@/components/loading/LoadStates';
 import { Link, Navigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { EyeOff, Eye, ShieldAlert, ShieldCheck, UserX, UserCheck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Navbar } from '@/components/layout/Navbar';

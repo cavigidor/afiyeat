@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@/lib/screenQuery';
 import { toast } from 'sonner';
 import { ArrowLeft, BookmarkPlus, ChevronDown, EyeOff, MapPin } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
@@ -56,19 +57,19 @@ export function AfiyeatPicksPage() {
   // CP17.1: guests page through the server, filtered by preset there; the chips come from their own
   // small reader, so every preset with an approved collection shows whatever has been loaded.
   const guestPresets = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: guestKeys.collectionPresets,
     queryFn: fetchGuestCollectionPresets,
     enabled: isGuest,
-    staleTime: 60_000,
     retry: (n, e) => !(e instanceof GuestUnavailableError) && n < 2,
   });
   const guest = useInfiniteQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: guestKeys.collections(preset, GUEST_PAGE_SIZE),
     queryFn: ({ pageParam }) => fetchGuestCollections(preset, GUEST_PAGE_SIZE, pageParam),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.length === GUEST_PAGE_SIZE ? pages.length * GUEST_PAGE_SIZE : undefined),
     enabled: isGuest,
-    staleTime: 60_000,
     retry: (n, e) => !(e instanceof GuestUnavailableError) && n < 2,
   });
   const { isLoading, isError, refetch } = isGuest ? guest : member;
@@ -249,6 +250,7 @@ export function OfficialCollectionPage() {
   });
   // CP17: a guest reads the approved collection in pages of 20 (names and editorial notes only).
   const guest = useInfiniteQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: guestKeys.collection(listId ?? '', GUEST_PAGE_SIZE),
     queryFn: ({ pageParam }) => fetchGuestCollection(listId!, GUEST_PAGE_SIZE, pageParam),
     initialPageParam: 0,
@@ -257,7 +259,6 @@ export function OfficialCollectionPage() {
       return last && last.items.length === GUEST_PAGE_SIZE && loaded < last.item_count ? loaded : undefined;
     },
     enabled: isGuest && !!listId,
-    staleTime: 60_000,
     retry: (n, e) => !(e instanceof GuestUnavailableError) && n < 2,
   });
   const guestData = useMemo(() => {

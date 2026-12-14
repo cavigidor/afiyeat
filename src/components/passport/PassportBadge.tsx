@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { Stamp } from 'lucide-react';
 import { currentMilestone, fetchQualifiedReferralCount, hasPerk } from '@/lib/passport';
 import { cn } from '@/lib/utils';

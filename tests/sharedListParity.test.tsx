@@ -15,12 +15,21 @@ import { createDemoFetch, type DemoDb } from '@/demo/backend';
 import { demoFixtures, DEMO_USER } from '@/demo/fixtures';
 
 const BASE = 'https://demo.afiyeat.invalid';
-const h = vi.hoisted(() => ({ db: null as unknown as DemoDb, writes: [] as { method: string; url: string; body: unknown }[] }));
+const h = vi.hoisted(() => ({
+  db: null as unknown as DemoDb,
+  writes: [] as { method: string; url: string; body: unknown }[],
+  /** CP20.1: reads of this table fail (as when access can't be re-verified). */
+  fail: null as string | null,
+  client: null as unknown as import('@tanstack/react-query').QueryClient,
+}));
 
 vi.mock('@/integrations/supabase/client', () => {
   const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     const url = String(input).replace(BASE, '');
+    if (h.fail && method === 'GET' && url.startsWith(`/rest/v1/${h.fail}?`)) {
+      return new Response(JSON.stringify({ code: '500', message: 'unavailable' }), { status: 500, headers: { 'content-type': 'application/json' } });
+    }
     if (method !== 'GET' && method !== 'HEAD' && url.includes('/rest/v1/') && !url.includes('/rpc/')) {
       h.writes.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : null });
     }
@@ -54,6 +63,7 @@ const statusNamed = (name: string) => rows('shared_list_statuses').find((s) => s
 
 function open(path = `/my-lists/shared/${list().id}`) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  h.client = client;
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -68,6 +78,7 @@ const sheet = async () => (await screen.findAllByRole('dialog')).at(-1)!;
 beforeEach(() => {
   h.db = demoFixtures();
   h.writes = [];
+  h.fail = null;
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
 });
@@ -218,5 +229,40 @@ describe('not a member', () => {
     open(`/my-lists/shared/${id}`);
     expect(await screen.findByText(/isn’t available/)).toBeTruthy();
     expect(screen.queryByText('Rooftop at The Vista')).toBeNull();
+  });
+});
+
+describe('CP20.1: when access can\'t be re-verified, nothing cached stays on screen', () => {
+  it('items refresh fails with the item sheet open: the sheet closes and no cached item is shown anywhere', async () => {
+    open(`/my-lists/shared/${list().id}?item=${item('Pasta Nonna').id}`);
+    const d = await sheet();
+    expect(within(d).getAllByText('Pasta Nonna').length).toBeGreaterThan(0);
+    h.fail = 'shared_list_items';
+    await h.client.refetchQueries();
+    expect(await screen.findByText('Couldn’t load the items')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Pasta Nonna')).toBeNull());
+    expect(screen.queryByText('Rooftop at The Vista')).toBeNull();
+    expect((await tab(/To Go/)).textContent).not.toMatch(/\d/); // no cached counts
+  });
+
+  it('the list itself can\'t be re-read: the whole screen, its sheets and editors give way to the failure', async () => {
+    open(`/my-lists/shared/${list().id}?item=${item('Pasta Nonna').id}`);
+    await sheet();
+    h.fail = 'shared_lists';
+    await h.client.refetchQueries();
+    expect(await screen.findByText('Couldn’t load this list')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Date nights' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Pasta Nonna')).toBeNull();
+  });
+
+  it('membership withdrawn: after the next check the list is unavailable, with nothing from before', async () => {
+    open();
+    expect(await screen.findByText('Rooftop at The Vista')).toBeTruthy();
+    (h.db as unknown as Record<string, Row[]>).shared_lists = [];
+    await h.client.refetchQueries();
+    expect(await screen.findByText(/This shared list isn’t available/)).toBeTruthy();
+    expect(screen.queryByText('Rooftop at The Vista')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Date nights' })).toBeNull();
   });
 });

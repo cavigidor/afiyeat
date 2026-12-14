@@ -16,6 +16,8 @@ export interface QueryLike {
   /** 0 until the query has succeeded at least once. */
   dataUpdatedAt: number;
   refetch: () => unknown;
+  /** 'paused' = waiting for a connection: never an empty result (CP20.1). */
+  fetchStatus?: 'fetching' | 'paused' | 'idle';
 }
 
 /**
@@ -23,9 +25,11 @@ export interface QueryLike {
  * failed refresh of content already shown (keep it, say so). `pending` covers waiting for the account.
  */
 export function loadPhase(q: QueryLike, pending = false): { phase: 'loading' | 'failed' | 'ready'; refreshFailed: boolean } {
+  const paused = q.fetchStatus === 'paused';
+  if (paused && !q.dataUpdatedAt) return { phase: 'failed', refreshFailed: false }; // offline first load
   if (pending || q.isLoading) return { phase: 'loading', refreshFailed: false };
   if (q.isError && !q.dataUpdatedAt) return { phase: 'failed', refreshFailed: false };
-  return { phase: 'ready', refreshFailed: q.isError };
+  return { phase: 'ready', refreshFailed: q.isError || paused };
 }
 
 /**
@@ -44,7 +48,9 @@ export function QueryBoundary({ query, pending, what, skeleton, hideOnError, chi
 }) {
   const { phase, refreshFailed } = loadPhase(query, pending);
   if (phase === 'loading') return <>{skeleton}</>;
-  if (phase === 'failed' || (hideOnError && query.isError)) return <LoadFailure what={what} onRetry={() => void query.refetch()} />;
+  if (phase === 'failed' || (hideOnError && (query.isError || query.fetchStatus === 'paused'))) {
+    return <LoadFailure what={what} onRetry={() => void query.refetch()} />;
+  }
   return (
     <>
       {refreshFailed && <div className="mb-2"><StaleNotice onRetry={() => void query.refetch()} /></div>}

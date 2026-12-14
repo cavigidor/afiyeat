@@ -1,6 +1,7 @@
 import { OfficialCollectionAdminCard } from '@/components/picks/OfficialCollectionAdminCard';
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';

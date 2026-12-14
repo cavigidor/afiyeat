@@ -5,11 +5,19 @@ import { isNative } from '@/lib/native';
  * The app's one query cache (memory only - nothing private is persisted; AccountBoundary clears it on
  * any account change).
  *
- * CP20 foreground refresh: coming back to the app refetches what's on screen once it is older than a
- * minute, while the screen keeps showing what it has (personal content) or hides it if access can't be
- * re-verified (guest/shared content, see QueryBoundary's hideOnError).
+ * CP20 / CP20.1 foreground refresh, as approved:
+ * - Returning to the app refetches stale data on the screen being looked at. Hidden persistent tabs
+ *   don't listen while hidden (lib/screenQuery), so they aren't refreshed; they revalidate when shown.
+ * - One source of "came back": the app's active state on iPhone, page visibility on the web - never
+ *   both - and only on a real inactive -> active change, so overlapping events refresh once.
+ * - Explore's Apple Maps searches are never repeated just because the app came back. Saved places'
+ *   Apple details come from the 15-minute in-memory copy in lib/appleMaps, so a refresh within that
+ *   window asks Apple for nothing.
+ * - Nothing polls, and nothing refreshes while the app is in the background.
  */
-const NO_FOREGROUND_REFRESH = new Set(['explore-poi', 'explore-area-name', 'official-item-place']);
+
+/** Queries that search Apple Maps (or Afiyeat's Apple-backed discovery), never refreshed on return. */
+export const NO_FOREGROUND_REFRESH = new Set(['explore-poi', 'explore-area-name', 'discovery-places', 'official-item-place']);
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -19,22 +27,54 @@ export const queryClient = new QueryClient({
       // navigation shows cached data instantly instead of a full spinner.
       staleTime: 60 * 1000,
       gcTime: 10 * 60 * 1000,
-      // Only stale queries (older than staleTime) refetch on return, so this is a quiet top-up. Apple Maps
-      // searches (Explore's map area and place lookups) are not repeated just because the app came back.
+      // Only stale queries on the visible screen refetch on return: a quiet top-up.
       refetchOnWindowFocus: (query) => !NO_FOREGROUND_REFRESH.has(String(query.queryKey[0])),
+      // CP20.1: requests are attempted even when the device says it's offline, so a first load offline
+      // ends as a failure ("You're offline", Try again) instead of waiting silently as "pending", which
+      // screens could mistake for an empty result. Coming back online refetches what failed.
+      networkMode: 'always',
+      refetchOnReconnect: true,
+      refetchInterval: false,
       retry: 1,
     },
   },
 });
 
-/** On iPhone, the app returning to the foreground counts as focus (the web view may not report it). */
+/**
+ * Wires the single "came back to the app" source into TanStack Query, replacing its own page-visibility
+ * listener. Returns a cleanup for tests.
+ */
 export function installForegroundRefresh(): () => void {
-  if (!isNative()) return () => undefined;
-  let remove: (() => void) | undefined;
-  let cancelled = false;
-  void import('@capacitor/app')
-    .then(({ App }) => App.addListener('appStateChange', ({ isActive }) => focusManager.setFocused(isActive)))
-    .then((handle) => { if (cancelled) void handle.remove(); else remove = () => void handle.remove(); })
-    .catch(() => undefined);
-  return () => { cancelled = true; remove?.(); };
+  focusManager.setEventListener((setFocused) => {
+    let active: boolean | null = null;
+    const report = (now: boolean) => {
+      if (now === active) return; // a repeat of the same state (overlapping events) does nothing
+      active = now;
+      setFocused(now);
+    };
+
+    if (isNative()) {
+      let remove: (() => void) | undefined;
+      let stopped = false;
+      void import('@capacitor/app')
+        .then(({ App }) => App.addListener('appStateChange', ({ isActive }) => report(isActive)))
+        .then((handle) => { if (stopped) void handle.remove(); else remove = () => void handle.remove(); })
+        .catch(() => undefined);
+      return () => { stopped = true; remove?.(); };
+    }
+
+    if (typeof document === 'undefined') return undefined;
+    const onVisibility = () => report(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  });
+  return () => focusManager.setEventListener(() => undefined);
 }
+
+/**
+ * CP20.1: for reads whose access depends on someone else's settings or on membership (guest pages,
+ * shared lists, other people's profiles and lists, shared links). Always revalidated when a screen
+ * shows them, and dropped from memory as soon as no screen uses them, so earlier results can't be
+ * shown again later without a fresh access check. Spread into the query's options.
+ */
+export const PERMISSION_GATE = { staleTime: 0, gcTime: 0 } as const;

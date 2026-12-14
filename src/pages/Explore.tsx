@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Bookmark, BookmarkPlus, List as ListIcon, LocateFixed, Map as MapIcon, MapPin, RotateCw, Search, X } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
@@ -390,17 +391,20 @@ export default function Explore() {
   const showSearchArea = isMap && !savedOnly && !!viewport && (!searched || movedEnough(searched, viewport));
   const tooFar = !!viewport && viewport.latDelta > MAX_SEARCH_SPAN;
   const place = filter.id === 'all' ? 'places' : filter.preset!.itemNoun.many;
-  let status: { text: string; retry?: boolean } | null = null;
+  // CP20.1: your saved places couldn't be read (and nothing was loaded before) - not "none saved".
+  const savedFailed = saved.isError && !saved.data;
+  let status: { text: string; retry?: () => void } | null = null;
   if (isMap) {
     if (searchState.busy) status = { text: 'Searching…' };
     else if (searchState.message) status = { text: searchState.message };
     else if (savedOnly) {
       if (saved.isLoading) status = { text: 'Loading your saved places…' };
+      else if (savedFailed) status = { text: "Couldn't load your saved places.", retry: () => void saved.refetch() };
       else if (items.length === 0) status = { text: `You haven't saved any ${place} with a location yet.` };
     } else if (!searched) status = { text: 'Search a city or neighborhood, or use your location.' };
     else if (searched.latDelta > MAX_SEARCH_SPAN) status = { text: 'Zoom in to see places.' };
     else if (poi.isLoading && !textResults) status = { text: 'Finding places…' };
-    else if (poi.isError && !textResults) status = { text: "Couldn't load places here.", retry: true };
+    else if (poi.isError && !textResults) status = { text: "Couldn't load places here.", retry: () => void poi.refetch() };
     else if (items.length === 0) status = { text: `No ${place} found in this area. Try moving the map or searching.` };
   }
 
@@ -479,7 +483,7 @@ export default function Explore() {
                     {(searchState.busy || (poi.isLoading && !savedOnly)) && <Spinner className="h-3.5 w-3.5 animate-spin text-primary" />}
                     <span className="min-w-0">{status.text}</span>
                     {status.retry && (
-                      <button type="button" className="font-semibold text-primary" onClick={() => void poi.refetch()}>Try again</button>
+                      <button type="button" className="min-h-11 font-semibold text-primary" onClick={status.retry}>Try again</button>
                     )}
                   </div>
                 )}
@@ -576,7 +580,8 @@ export default function Explore() {
           {!isMap && (
             <div className="absolute inset-0 overflow-y-auto">
               <div className="container px-4 pt-1 sm:px-6 lg:px-8">
-                <ListDiscovery filter={filter} query={query} saved={savedEntries} savedLoading={saved.isLoading} onQuickSave={setQuickItem} />
+                <ListDiscovery filter={filter} query={query} saved={savedEntries} savedLoading={saved.isLoading}
+                  savedFailed={savedFailed} onRetrySaved={() => void saved.refetch()} onQuickSave={setQuickItem} />
               </div>
             </div>
           )}

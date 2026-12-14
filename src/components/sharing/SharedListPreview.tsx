@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { Navbar } from '@/components/layout/Navbar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -20,9 +21,9 @@ import { fetchListPreview } from '@/lib/sharedPreview';
  */
 export function SharedListPreview({ listId }: { listId: string }) {
   const { data: list, isLoading, isError, refetch } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: ['shared-list-preview', listId],
     queryFn: () => fetchListPreview(listId),
-    staleTime: 60 * 1000,
   });
 
   const hiddenCount = list ? Math.max(0, list.item_count - list.items.length) : 0;

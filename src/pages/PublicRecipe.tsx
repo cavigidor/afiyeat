@@ -1,6 +1,7 @@
 import { useParams, useNavigate } from 'react-router-dom';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { FadeImg } from '@/components/shared/FadeImg';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { Navbar } from '@/components/layout/Navbar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -80,10 +81,10 @@ export default function PublicRecipe() {
   const { user, loading: authLoading } = useAuth();
 
   const { data: recipe, isLoading, isError, refetch } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: ['shared-recipe', id, !!user],
     queryFn: () => fetchRecipe(id!, !!user),
     enabled: !!id && !authLoading,
-    staleTime: 60 * 1000,
   });
 
   const { signedUrl: image } = useSignedImageUrl(recipe?.image_url);

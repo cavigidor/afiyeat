@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { FadeImg } from '@/components/shared/FadeImg';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { Navbar } from '@/components/layout/Navbar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -102,11 +104,11 @@ export default function PublicRestaurant() {
   const [saving, setSaving] = useState(false);
 
   const { data: restaurant, isLoading, isError, refetch } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: ['shared-restaurant', id, !!user],
     queryFn: () => fetchRestaurant(id!, !!user),
     // CP17.1: a shared place needs an account (the server returns nothing signed out); don't even ask.
     enabled: !!id && !authLoading && !!user,
-    staleTime: 60 * 1000,
   });
 
   const { signedUrl: photo } = useSignedImageUrl(restaurant?.firstImageUrl);

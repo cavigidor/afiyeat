@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { ArrowLeft, EyeOff, Flag } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
@@ -28,12 +29,12 @@ export default function DiscoverableListPage() {
   }, [user, authLoading, navigate]);
 
   const { data: list, isLoading, isError, refetch } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     // Per viewer: whether it's "your list" (and so what is shown) depends on who is asking.
     queryKey: ['discoverable-list', user?.id, token],
     queryFn: () => fetchDiscoverableList(token!),
     enabled: !!user && !!token,
     // Re-check on every visit: the owner can withdraw a list at any time.
-    staleTime: 0,
   });
 
   const submitReport = async (reason: string, description: string): Promise<SubmitReportResult> => {

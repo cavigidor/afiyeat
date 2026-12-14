@@ -6,7 +6,7 @@
 // Explore -> Food next to Places and Recipes. generate-news is separately
 // gated by its NEWS_ENABLED secret.
 import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { supabase } from '@/integrations/supabase/client';
 import {
   Select,

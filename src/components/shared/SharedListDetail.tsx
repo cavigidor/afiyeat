@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { PERMISSION_GATE } from '@/lib/queryClient';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronLeft, MoreHorizontal, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -79,6 +81,7 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
   const itemsKey = ['shared_list_items', listId, user?.id];
 
   const { data, isLoading: loadingList, isError: listError, refetch: refetchList } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: listKey,
     queryFn: () => fetchSharedList(listId),
     enabled: !!user,
@@ -87,11 +90,15 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
   const statuses = useMemo(() => data?.statuses ?? [], [data]);
   const types = useMemo(() => data?.types ?? [], [data]);
 
-  const { data: items = [], isLoading: loadingItems, isError: itemsError, refetch: refetchItems } = useQuery({
+  const { data: cachedItems, isLoading: loadingItems, isError: itemsError, refetch: refetchItems } = useQuery({
     queryKey: itemsKey,
     queryFn: () => fetchSharedItems(list!),
     enabled: !!list,
   });
+  // CP20.1: a shared list's items depend on membership. When they can't be re-read, nothing cached is
+  // shown anywhere on the screen - list, counts, summaries or an open item sheet (it closes). An open
+  // editor keeps what the person typed; saving re-checks access on the server.
+  const items = useMemo(() => (itemsError ? [] : cachedItems ?? []), [itemsError, cachedItems]);
 
   const { data: profiles = {} } = useQuery({
     queryKey: ['shared_list_members', listId, list?.user_a, list?.user_b],

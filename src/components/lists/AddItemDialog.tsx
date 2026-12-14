@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { NAME_LABELS } from '@/lib/presetFields';
 import { presetForIcon } from '@/lib/listPresets';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { toast } from 'sonner';
 import { ChevronDown, Users } from 'lucide-react';
 import {

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { Bookmark, BookmarkPlus, Plus, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
+import { RowsSkeleton, StaleNotice } from '@/components/loading/LoadStates';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { ExploreListCard } from './ExploreListCard';
@@ -24,6 +24,9 @@ interface ListDiscoveryProps {
   query: string;
   saved: SavedEntry[];
   savedLoading: boolean;
+  /** CP20.1: your saved places couldn't be read - say so instead of "you haven't saved any". */
+  savedFailed?: boolean;
+  onRetrySaved?: () => void;
   /** Save something into a list without leaving Explore (CP4). */
   onQuickSave?: (item: QuickSaveItem) => void;
 }
@@ -36,7 +39,7 @@ interface ListDiscoveryProps {
  * owner at all. There is no outside catalogue behind any of these presets yet, and nothing is invented
  * to fill the space: an empty preset says so and offers to add one.
  */
-export function ListDiscovery({ filter, query, saved, savedLoading, onQuickSave }: ListDiscoveryProps) {
+export function ListDiscovery({ filter, query, saved, savedLoading, savedFailed = false, onRetrySaved, onQuickSave }: ListDiscoveryProps) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const preset = filter.preset!;
@@ -82,7 +85,8 @@ export function ListDiscovery({ filter, query, saved, savedLoading, onQuickSave 
   const addLabel = `Add ${/^[aeiou]/i.test(preset.itemNoun.one) ? 'an' : 'a'} ${preset.itemNoun.one}`;
 
   const loading = savedLoading || community.isLoading;
-  const nothing = !loading && mine.length === 0 && shared.length === 0;
+  // Only a genuinely empty answer is "nothing": a failed read on either side never is.
+  const nothing = !loading && !savedFailed && !community.isError && mine.length === 0 && shared.length === 0;
 
   // Nothing to discover for "Interstellar"? Offer to add exactly what was typed.
   const typed = query.trim();
@@ -133,7 +137,9 @@ export function ListDiscovery({ filter, query, saved, savedLoading, onQuickSave 
               <Link to={addPath} className="text-sm font-medium text-primary">{addLabel}</Link>
             </div>
             {savedLoading ? (
-              <Spinner className="h-5 w-5 animate-spin text-primary" />
+              <RowsSkeleton rows={2} thumb={false} />
+            ) : savedFailed ? (
+              <StaleNotice message="Couldn’t load your saved places." onRetry={() => onRetrySaved?.()} />
             ) : mine.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {term ? `None of your ${preset.itemNoun.many} match.` : `You haven't saved any ${preset.itemNoun.many} yet.`}
@@ -179,7 +185,7 @@ export function ListDiscovery({ filter, query, saved, savedLoading, onQuickSave 
               <p className="text-xs text-muted-foreground">{preset.label} lists people chose to share</p>
             </div>
             {community.isLoading ? (
-              <Spinner className="h-5 w-5 animate-spin text-primary" />
+              <RowsSkeleton rows={2} thumb={false} />
             ) : community.isError ? (
               <div className="flex items-center justify-between gap-3 rounded-xl border bg-card p-3 text-sm">
                 <span className="text-muted-foreground">Couldn't load shared lists.</span>
