@@ -25,6 +25,8 @@ import { ALL_PLACES, explorePath, filterById, filterFromSearch, type ExploreFilt
 import { areaName, inRegion, movedEnough, regionKey, searchMap, searchPoisInRegion, type MapPlace, type MapRegion } from '@/lib/mapSearch';
 import { fetchMySaved, savedForFilter, type SavedEntry } from '@/lib/mySaved';
 import { cn } from '@/lib/utils';
+import { useProposedLoading } from '@/lib/loadingStyle';
+import { ExploreSkeleton } from '@/components/loading/LoadStates';
 
 const PIN = 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z';
 const STAR = 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z';
@@ -113,6 +115,7 @@ const toExplorePlace = (i: ExploreMapItem): ExplorePlace =>
  */
 export default function Explore() {
   const { user, loading: authLoading } = useAuth();
+  const proposed = useProposedLoading();
   const navigate = useNavigate();
   const location = useLocation();
   const [filterId, setFilterId] = useState<ExploreFilterId>('all');
@@ -406,6 +409,8 @@ export default function Explore() {
   const label = areaLabel ?? area.data ?? (searched && granted && !areaLabel ? 'Near you' : null);
 
   if (authLoading) {
+    // CP20A proposed: the screen's own shape instead of a page spinner.
+    if (proposed) return <ExploreSkeleton />;
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Spinner className="h-8 w-8 animate-spin text-primary" />

@@ -16,6 +16,8 @@ import { CollectionCard, CollectionCover, OfficialBadge, useOfficialCollections 
 import { resolveApplePlaces } from '@/lib/appleMaps';
 import { presetByKey, type QuickSaveItem } from '@/lib/quickSave';
 import { MORE_PRESETS, V2_PRESETS } from '@/lib/listPresets';
+import { useProposedLoading } from '@/lib/loadingStyle';
+import { CollectionCardsSkeleton, RowsSkeleton } from '@/components/loading/LoadStates';
 import { GuestBrowseBar, GuestFooter, GuestUnavailable } from '@/components/guest/GuestChrome';
 import { useGuestAuthPrompt } from '@/components/guest/GuestAuthPrompt';
 import {
@@ -45,6 +47,7 @@ const PRESET_ORDER = [...V2_PRESETS, ...MORE_PRESETS].map((p) => p.key);
 /** /picks: every published Afiyeat Picks collection, filterable by preset (?preset=coffee_shops). */
 export function AfiyeatPicksPage() {
   const { user, loading } = useAuth();
+  const proposed = useProposedLoading();
   // CP17: without an account this is where people start (iOS opens here signed out), reading only the
   // collections an admin approved for guests.
   const isGuest = !loading && !user;
@@ -136,7 +139,7 @@ export function AfiyeatPicksPage() {
         )}
 
         {loading || isLoading ? (
-          <div className="flex justify-center py-16"><Spinner className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+          proposed ? <CollectionCardsSkeleton /> : <div className="flex justify-center py-16"><Spinner className="h-6 w-6 animate-spin text-muted-foreground" /></div>
         ) : unavailable ? (
           <GuestUnavailable />
         ) : isError ? (
@@ -237,6 +240,7 @@ function CollectionItemRow({ item, isPlace, onSave }: { item: OfficialCollection
 export function OfficialCollectionPage() {
   const { listId } = useParams<{ listId: string }>();
   const { user, loading } = useAuth();
+  const proposed = useProposedLoading();
   const isGuest = !loading && !user;
   const goBack = useGoBack('/picks');
   const [saving, setSaving] = useState<QuickSaveItem | null>(null);
@@ -306,7 +310,7 @@ export function OfficialCollectionPage() {
           Back
         </Button>
         {loading || isLoading ? (
-          <div className="flex justify-center py-16"><Spinner className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+          proposed ? <RowsSkeleton rows={4} /> : <div className="flex justify-center py-16"><Spinner className="h-6 w-6 animate-spin text-muted-foreground" /></div>
         ) : unavailable ? (
           <GuestUnavailable />
         ) : isError ? (

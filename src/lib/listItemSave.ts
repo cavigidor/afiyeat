@@ -1,6 +1,6 @@
 import { saveRestaurantCuisine } from '@/lib/restaurantDetails';
 import { supabase } from '@/integrations/supabase/client';
-import { uploadCustomListPhotos, uploadRestaurantPhotos, uploadSharedListPhotos, type PhotoUploadResult } from '@/lib/photoUpload';
+import { uploadCustomListPhotos, uploadRestaurantPhotos, uploadSharedListPhotos, type AttachOptions, type PhotoUploadResult } from '@/lib/photoUpload';
 import { statusColumns, type SharedItem, type SharedList, type SharedStatus } from '@/lib/sharedLists';
 import {
   isDuplicateCustomListItem,
@@ -186,6 +186,7 @@ export async function saveCustomListItem(
   list: CustomList,
   item: ItemBasics,
   fields: CustomListFields,
+  photoOptions?: Pick<AttachOptions, 'onProgress'>,
 ): Promise<SaveResult> {
   try {
     const duplicate = await isDuplicateCustomListItem(list.id, {
@@ -212,7 +213,7 @@ export async function saveCustomListItem(
 
     // Warm Apple's details for the saved place so it shows on the map now.
     if (payload.apple_place_id) void resolveApplePlaces([payload.apple_place_id]);
-    const photos = await uploadCustomListPhotos(userId, data.id, list.show_photos ? fields.photos ?? [] : []);
+    const photos = await uploadCustomListPhotos(userId, data.id, list.show_photos ? fields.photos ?? [] : [], photoOptions);
     return { status: 'saved', id: data.id, photos };
   } catch (error) {
     return { status: 'error', error };
@@ -274,6 +275,7 @@ export async function saveSharedListItem(
   item: ItemBasics,
   fields: SharedListFields,
   statuses: SharedStatus[] = [],
+  photoOptions?: Pick<AttachOptions, 'onProgress'>,
 ): Promise<SaveResult> {
   const listId = typeof list === 'string' ? list : list.id;
   const shared = typeof list === 'string' ? null : list;
@@ -302,7 +304,7 @@ export async function saveSharedListItem(
 
     if (location.apple_place_id) void resolveApplePlaces([location.apple_place_id]);
     const photos = shared?.v2 && shared.show_photos && fields.photos?.length
-      ? await uploadSharedListPhotos(userId, listId, data.id, fields.photos)
+      ? await uploadSharedListPhotos(userId, listId, data.id, fields.photos, photoOptions)
       : { uploaded: 0, failed: 0 };
     return { status: 'saved', id: data.id, photos };
   } catch (error) {

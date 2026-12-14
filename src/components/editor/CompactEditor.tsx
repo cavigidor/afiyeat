@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
+import { useProposedLoading } from '@/lib/loadingStyle';
 
 export interface EditorPage { id: string; title: string; content: ReactNode }
 
@@ -26,6 +27,11 @@ interface EditorShellProps {
   saveAriaLabel?: string;
   onSave: () => void;
   saving?: boolean;
+  /**
+   * CP20A (proposed loading): what the pending save is doing, shown in the editor itself. `progress` (0-1)
+   * only when real progress is known (finished photo uploads); otherwise the bar is indeterminate.
+   */
+  savingStatus?: { label: string; progress?: number };
   saveDisabled?: boolean;
   /** Something was changed: leaving asks first. */
   dirty: boolean;
@@ -45,7 +51,8 @@ interface EditorShellProps {
   onPageChange?: (id: string | null) => void;
 }
 
-export function EditorShell({ open, onClose, title, saveLabel = 'Save', saveAriaLabel, onSave, saving, saveDisabled, dirty, children, pages = [], banner, takeover, description, testId, pageId: pageProp, onPageChange }: EditorShellProps) {
+export function EditorShell({ open, onClose, title, saveLabel = 'Save', saveAriaLabel, onSave, saving, savingStatus, saveDisabled, dirty, children, pages = [], banner, takeover, description, testId, pageId: pageProp, onPageChange }: EditorShellProps) {
+  const proposed = useProposedLoading();
   const [innerPage, setInnerPage] = useState<string | null>(null);
   const pageId = pageProp !== undefined ? pageProp : innerPage;
   const setPageId = (id: string | null) => { setInnerPage(id); onPageChange?.(id); };
@@ -95,10 +102,11 @@ export function EditorShell({ open, onClose, title, saveLabel = 'Save', saveAria
             ) : (
               <button type="button" onClick={onSave} disabled={saving || saveDisabled} data-testid="editor-save" aria-label={saveAriaLabel}
                 className="inline-flex h-11 min-w-[72px] items-center justify-end gap-1.5 rounded-lg px-2 text-base font-semibold text-primary disabled:text-muted-foreground disabled:opacity-60 active-press">
-                {saving && <Spinner className="h-4 w-4 animate-spin" />}{saveLabel}
+                {proposed ? (saving ? 'Saving…' : saveLabel) : <>{saving && <Spinner className="h-4 w-4 animate-spin" />}{saveLabel}</>}
               </button>
             )}
           </header>
+          {proposed && saving && !page && <SaveProgress status={savingStatus ?? { label: 'Saving…' }} />}
           <PageCtx.Provider value={{ open: setPageId, close: () => setPageId(null) }}>
             <div ref={bodyRef} data-editor-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
               {page ? page.content : takeover ?? (<>{banner}{children}</>)}
@@ -253,3 +261,21 @@ export function ClearButton({ onClick, label }: { onClick: () => void; label: st
   );
 }
 
+
+/** CP20A: the save's own progress line under the editor header (never ahead of what really happened). */
+function SaveProgress({ status }: { status: { label: string; progress?: number } }) {
+  const known = typeof status.progress === 'number';
+  return (
+    <div role="status" aria-live="polite" className="shrink-0 border-b px-4 py-1.5" data-testid="save-progress">
+      <p className="type-caption">{status.label}</p>
+      <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted"
+        {...(known ? { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(status.progress! * 100), 'aria-label': status.label } : {})}>
+        {known ? (
+          <div className="h-full rounded-full bg-primary transition-[width] duration-200 motion-reduce:transition-none" style={{ width: `${Math.round(status.progress! * 100)}%` }} />
+        ) : (
+          <div className="h-full w-1/3 rounded-full bg-primary/70 animate-indeterminate motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-40" data-indeterminate />
+        )}
+      </div>
+    </div>
+  );
+}

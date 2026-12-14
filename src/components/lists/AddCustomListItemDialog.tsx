@@ -17,6 +17,7 @@ import type { ManagedListStatus } from '@/hooks/useListStatusManagement';
 import { blockedByContentFilter } from '@/lib/contentFilter';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { useProposedLoading } from '@/lib/loadingStyle';
 import { DetailsFields } from '@/components/lists/v2/DetailsFields';
 import { NAME_LABELS, visibleFields, type FieldDef } from '@/lib/presetFields';
 import { clearDetailsDraft, readDetailsDraft, saveDetailsDraft, saveItemValues, validateValues, type FieldValue, type ItemValues } from '@/lib/itemDetails';
@@ -96,6 +97,10 @@ export function AddCustomListItemDialog({
   const detailFields = shared ? null : fields;
   const bucket = shared ? 'shared-list-images' : 'custom-list-images';
   const [loading, setLoading] = useState(false);
+  // CP20A (proposed loading): real photo progress for the editor's own status line.
+  const proposed = useProposedLoading();
+  const [upload, setUpload] = useState<{ finished: number; total: number } | null>(null);
+  const photoProgress = proposed ? { onProgress: (finished: number, total: number) => setUpload({ finished, total }) } : undefined;
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -258,6 +263,7 @@ export function AddCustomListItemDialog({
       if (texts.length && blockedByContentFilter(...texts)) return;
     }
     setLoading(true);
+    setUpload(null);
     setSaveError(null);
     try {
       let photos: PhotoUploadResult = { uploaded: 0, failed: 0 };
@@ -271,8 +277,8 @@ export function AddCustomListItemDialog({
       if (!isEditing) {
         const basics = { name, address, latitude: unlinked ? null : latitude, longitude: unlinked ? null : longitude, picked: placeFor };
         const result = shared
-          ? await saveSharedListItem(user.id, shared, basics, { statusId, typeIds, priceLevel, rating, notes, photos: images }, statuses as SharedStatus[])
-          : await saveCustomListItem(user.id, list, basics, values);
+          ? await saveSharedListItem(user.id, shared, basics, { statusId, typeIds, priceLevel, rating, notes, photos: images }, statuses as SharedStatus[], photoProgress)
+          : await saveCustomListItem(user.id, list, basics, values, photoProgress);
         if (result.status === 'duplicate') {
           setSaveError(`${name.trim()} is already on ${list.name}. Change the name if it’s a different place.`);
           return;
@@ -310,7 +316,7 @@ export function AddCustomListItemDialog({
               return;
             }
           }
-          if (images.length > 0 && shared.v2 && shared.show_photos) photos = await uploadSharedListPhotos(user.id, shared.id, itemId, images);
+          if (images.length > 0 && shared.v2 && shared.show_photos) photos = await uploadSharedListPhotos(user.id, shared.id, itemId, images, photoProgress);
         } else {
           const payload = customListItemPayload(list, location, name, values);
           const { error } = await supabase.from('custom_list_items').update(payload).eq('id', itemId);
@@ -320,7 +326,7 @@ export function AddCustomListItemDialog({
           if (removedImageIds.length > 0) {
             await supabase.from('custom_list_item_images').delete().in('id', removedImageIds);
           }
-          if (images.length > 0) photos = await uploadCustomListPhotos(user.id, itemId, images);
+          if (images.length > 0) photos = await uploadCustomListPhotos(user.id, itemId, images, photoProgress);
         }
       }
 
@@ -351,6 +357,7 @@ export function AddCustomListItemDialog({
       setSaveError(isEditing ? 'Couldn’t save your changes. Check your connection and try again.' : 'Couldn’t add it. Check your connection and try again.');
     } finally {
       setLoading(false);
+      setUpload(null);
     }
   };
 
@@ -398,6 +405,9 @@ export function AddCustomListItemDialog({
       saveLabel={isEditing ? 'Save' : 'Add'}
       onSave={() => void handleSubmit()}
       saving={loading}
+      savingStatus={!upload || upload.finished >= upload.total ? undefined
+        : upload.total > 1 ? { label: `Uploading ${upload.finished + 1} of ${upload.total}`, progress: upload.finished / upload.total }
+        : { label: 'Uploading photo…' }}
       dirty={dirty && !detailsRetry}
       pages={pages}
       pageId={page}

@@ -56,6 +56,11 @@ export interface AttachOptions {
   photoIds?: string[];
   /** Milliseconds before an upload / insert / lookup is treated as an unclear outcome. */
   timeouts?: Partial<typeof DEFAULT_TIMEOUTS>;
+  /**
+   * CP20A: real progress - called with the number of photos already finished (attached or failed) when
+   * each one starts, and once more at the end. Never ahead of what actually happened.
+   */
+  onProgress?: (finished: number, total: number) => void;
 }
 
 const DEFAULT_TIMEOUTS = { upload: 60_000, insert: 15_000, lookup: 10_000 };
@@ -288,6 +293,7 @@ async function attachPhotos(
 
 
   for (const [index, file] of files.entries()) {
+    options?.onProgress?.(index, files.length);
     const stableId = options?.photoIds?.[index];
     const path = `${userId}/${ownerId}/${stableId ?? crypto.randomUUID()}.${photoExtension(file)}`;
     const row: AttachedPhoto = { id: stableId ?? crypto.randomUUID(), image_url: toStoredImageUrl(target.bucket, path) };
@@ -347,6 +353,7 @@ async function attachPhotos(
       fail(error);
     }
   }
+  if (files.length) options?.onProgress?.(files.length, files.length);
   return result;
 }
 

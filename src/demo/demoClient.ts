@@ -9,6 +9,7 @@ import { createDemoFetch, demoUser, type DemoDb } from './backend';
 import { demoFixtures, DEMO_BASE_URL, DEMO_USER } from './fixtures';
 import { demoImage } from './images';
 import { installFakeMapKit } from './fakeMapKit';
+import { demoNetwork, installLoadingPreview, networkFails, requestLatency, uploadLatency, wait } from './loadingPreview';
 import { demoApplePlaces, DEMO_COMMUNITY_LISTS, DEMO_COMMUNITY_PLACES } from './places';
 
 const DB_KEY = 'afiyeat-demo-db-v1';
@@ -36,7 +37,8 @@ const demoFetch = createDemoFetch({
   baseUrl: DEMO_BASE_URL,
   user: DEMO_USER,
   db,
-  latencyMs: 120,
+  latencyMs: requestLatency, // 120 ms, or the CP20A preview's simulated network
+  offline: networkFails,
   onChange: (d) => save(DB_KEY, d),
   rpc: {
     get_shared_preview: () => null,
@@ -104,14 +106,20 @@ const toDataUrl = (file: Blob) => new Promise<string>((resolve, reject) => {
 const objectUrl = (bucket: string, path: string) => `${DEMO_BASE_URL}/storage/v1/object/public/${bucket}/${path}`;
 supabase.storage.from = ((bucket: string) => ({
   async upload(path: string, file: Blob) {
+    await wait(uploadLatency());
+    if (networkFails()) return { data: null, error: new Error('Upload failed (simulated by the demo)') };
     uploads[`${bucket}/${path}`] = await toDataUrl(file);
     save(UPLOADS_KEY, uploads);
     return { data: { id: path, path, fullPath: `${bucket}/${path}` }, error: null };
   },
   async createSignedUrl(path: string) {
+    if (demoNetwork()) await wait(requestLatency());
+    if (networkFails()) return { data: null, error: new Error('Signing failed (simulated by the demo)') };
     return { data: { signedUrl: uploads[`${bucket}/${path}`] ?? demoImage(path) }, error: null };
   },
   async createSignedUrls(paths: string[]) {
+    if (demoNetwork()) await wait(requestLatency());
+    if (networkFails()) return { data: null, error: new Error('Signing failed (simulated by the demo)') };
     return { data: paths.map((path) => ({ path, signedUrl: uploads[`${bucket}/${path}`] ?? demoImage(path), error: null })), error: null };
   },
   async remove(paths: string[]) {
@@ -123,6 +131,7 @@ supabase.storage.from = ((bucket: string) => ({
 })) as unknown as typeof supabase.storage.from;
 
 installFakeMapKit();
+installLoadingPreview();
 
 // A small, always-visible marker so nobody mistakes the preview for the real app.
 function ribbon() {

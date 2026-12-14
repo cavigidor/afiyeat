@@ -20,7 +20,10 @@ export interface DemoBackendOptions {
   rpc?: Record<string, (args: Record<string, unknown>, db: DemoDb) => unknown>;
   functions?: Record<string, (body: Record<string, unknown>) => unknown | Promise<unknown>>;
   /** Milliseconds of simulated latency per request (0 in tests). */
-  latencyMs?: number;
+  /** A fixed delay, or (CP20A loading preview) one read per request from the simulated network. */
+  latencyMs?: number | (() => number);
+  /** CP20A: when true, every request fails the way a dropped connection does. */
+  offline?: () => boolean;
 }
 
 // --- relations used by embedded selects (alias:table(cols)) --------------------------------------
@@ -326,7 +329,9 @@ export function createDemoFetch(opts: DemoBackendOptions): (input: RequestInfo |
     const url = new URL(req ? req.url : String(input));
     const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
     const headers = new Headers(init?.headers ?? req?.headers);
-    if (opts.latencyMs) await new Promise((r) => setTimeout(r, opts.latencyMs));
+    const latency = typeof opts.latencyMs === 'function' ? opts.latencyMs() : opts.latencyMs;
+    if (latency) await new Promise((r) => setTimeout(r, latency));
+    if (opts.offline?.() && !url.pathname.startsWith('/auth/v1/')) throw new TypeError('Failed to fetch (simulated by the demo)');
     let body: unknown = undefined;
     const rawBody = init?.body ?? (req && method !== 'GET' && method !== 'HEAD' ? await req.clone().text() : undefined);
     if (typeof rawBody === 'string' && rawBody.length) { try { body = JSON.parse(rawBody); } catch { body = rawBody; } }

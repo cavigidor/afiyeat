@@ -4,6 +4,7 @@ import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import type { ImageBucket } from '@/lib/storage';
+import { useProposedLoading } from '@/lib/loadingStyle';
 
 interface StorageImageProps {
   /** The stored image_url value (any shape parseStorageRef accepts). */
@@ -30,6 +31,9 @@ interface StorageImageProps {
  */
 export function StorageImage({ value, bucket, alt, className, imgClassName, compact }: StorageImageProps) {
   const { signedUrl, loading, failure, retry } = useSignedImageUrl(value, bucket);
+  // CP20A proposed: the reserved space stays a quiet neutral placeholder (no spinner) and the photo
+  // fades in over ~180 ms once it has actually loaded; no fade under Reduce Motion.
+  const proposed = useProposedLoading();
   const [loaded, setLoaded] = useState(false);
   const [broken, setBroken] = useState(false);
   const autoRetried = useRef(false);
@@ -97,13 +101,16 @@ export function StorageImage({ value, bucket, alt, className, imgClassName, comp
               onLoad={() => setLoaded(true)}
               onError={handleError}
               className={cn(
-                'w-full h-full object-cover transition-opacity duration-200',
+                'w-full h-full object-cover transition-opacity',
+                proposed ? 'duration-[180ms] ease-out motion-reduce:transition-none' : 'duration-200',
                 loaded ? 'opacity-100' : 'opacity-0',
                 imgClassName,
               )}
+              data-loaded={loaded ? 'true' : 'false'}
             />
           )}
-          {!loaded && (
+          {!loaded && proposed && <div className="absolute inset-0 bg-muted" aria-hidden data-testid="photo-placeholder" />}
+          {!loaded && !proposed && (
             <div className="absolute inset-0 flex items-center justify-center" data-testid="photo-loading">
               <Spinner className={cn(iconSize, 'animate-spin text-muted-foreground/40')} />
             </div>

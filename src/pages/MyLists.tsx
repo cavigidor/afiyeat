@@ -35,6 +35,8 @@ import { CreateSharedListDialog } from '@/components/shared/CreateSharedListDial
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { useFollowing } from '@/hooks/useFollowing';
 import { Spinner } from '@/components/ui/spinner';
+import { useProposedLoading } from '@/lib/loadingStyle';
+import { LoadFailure, RowsSkeleton, StaleNotice } from '@/components/loading/LoadStates';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CommunityListsBrowser } from '@/components/discovery/CommunityListsBrowser';
 import { RECIPES_PATH, sharedListPath } from '@/lib/navigation';
@@ -136,6 +138,7 @@ const isListsTab = (v: string | null): v is ListsTab => v === 'mine' || v === 's
  */
 export default function MyLists() {
   const { user, loading: authLoading } = useAuth();
+  const proposed = useProposedLoading();
   const navigate = useNavigate();
   const location = useLocation();
   const [tab, setTab] = useState<ListsTab>('mine');
@@ -198,7 +201,7 @@ export default function MyLists() {
     }
   }, [user, authLoading, navigate]);
 
-  const { data: lists = [], isLoading: loadingLists } = useQuery({
+  const { data: lists = [], isLoading: loadingLists, isError: listsFailed, refetch: refetchLists, isFetched: listsFetched, dataUpdatedAt: listsAt } = useQuery({
     queryKey: ['custom_lists', user?.id],
     queryFn: () => fetchMyLists(user!.id),
     enabled: !!user,
@@ -263,7 +266,7 @@ export default function MyLists() {
     }
   };
 
-  if (authLoading) {
+  if (authLoading && !proposed) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Spinner className="h-8 w-8 animate-spin text-primary" />
@@ -315,7 +318,14 @@ export default function MyLists() {
 
         {/* Mine: the familiar grid of tiles, or one list per row (remembered on this device). Surprise Me
             (CP14) comes first either way. */}
-        {tab === 'mine' && (loadingLists ? (
+        {/* CP20A proposed: rows shaped like the lists while the account or the lists load; a failed load
+            is an error with a retry (never "no lists"); a failed refresh keeps what's shown and says so. */}
+        {tab === 'mine' && proposed && listsFailed && listsAt > 0 && <StaleNotice onRetry={() => void refetchLists()} />}
+        {tab === 'mine' && (proposed && (authLoading || loadingLists) ? (
+          <RowsSkeleton rows={6} />
+        ) : proposed && listsFailed && !listsAt && listsFetched ? (
+          <LoadFailure what="your lists" onRetry={() => void refetchLists()} />
+        ) : loadingLists ? (
           <CardGridSkeleton />
         ) : (
           <div className={hubView === 'list' ? '-mx-4 sm:mx-0' : 'space-y-3'} data-testid={`lists-hub-${hubView}`}>

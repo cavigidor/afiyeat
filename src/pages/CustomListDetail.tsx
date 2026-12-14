@@ -44,6 +44,8 @@ import { hapticWarning } from '@/lib/haptics';
 import { LocationDeniedDialog } from '@/components/shared/LocationDeniedDialog';
 import { NearMeButton } from '@/components/shared/NearMeButton';
 import { Spinner } from '@/components/ui/spinner';
+import { useProposedLoading } from '@/lib/loadingStyle';
+import { ListDetailSkeleton, LoadFailure, RowsSkeleton, StaleNotice } from '@/components/loading/LoadStates';
 import { useDeviceSetting } from '@/hooks/useDeviceSetting';
 import { defaultViewOf, layoutOf, nounOf, presetForIcon, viewsFor, type ListView } from '@/lib/listPresets';
 import { ListGlyph } from '@/components/lists/v2/ListGlyph';
@@ -110,6 +112,7 @@ const NO_CATEGORY = '__none__';
 export default function CustomListDetail() {
   const { listId } = useParams<{ listId: string }>();
   const { user, loading: authLoading } = useAuth();
+  const proposed = useProposedLoading();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -138,13 +141,13 @@ export default function CustomListDetail() {
     if (!authLoading && !user) navigate('/auth');
   }, [user, authLoading, navigate]);
 
-  const { data: list, isLoading: loadingList } = useQuery({
+  const { data: list, isLoading: loadingList, isError: listFailed, refetch: refetchList } = useQuery({
     queryKey: ['custom_list', listId, user?.id],
     queryFn: () => fetchList(listId!, user!.id),
     enabled: !!user && !!listId,
   });
 
-  const { data: items = [], isLoading: loadingItems } = useQuery({
+  const { data: items = [], isLoading: loadingItems, isError: itemsFailed, refetch: refetchItems, dataUpdatedAt: itemsAt } = useQuery({
     queryKey: ['custom_list_items', listId],
     queryFn: () => fetchItems(listId!),
     enabled: !!listId && !!list,
@@ -319,6 +322,23 @@ export default function CustomListDetail() {
     navigate('/my-lists');
   };
 
+  // CP20A proposed: keep the page's frame (navigation, back button) and show the list's shape while it
+  // loads; a failed load is an error with a retry, not "List not found".
+  if (proposed && (authLoading || loadingList || (listFailed && !list))) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container px-4 pt-2 sm:px-6 lg:px-8">
+          <Button variant="ghost" size="sm" className="-ml-2 gap-1 px-2 h-11" onClick={() => navigate('/my-lists')}>
+            <ChevronLeft className="h-5 w-5" />
+            Lists
+          </Button>
+          {listFailed && !list ? <LoadFailure what="this list" onRetry={() => void refetchList()} /> : <div className="mt-2"><ListDetailSkeleton /></div>}
+        </main>
+      </div>
+    );
+  }
+
   if (authLoading || loadingList) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -354,7 +374,9 @@ export default function CustomListDetail() {
   const sheetItem = items.find((i) => i.id === sheetItemId) ?? null;
 
   const segments = sortedStatuses.map((s) => ({ id: s.id, label: s.name, count: filteredItems.filter((i) => i.status_id === s.id).length }));
-  const summary = items.length === 0
+  const summary = proposed && (loadingItems || (itemsFailed && !itemsAt))
+    ? '' // CP20A proposed: don't claim "No … yet" before the items are known
+    : items.length === 0
     ? `No ${noun.many} yet`
     : sortedStatuses.map((s) => `${items.filter((i) => i.status_id === s.id).length} ${s.name.toLowerCase()}`).join(' · ');
   const uncategorized = items.some((i) => categoriesOf(i, types).length === 0);
@@ -475,7 +497,12 @@ export default function CustomListDetail() {
         </div>
 
         <div className="mt-3">
-          {loadingItems ? (
+          {proposed && itemsFailed && itemsAt > 0 && <div className="mb-2"><StaleNotice onRetry={() => void refetchItems()} /></div>}
+          {proposed && loadingItems ? (
+            <RowsSkeleton />
+          ) : proposed && itemsFailed && !itemsAt ? (
+            <LoadFailure what="this list’s items" onRetry={() => void refetchItems()} />
+          ) : loadingItems ? (
             <div className="flex justify-center py-12"><Spinner className="h-6 w-6 animate-spin text-primary" /></div>
           ) : view === 'map' ? (
             <div className="space-y-3">
