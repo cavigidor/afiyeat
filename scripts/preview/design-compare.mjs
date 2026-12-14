@@ -118,6 +118,7 @@ const CP16_SCENES = [
   { name: 'auth-signup', base: scene('auth-signup') },
   { name: 'home', base: scene('home') },
   // CP17 guest browsing (opened signed out with ?guest; same demo data).
+  { name: 'public-home', guest: true, path: '/', fullPage: true }, // CP19 public homepage
   { name: 'guest-picks', guest: true, path: '/picks' },
   { name: 'guest-collection', guest: true, path: '/picks/demo-pick-coffee' },
   { name: 'guest-save-prompt', guest: true, path: '/picks/demo-pick-coffee', steps: tap('Save Sip Coffee Lab to my lists') },
@@ -238,7 +239,7 @@ try {
             await sleep(600);
             const m = await measure(page);
             metrics.push({ scene: s.name, viewport: vpName, theme, design, text: TEXT, clsAtLoad: Number(cls.toFixed(4)), ...m });
-            await page.screenshot({ path: path.join(OUT, `${s.name}__${vpName}__${theme}__${design}${TEXT !== 1 ? `__text${TEXT}` : ''}.png`) });
+            await page.screenshot({ path: path.join(OUT, `${s.name}__${vpName}__${theme}__${design}${TEXT !== 1 ? `__text${TEXT}` : ''}.png`), fullPage: !!s.fullPage });
           } catch (e) {
             metrics.push({ scene: s.name, viewport: vpName, theme, design, error: String(e.message ?? e) });
           }

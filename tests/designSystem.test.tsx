@@ -4,7 +4,7 @@
  * - Tokens: forest / ink / paper / beige, a designed dark palette, nothing left of the chili-red theme,
  *   and every important text pair WCAG AA - measured from the HSL values actually in index.css.
  * - Typography: Host Grotesk for the app (bundled, latin + latin-ext, OFL), Poppins kept for sign-in,
- *   sign-up, account setup, the homepage and the wordmark.
+ *   sign-up, account setup and the wordmark (the homepage moved to Host Grotesk in CP19).
  * - Green interaction: selected tabs, statuses, chips and view toggles use the brand green, not black.
  * - System appearance: dark mode follows prefers-color-scheme, live; iOS text size scales rem, capped.
  * - Lists hub: grid (default) or rows, remembered on this device; both show every list and Surprise Me.
@@ -162,12 +162,13 @@ describe('typography', () => {
   });
 
   function Probe() { useAuthTypography(); return null; }
-  it('sign-in, sign-up, account setup and the homepage keep Poppins (also in their dialogs)', () => {
+  it('sign-in, sign-up and account setup keep Poppins (also in their dialogs); the CP19 homepage uses Host Grotesk', () => {
     expect(light['font-auth']).toMatch(/^'Poppins'/);
     expect(css).toMatch(/html\.auth-typography \{\s*--font-sans: var\(--font-auth\);/);
-    for (const f of ['src/pages/Auth.tsx', 'src/components/auth/AccountSetupGate.tsx', 'src/pages/AuthCallback.tsx', 'src/pages/Index.tsx']) {
+    for (const f of ['src/pages/Auth.tsx', 'src/components/auth/AccountSetupGate.tsx', 'src/pages/AuthCallback.tsx']) {
       expect(read(f), f).toMatch(/useAuthTypography\(\);/);
     }
+    expect(read('src/pages/Index.tsx')).not.toMatch(/useAuthTypography/);
     const { unmount } = render(<Probe />);
     expect(document.documentElement.classList.contains('auth-typography')).toBe(true);
     unmount();

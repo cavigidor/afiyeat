@@ -97,10 +97,10 @@ describe('where people without an account land', () => {
     expect(screen.getAllByTestId('where').at(-1)!.textContent).toBe('/explore');
   });
 
-  it('web: the existing homepage gains a Browse lists action and is otherwise kept', () => {
+  it('web: the homepage (CP19) leads to Afiyeat Picks', async () => {
+    h.rpc.mockImplementation(() => ok([]));
     wrap(<Index />, '/', <><Route path="/" element={<Index />} /><Route path="/picks" element={<div>picks</div>} /></>);
-    expect(screen.getByRole('button', { name: /Join Afiyeat/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Browse lists/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'Start exploring' }));
     expect(screen.getAllByTestId('where').at(-1)!.textContent).toBe('/picks');
   });
 

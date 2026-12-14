@@ -155,7 +155,8 @@ export const MORE_PRESETS: ListPresetDef[] = [
   },
 ];
 
-const ALL_PRESETS = [...V2_PRESETS, ...MORE_PRESETS];
+/** All 14 presets in their usual order (the homepage shows them all). */
+export const ALL_PRESETS: ListPresetDef[] = [...V2_PRESETS, ...MORE_PRESETS];
 
 /** Lists created before V2 used the same icon for Coffee Shops; older "📋" lists have no preset. */
 export function presetForIcon(icon: string | null | undefined): ListPresetDef | null {
