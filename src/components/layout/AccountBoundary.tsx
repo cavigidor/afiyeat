@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { clearSignedUrlCache } from '@/lib/storage';
+import { forgetGlobeView } from '@/components/globe/globeSession';
 import { settleAll } from '@/lib/motion/animate';
 
 /**
@@ -43,6 +44,7 @@ export function AccountBoundary({ children }: { children: ReactNode }) {
     // First resolution after launch, or no change: nothing to clear.
     if (prev === undefined || prev === userId) return;
 
+    forgetGlobeView();
     settleAll(); // CP23B: nothing of the previous account's screens keeps animating
     void queryClient.cancelQueries();
     queryClient.clear();

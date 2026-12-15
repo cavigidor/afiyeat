@@ -96,6 +96,10 @@ try {
   check('forward: the deeper screen pushes in from the right (~260 ms, transform + opacity)', a.length === 1 && a[0].target === 'MAIN' && /translate3d\(28px/.test(a[0].from.transform ?? '') && a[0].duration >= 220 && a[0].duration <= 280, JSON.stringify(a.map((x) => [x.target, x.duration, x.from.transform])));
   check('…without waiting: the new screen is already the one being shown', await H(page, () => /^#\/my-lists\/./.test(location.hash)));
   measures.forwardTapToScreenMs = Date.now() - t0;
+  // The same activity callback used by Capacitor, with the document still visible.
+  await H(page, () => window.__qaActivity(false));
+  check('native inactivity cancels a live push', a.length > 0 && (await waapi(page)).length === 0);
+  await H(page, () => window.__qaActivity(true));
   await sleep(1200);
   await page.goBack();
   await sleep(20);
@@ -177,7 +181,11 @@ try {
   check('…and changing filters asks the server for nothing', requests.filter((p) => !/\.(js|css|png|jpg|woff2)$/.test(p)).length === 0, requests.join(' '));
   await H(page, () => { const segs = Array.from(document.querySelectorAll('[aria-label=Status] [role=tab]')).filter((s) => s.offsetParent); segs[0]?.click(); });
   await sleep(500);
-  await H(page, () => document.querySelector('[data-motion-row]')?.click());
+  await H(page, () => {
+    const row = document.querySelector('[data-motion-row]');
+    row.focus();
+    row.click();
+  });
   await sleep(40);
   a = await anims(page);
   const sheetIn = a.find((x) => x.surface === 'sheet');
@@ -212,7 +220,7 @@ try {
   check('dismissal falls away (~240 ms); the leaving sheet takes no touches or focus and is hidden from VoiceOver', sheetOut && sheetOut.duration >= 220 && sheetOut.duration <= 250 && leaving && leaving.pe === 'none' && leaving.inert && !leaving.focusInside, `${sheetOut?.duration} ms, ${JSON.stringify(leaving)}`);
   await sleep(600);
   check('…and is gone afterwards, nothing of the item kept on the page', (await H(page, () => document.querySelectorAll('[data-motion-surface=sheet]').length)) === 0);
-  check('focus is returned to the page (not lost inside a removed sheet)', await H(page, () => document.activeElement === document.body || (document.activeElement?.isConnected && !document.activeElement.closest('[data-motion-surface]'))));
+  check('focus is returned to the page (not lost inside a removed sheet)', await H(page, () => document.activeElement?.matches('[data-motion-row], [aria-label=Status] [role=tab][aria-selected=true]')));
 
   // ---- compact editor (an item's Edit) --------------------------------------------------------------
   // (The completion above moved this list's only "want" item to its done status: open one there.)
@@ -279,6 +287,38 @@ try {
   const lingering = await H(page, (v) => Array.from(document.querySelectorAll('[data-motion-surface=sheet]')).some((s) => s.textContent.includes(v)), victim);
   check('deleting the open item removes its sheet at once (no exit showing deleted content)', !!victim && !lingering, victim);
   await sleep(400);
+
+  // Unmount real Radix portals on a pending membership check, even mid-animation.
+  const sharedHash = await H(page, () => '#/my-lists/shared/' + JSON.parse(localStorage.getItem('afiyeat-demo-db-v1')).shared_lists[0].id);
+  await H(page, (hash) => { location.hash = hash; }, sharedHash);
+  const row = () => page.waitForFunction(() => document.body.innerText.includes('Rooftop at The Vista'), { timeout: 8000 });
+  const clear = () => H(page, () => !document.querySelector('[data-motion-surface], [data-testid=compact-editor]') &&
+    !document.body.textContent.includes('Rooftop at The Vista') && !document.body.textContent.includes('Sunset!'));
+  for (const phase of ['opening', 'shown', 'closing', 'editor']) {
+    await row();
+    await tapText(page, /Rooftop at The Vista/);
+    await page.waitForSelector('[role=dialog]');
+    if (phase !== 'opening') await sleep(400);
+    if (phase === 'closing') await page.keyboard.press('Escape');
+    if (phase === 'editor') {
+      await tapText(page, /Edit details/);
+      await page.waitForSelector('[data-testid=compact-editor]');
+    }
+    const during = await H(page, (state) => {
+      const surface = document.querySelector('[data-motion-surface=sheet]');
+      const ready = state === 'editor' || (surface && (state === 'shown' ||
+        (surface.getAnimations().length > 0 && surface.dataset.state === (state === 'closing' ? 'closed' : 'open'))));
+      void window.__qaMembership(false);
+      return !!ready;
+    }, phase);
+    await sleep(45);
+    check('pending check clears protected content while ' + phase, during && await clear());
+    await page.waitForFunction(() => document.body.innerText.includes('isn’t available'));
+    check('revoked while ' + phase + ' releases all portals', await clear());
+    await H(page, () => window.__qaMembership(true));
+    await row();
+    check('permission restored after ' + phase + ' without reopening', await H(page, () => !document.querySelector('[role=dialog]') && getComputedStyle(document.body).pointerEvents !== 'none'));
+  }
 
   check('no page errors so far', errors.length === 0, errors.slice(0, 2).join(' | '));
   await page.close();

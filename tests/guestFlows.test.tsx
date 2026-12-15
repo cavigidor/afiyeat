@@ -312,6 +312,20 @@ describe('people, profiles and lists without an account', () => {
     expect(screen.queryByText('Wines I love')).toBeNull();
   });
 
+  it('drops the entire list when the next page reports access loss', async () => {
+    h.rpc.mockImplementationOnce(() => ok({
+      list_id: 'l1', user_id: 'u1', name: 'Wines I love', preset_key: 'wines', item_count: 21,
+      owner: { user_id: 'u1', username: 'alice_eats', display_name: 'Alice' },
+      items: Array.from({ length: 20 }, (_, i) => ({ name: 'Barolo ' + i, categories: [] })),
+    })).mockImplementation(() => ok(null));
+    wrap(null, '/u/u1/lists/l1', <Route path="/u/:userId/lists/:listId" element={<GuestListPage />} />);
+    expect(await screen.findByText('Barolo 1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(screen.queryByText('Barolo 1')).toBeNull());
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.queryByText('Wines I love')).toBeNull();
+  });
+
   it('CP20.1: guest pages are re-checked on every visit and not kept afterwards', async () => {
     const LIST = { list_id: 'l1', user_id: 'u1', name: 'Wines I love', preset_key: 'wines', icon: '🍷', color: '#7B4FA0', item_count: 1,
       owner: { user_id: 'u1', username: 'alice_eats', display_name: 'Alice', avatar_emoji: '🦊', avatar_color: '#194B38' },

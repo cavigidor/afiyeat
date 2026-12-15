@@ -185,6 +185,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT count(*)::integer FROM public.custom_list_items i
+   JOIN public.custom_lists l ON l.id = i.list_id AND l.user_id = i.user_id
    WHERE i.list_id = p_list_id
      AND NOT public.is_moderation_hidden('custom_list_item', i.id, i.user_id);
 $$;
@@ -244,6 +245,7 @@ AS $$
         FROM (
           SELECT i.id, i.name, NULLIF(btrim(i.notes), '') AS note, i.created_at
             FROM public.custom_list_items i
+            JOIN public.custom_lists l ON l.id = i.list_id AND l.user_id = i.user_id
            WHERE i.list_id = oc.list_id
              AND NOT public.is_moderation_hidden('custom_list_item', i.id, i.user_id)
            ORDER BY i.created_at, i.id
@@ -656,12 +658,13 @@ BEGIN
   ELSIF p_type = 'custom_list' THEN
     SELECT jsonb_build_object(
              'type', 'custom_list', 'id', l.id, 'name', l.name, 'icon', l.icon, 'color', l.color,
-             'item_count', (SELECT count(*) FROM public.custom_list_items i WHERE i.list_id = l.id),
+             'item_count', (SELECT count(*) FROM public.custom_list_items i WHERE i.list_id = l.id AND i.user_id = l.user_id
+               AND NOT public.is_moderation_hidden('custom_list_item', i.id, i.user_id)),
              'items', COALESCE((
                SELECT jsonb_agg(jsonb_build_object('name', i.name, 'address', i.address, 'apple_place_id', i.apple_place_id))
                  FROM (SELECT ci.name, ci.address, ci.apple_place_id
                          FROM public.custom_list_items ci
-                        WHERE ci.list_id = l.id
+                        WHERE ci.list_id = l.id AND ci.user_id = l.user_id
                           AND NOT public.is_moderation_hidden('custom_list_item', ci.id, ci.user_id)
                         ORDER BY ci.created_at DESC
                         LIMIT 12) i), '[]'::jsonb)),

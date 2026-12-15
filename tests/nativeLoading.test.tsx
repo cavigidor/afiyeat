@@ -72,6 +72,7 @@ import { FadeImg } from '@/components/shared/FadeImg';
 import { EditorShell, useSaveProgress } from '@/components/editor/CompactEditor';
 import { Bone, IndeterminateBar, LoadFailure, QueryBoundary, RowsSkeleton, StaleNotice, StatValue } from '@/components/loading/LoadStates';
 import { Skeleton } from '@/components/ui/skeleton';
+import { rememberView, rememberedView } from '@/components/globe/globeSession';
 import { AccountBoundary } from '@/components/layout/AccountBoundary';
 import { PeopleResults } from '@/components/search/PeopleResults';
 import { uploadCustomListPhotos, uploadRestaurantPhotos } from '@/lib/photoUpload';
@@ -262,10 +263,12 @@ describe('account switching and late responses', () => {
     const tree = () => <QueryClientProvider client={client}><AccountBoundary><Mine /></AccountBoundary></QueryClientProvider>;
     const r = render(tree());
     await waitFor(() => expect(pending.has('alice')).toBe(true));
-    // Switch to Bob before Alice's data arrives.
+    rememberView('alice', { lon: 10, lat: 40, distance: 2 });
+    // Switch to Bob before Alice's data arrives. Bob never opens My World.
     h.auth = { user: { id: 'bob' }, loading: false };
     r.rerender(tree());
     await waitFor(() => expect(pending.has('bob')).toBe(true));
+    expect(rememberedView('alice')).toBeUndefined();
     await act(async () => { pending.get('alice')!.resolve('ALICE-PRIVATE'); });
     expect(client.getQueryData(['mine', 'alice'])).toBeUndefined();
     expect(screen.getByTestId('mine').textContent).not.toContain('ALICE');

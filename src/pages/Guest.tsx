@@ -145,7 +145,7 @@ export function GuestProfilePage() {
     enabled: !!userId,
     retry: noRetryWhenUnavailable,
   });
-  const first = profile.data?.pages[0] ?? null;
+  const first = profile.data?.pages.every(Boolean) ? profile.data.pages[0] : null;
   const lists = profile.data?.pages.flatMap((p) => p?.lists ?? []) ?? [];
 
   return (
@@ -232,7 +232,7 @@ export function GuestListPage() {
     enabled: !!userId && !!listId,
     retry: noRetryWhenUnavailable,
   });
-  const first = list.data?.pages[0] ?? null;
+  const first = list.data?.pages.every(Boolean) ? list.data.pages[0] : null;
   const items = list.data?.pages.flatMap((p) => p?.items ?? []) ?? [];
 
   if (list.isLoading) {

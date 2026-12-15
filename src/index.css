@@ -600,3 +600,9 @@ html [data-motion-reveal] {
     transform: none;
   }
 }
+
+/* Capacitor may report inactivity without a visibilitychange. */
+html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inactive] *::after {
+  animation: none !important;
+  transition: none !important;
+}

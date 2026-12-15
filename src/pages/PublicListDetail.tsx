@@ -152,12 +152,13 @@ export default function PublicListDetail() {
   });
 
   const { data: followStatus } = useQuery({
+    ...PERMISSION_GATE,
     queryKey: ['follow-status', user?.id, userId],
     queryFn: () => fetchFollowStatus(user!.id, userId!),
     enabled: !!user && !!userId && !isOwnList,
   });
 
-  const canView = isOwnList || !ownerProfile?.is_private || followStatus === 'accepted';
+  const canView = !!ownerProfile && (isOwnList || !ownerProfile.is_private || followStatus === 'accepted');
 
   const { data: list, isLoading: loadingList, isError: listFailed, refetch: refetchList } = useQuery({
     ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
@@ -169,23 +170,32 @@ export default function PublicListDetail() {
   });
 
   const { data: items = [], isLoading: loadingItems, isError: itemsFailed, refetch: refetchItems } = useQuery({
+    ...PERMISSION_GATE,
     queryKey: ['public-list-items', user?.id, listId],
     queryFn: () => fetchItems(listId!),
     enabled: !!listId && !!list,
-    staleTime: 0,
   });
 
   const { data: types = [] } = useQuery({
+    ...PERMISSION_GATE,
     queryKey: ['public-list-types', user?.id, listId],
     queryFn: () => fetchTypes(listId!),
     enabled: !!listId && !!list,
   });
 
   const { data: statuses = [] } = useQuery({
+    ...PERMISSION_GATE,
     queryKey: ['public-list-statuses', user?.id, listId],
     queryFn: () => fetchStatuses(listId!),
     enabled: !!listId && !!list,
   });
+
+  useEffect(() => {
+    if (!list || !canView || loadingItems || itemsFailed) {
+      setFocusedItemId(null);
+      setSaving(null);
+    }
+  }, [list, canView, loadingItems, itemsFailed]);
 
   const sortedStatuses = useMemo(
     () =>
@@ -460,7 +470,7 @@ export default function PublicListDetail() {
           </Card>
         )}
       </main>
-      <QuickSaveSheet item={saving} onClose={() => setSaving(null)} />
+      {!loadingItems && !itemsFailed && <QuickSaveSheet item={saving} onClose={() => setSaving(null)} />}
     </div>
   );
 }

@@ -82,7 +82,7 @@ export default function PublicRecipe() {
 
   const { data: recipe, isLoading, isError, refetch } = useQuery({
     ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
-    queryKey: ['shared-recipe', id, !!user],
+    queryKey: ['shared-recipe', id, user?.id],
     queryFn: () => fetchRecipe(id!, !!user),
     enabled: !!id && !authLoading,
   });

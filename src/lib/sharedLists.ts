@@ -182,12 +182,19 @@ export async function saveSharedItemChanges(
   const write = async (expected: string | number | undefined) => {
     let query = table().update(changes).eq('list_id', item.list_id).eq('id', item.id);
     if (expected !== undefined) query = query.eq(revisionKey, expected);
-    return query.select('id').maybeSingle();
+    const field = 'status_id' in changes ? 'status_id' : 'status' in changes ? 'status' : null;
+    const columns = field ? ['id', 'status', 'visited_at', revisionKey] : ['id'];
+    if (field === 'status_id') columns.push(field);
+    const result = await query.select(columns.join(',')).maybeSingle();
+    if (result.data && (result.data.id !== item.id || (field && result.data[field] !== changes[field]))) {
+      throw new SharedItemConflict();
+    }
+    return result;
   };
 
   const first = await write(version);
   if (first.error) throw first.error;
-  if (first.data) return;
+  if (first.data) return first.data;
   if (!original) throw new SharedItemConflict();
 
   // Automatically rebase only if all the fields we intend to write are unchanged.
@@ -202,10 +209,16 @@ export async function saveSharedItemChanges(
   const retry = await write(latest.data[revisionKey]);
   if (retry.error) throw retry.error;
   if (!retry.data) throw new SharedItemConflict();
+  return retry.data;
 }
 
 export async function moveSharedItem(list: SharedList, statuses: SharedStatus[], item: SharedItem, statusId: string) {
-  await saveSharedItemChanges(item, statusColumns(list, statuses, statusId, item));
+  const row = await saveSharedItemChanges(item, statusColumns(list, statuses, statusId, item));
+  if (!row) throw new SharedItemConflict();
+  return {
+    ...item, status_id: statusId, status_legacy: row.status, visited_at: row.visited_at,
+    updated_at: row.updated_at ?? item.updated_at, edit_revision: row.edit_revision ?? item.edit_revision,
+  } as SharedItem;
 }
 
 export async function runSharedPhotoCleanup() {

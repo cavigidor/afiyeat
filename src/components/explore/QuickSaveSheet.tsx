@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useQuery } from '@/lib/screenQuery';
 import { toast } from 'sonner';
 import { Check, ChevronDown, ChevronRight, Pencil, Plus } from 'lucide-react';
@@ -78,8 +79,14 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
     queryKey: ['add-item-destinations', uid],
     queryFn: () => fetchAddDestinations(uid!),
     enabled: !!uid && open,
-    staleTime: 30_000,
+    ...PERMISSION_GATE,
   });
+  useEffect(() => {
+    if (destinations.isLoading || destinations.isError) {
+      setStatusPick(null);
+      setMessage(null);
+    }
+  }, [destinations.isLoading, destinations.isError]);
   // Read once per opening so rows don't reshuffle while choosing.
   const recent = useMemo(() => (open ? readRecentDestinations() : []), [open, item]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -301,7 +308,7 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
                   ))}
                 </div>
               </section>
-            ) : statusPick ? (
+            ) : statusPick && destinations.data ? (
               <section aria-label="Choose a status" className="space-y-2">
                 <p className="text-sm font-medium">{statusPick.dest.label} has no “want to” status. Where should it go?</p>
                 <div className="flex flex-wrap gap-2">
@@ -354,7 +361,7 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
               </>
             )}
 
-            {message && (
+            {message && !destinations.isLoading && !destinations.isError && (
               <div role={message.kind === 'error' ? 'alert' : 'status'} className={cn('flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm', message.kind === 'error' ? 'bg-destructive/10 text-destructive' : 'bg-muted text-foreground')}>
                 <span>{message.text}</span>
                 {message.retry && <Button size="sm" variant="outline" className="shrink-0" disabled={!!working} onClick={message.retry}>Try again</Button>}

@@ -58,7 +58,7 @@ describe('navigation direction', () => {
     ['same screen, new query', at('a', '/my-lists', 1), at('b', '/my-lists', 2), 'PUSH', 'none'],
     ['external history change (no position)', at('a', '/my-lists', null), at('b', '/my-lists/1', null), 'POP', 'none'],
   ] as const)('%s', (_, prev, next, type, kind) => {
-    expect(classifyNavigation(prev, next, type, isTab)).toBe(kind);
+    expect(classifyNavigation(prev, next, type as Parameters<typeof classifyNavigation>[2], isTab)).toBe(kind);
   });
 });
 

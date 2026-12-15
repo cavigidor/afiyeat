@@ -26,10 +26,13 @@ export function NotificationTapRouter() {
   const state = useRef({ userId: user?.id ?? null, loading });
   state.current = { userId: user?.id ?? null, loading };
 
+  const generation = useRef(0);
   const open = useRef(async (data: Record<string, unknown>) => {
+    const id = ++generation.current;
     const { userId } = state.current;
     const meant = typeof data.rcpt === 'string' ? data.rcpt : null;
     const mine = userId && meant ? meant === (await recipientTag(userId)) : false;
+    if (generation.current !== id || userId !== state.current.userId || state.current.loading) return;
     navigate(mine ? routeForPush(data) : '/explore', { replace: false });
   });
 
@@ -48,6 +51,7 @@ export function NotificationTapRouter() {
       else handle = h;
     })();
     return () => {
+      ++generation.current;
       cancelled = true;
       void handle?.remove();
     };

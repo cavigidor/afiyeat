@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useQuery } from '@/lib/screenQuery';
 import { Bookmark, BookmarkPlus, Plus, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -60,7 +61,7 @@ export function ListDiscovery({ filter, query, saved, savedLoading, savedFailed 
     queryKey: ['explore-community-lists', user?.id, term],
     queryFn: () => fetchCommunityLists({ mode: 'all', query: term, limit: COMMUNITY_SCAN }),
     enabled: !!user,
-    staleTime: 0,
+    ...PERMISSION_GATE,
   });
   const shared = useMemo(
     () =>

@@ -35,10 +35,19 @@ function save(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* full or unavailable: keep in memory */ }
 }
 
+import { queryClient } from '@/lib/queryClient';
 const db: DemoDb = load(DB_KEY, demoFixtures);
 // CP17: guest switches (older saved demo data gets the starting ones too).
 if (!db.guest_profile_settings) demoGuestSettings(db);
 save(DB_KEY, db); // so a fresh preview's data is readable (and survives reloads) before the first change
+// Browser QA only. Change fixture visibility, then request the same revalidation as foreground.
+const originalLists = db.shared_lists;
+Object.assign(window, {
+  __qaMembership: (allowed: boolean) => {
+    db.shared_lists = allowed ? originalLists : [];
+    return queryClient.refetchQueries({ queryKey: ['shared_list'], type: 'active' });
+  },
+});
 const uploads: Record<string, string> = load(UPLOADS_KEY, () => ({}));
 
 const demoFetch = createDemoFetch({

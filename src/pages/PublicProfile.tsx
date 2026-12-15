@@ -131,29 +131,31 @@ export default function PublicProfile() {
 
   const { data: profile, isLoading: profileLoading, isError: profileFailed, refetch: refetchProfile } = useQuery({
     ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
-    queryKey: ['public-profile', userId],
+    queryKey: ['public-profile', userId, user?.id],
     queryFn: () => fetchPublicProfile(userId!),
     enabled: !!userId,
   });
 
   const { data: followStatus } = useQuery({
+    ...PERMISSION_GATE,
     queryKey: ['follow-status', user?.id, userId],
     queryFn: () => fetchFollowStatus(user!.id, userId!),
     enabled: !!user && !!userId && user.id !== userId,
   });
 
   const isOwnProfile = user?.id === userId;
-  const canViewRestaurants = isOwnProfile || !profile?.is_private || followStatus === 'accepted';
+  const canViewRestaurants = !!profile && (isOwnProfile || !profile.is_private || followStatus === 'accepted');
 
   const { data: restaurants = [], isLoading: restaurantsLoading, isError: restaurantsFailed, refetch: refetchRestaurants } = useQuery({
     ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
-    queryKey: ['public-restaurants', userId],
+    queryKey: ['public-restaurants', userId, user?.id],
     queryFn: () => fetchPublicRestaurants(userId!),
     enabled: !!userId && canViewRestaurants,
   });
 
   const { data: profileFolders = [] } = useQuery({
-    queryKey: ['public-folders', userId],
+    ...PERMISSION_GATE,
+    queryKey: ['public-folders', userId, user?.id],
     queryFn: () => fetchPublicFolders(userId!),
     enabled: !!userId && canViewRestaurants,
   });
@@ -174,7 +176,7 @@ export default function PublicProfile() {
 
   const { data: publicLists = [], isLoading: listsLoading, isError: listsFailed, refetch: refetchLists } = useQuery({
     ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
-    queryKey: ['public-lists', userId],
+    queryKey: ['public-lists', userId, user?.id],
     queryFn: () => fetchPublicLists(userId!),
     enabled: !!userId && canViewLists && contentTab === 'lists',
   });

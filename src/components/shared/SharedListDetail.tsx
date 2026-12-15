@@ -91,6 +91,7 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
   const types = useMemo(() => data?.types ?? [], [data]);
 
   const { data: cachedItems, isLoading: loadingItems, isError: itemsError, refetch: refetchItems } = useQuery({
+    ...PERMISSION_GATE,
     queryKey: itemsKey,
     queryFn: () => fetchSharedItems(list!),
     enabled: !!list,
@@ -103,13 +104,14 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
   const { data: profiles = {} } = useQuery({
     queryKey: ['shared_list_members', listId, list?.user_a, list?.user_b],
     queryFn: async () => {
-      const { data: rows } = await supabase.from('profiles')
+      const { data: rows, error } = await supabase.from('profiles')
         .select('user_id, username, display_name, avatar_emoji, avatar_color')
         .in('user_id', [list!.user_a, list!.user_b]);
+      if (error) throw error;
       return Object.fromEntries((rows || []).map((p) => [p.user_id, p])) as Record<string, MemberProfile>;
     },
     enabled: !!list,
-    staleTime: 5 * 60_000,
+    ...PERMISSION_GATE,
   });
 
   const [storedView, setView] = useDeviceSetting<ListView>(`shared-list-view-${listId}`, 'list', isView);
@@ -135,7 +137,30 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
     setSearchParams((p) => { p.delete('item'); return p; }, { replace: true });
   }, [wantedItem, loadingItems, list, items, setSearchParams]);
 
-  // "Save and add details": open the editor once the new item is in the refetched items.
+  // Only restore user-entered text on an explicit reopen with fresh access.
+  const drafts = useRef(new Map<string, { name?: string; notes?: string; comment?: string }>());
+  const itemAccess = !!list && !!cachedItems && !loadingItems && !itemsError;
+  const editing = editItem && itemAccess ? items.find((i) => i.id === editItem.id) : null;
+  const deleting = deleteItem && itemAccess ? items.find((i) => i.id === deleteItem.id) : null;
+  useEffect(() => {
+    if (listError || (!loadingList && !list) || itemsError) {
+      setPendingEditId(null);
+      if (wantedItem) setSearchParams((p) => { p.delete('item'); return p; }, { replace: true });
+    }
+    if (!itemAccess) {
+      setQuickAddOpen(false);
+      setCustomizeOpen(false);
+      setDeleteListOpen(false);
+      setLocationDeniedOpen(false);
+    }
+    const available = (id: string | null) => itemAccess && items.some((i) => i.id === id);
+    if (sheetItemId && !available(sheetItemId)) setSheetItemId(null);
+    if (focusedItemId && !available(focusedItemId)) setFocusedItemId(null);
+    if (editItem && !editing) { setEditItem(null); setEditOpen(false); }
+    if (deleteItem && !deleting) setDeleteItem(null);
+  }, [itemAccess, listError, loadingList, list, itemsError, items, sheetItemId, focusedItemId, editItem, editing, deleteItem, deleting, wantedItem, setSearchParams]);
+
+  // Save and add details: open the editor once the new item is in the refetched items.
   useEffect(() => {
     if (!pendingEditId) return;
     const found = items.find((i) => i.id === pendingEditId);
@@ -180,18 +205,23 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
     [statuses, items],
   );
 
-  const handleMove = async (item: SharedItem, statusId: string) => {
+  const handleMove = async (item: SharedItem, statusId: string, owns: () => boolean) => {
     if (!list) return false;
     try {
-      await moveSharedItem(list, statuses, item, statusId);
+      const updated = await moveSharedItem(list, statuses, item, statusId);
+      if (!owns()) { invalidateItems(); return false; }
+      // Use the authorized returning row. A new membership fetch would dismiss the
+      // sheet before feedback can be seen. Foreground checks still take precedence.
+      queryClient.setQueryData<SharedItem[]>(itemsKey, (rows) => rows?.map((r) => r.id === item.id ? updated : r));
+      void queryClient.invalidateQueries({ queryKey: ['shared_lists_preview'] });
     } catch (error) {
       if (error instanceof SharedItemConflict) invalidateItems();
+      if (!owns()) return false;
       toast.error(error instanceof SharedItemConflict ? 'This item changed. Try again after it refreshes.' : 'Couldn’t move it. Check your connection and try again.');
       return false;
     }
     const target = statuses.find((s) => s.id === statusId);
     toast.success(target ? `Moved to ${target.name}` : 'Updated');
-    invalidateItems();
     return true;
   };
 
@@ -285,7 +315,7 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
             onClick={() => { setSearchOpen((o) => !o); if (searchOpen) setSearchQuery(''); }}>
             {searchOpen ? <X className="h-5 w-5" /> : <Search className="h-5 w-5" />}
           </Button>
-          <DropdownMenu>
+          {itemAccess && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="h-11 w-11" aria-label="List options"><MoreHorizontal className="h-5 w-5" /></Button>
             </DropdownMenuTrigger>
@@ -298,7 +328,7 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
                 <Trash2 className="mr-2 h-4 w-4" />Delete shared list
               </DropdownMenuItem>
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
         </div>
       </div>
 
@@ -378,6 +408,7 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
         )}
       </div>
 
+      {itemAccess && <>
       <QuickAddBar list={list} onOpen={() => setQuickAddOpen(true)}>
         <ViewMenu options={viewOptions} value={view} onChange={setView} />
       </QuickAddBar>
@@ -403,10 +434,12 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
         onClose={() => setSheetItemId(null)}
         onEdit={(item) => { setSheetItemId(null); setEditItem(item as SharedItem); setEditOpen(true); }}
         onDelete={(item) => setDeleteItem(item as SharedItem)}
-        onMove={(item, statusId) => handleMove(item as SharedItem, statusId)}
+        onMove={(item, statusId, owns) => handleMove(item as SharedItem, statusId, owns)}
         isAvailable={(id) => items.some((i) => i.id === id)}
         extra={sheetItem && (
           <SharedItemExtras
+            key={sheetItem.id}
+            draftStore={drafts.current}
             itemId={sheetItem.id}
             listId={list.id}
             addedBy={sheetItem.added_by}
@@ -419,13 +452,15 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
       />
 
       <AddCustomListItemDialog
-        open={editOpen}
+        key={editing?.id}
+        draftStore={drafts.current}
+        open={editOpen && !!editing}
         onOpenChange={setEditOpen}
         list={list}
         types={types}
         statuses={statuses}
         onSuccess={invalidateItems}
-        editItem={editItem}
+        editItem={editing}
       />
 
       <CustomizeSheet
@@ -444,10 +479,10 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
         statusCounts={statusCounts}
       />
 
-      <AlertDialog open={!!deleteItem} onOpenChange={(o) => !o && setDeleteItem(null)}>
+      <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleteItem(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {deleteItem?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Remove {deleting?.name}?</AlertDialogTitle>
             <AlertDialogDescription>This removes it, its photos and comments from {list.name} for both of you. This can’t be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -471,6 +506,7 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      </>}
 
       <LocationDeniedDialog open={locationDeniedOpen} onOpenChange={setLocationDeniedOpen} />
     </div>

@@ -7,7 +7,7 @@ import logo from '@/assets/logo.png';
 /**
  * CP21B: while the launch session check has stalled or failed, the app shows this recovery screen
  * instead of its routes - never a blank page, never someone's content before their session is known,
- * and never a sign-out. Retry asks again; a late answer to the earlier check is accepted too, and the
+ * and never a sign-out. Retry asks again; only the latest check can answer, and the
  * app appears as soon as one arrives. Navigation listeners above it (links, notification taps) keep
  * working, so the right screen opens once the check succeeds.
  */

@@ -13,6 +13,7 @@ import { ms } from './mode';
 export interface CompletionFeedback {
   /** The status id being acknowledged for the item shown, or null. */
   acknowledged: string | null;
+  cancel: () => void;
   /** Call after a confirmed local action moved `itemId` into a done status. Returns whether it fired. */
   acknowledge: (itemId: string, statusId: string) => boolean;
 }
@@ -38,5 +39,6 @@ export function useCompletionFeedback(itemId: string | null): CompletionFeedback
     return true;
   }, []);
 
-  return { acknowledged: ack && ack.itemId === itemId ? ack.statusId : null, acknowledge };
+  const cancel = useCallback(() => { clear(); setAck(null); }, []);
+  return { cancel, acknowledged: ack && ack.itemId === itemId ? ack.statusId : null, acknowledge };
 }

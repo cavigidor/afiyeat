@@ -1,4 +1,5 @@
 import { focusManager, QueryClient } from '@tanstack/react-query';
+import { setMotionActive } from './motion/animate';
 import { isNative } from '@/lib/native';
 
 /**
@@ -50,16 +51,33 @@ export function installForegroundRefresh(): () => void {
     const report = (now: boolean) => {
       if (now === active) return; // a repeat of the same state (overlapping events) does nothing
       active = now;
+      setMotionActive(now);
       setFocused(now);
     };
 
+    if (import.meta.env.VITE_DEMO === '1') {
+      Object.assign(window, { __qaActivity: report });
+    }
     if (isNative()) {
+      // Hold the WebGL lifecycle until Capacitor reports initial activity.
+      setFocused(false);
       let remove: (() => void) | undefined;
       let stopped = false;
       void import('@capacitor/app')
-        .then(({ App }) => App.addListener('appStateChange', ({ isActive }) => report(isActive)))
+        .then(({ App }) => {
+          const handle = App.addListener('appStateChange', ({ isActive }) => { if (!stopped) report(isActive); });
+          // A lifecycle event always outranks an older initial state read.
+          const initial = (now: boolean) => {
+            if (!stopped && active === null) report(now);
+          };
+          if (App.getState) void App.getState().then(({ isActive }) => {
+            initial(isActive);
+          }).catch(() => initial(!document.hidden));
+          else initial(!document.hidden);
+          return handle;
+        })
         .then((handle) => { if (stopped) void handle.remove(); else remove = () => void handle.remove(); })
-        .catch(() => undefined);
+        .catch(() => { if (!stopped && active === null) report(!document.hidden); });
       return () => { stopped = true; remove?.(); };
     }
 
@@ -77,4 +95,4 @@ export function installForegroundRefresh(): () => void {
  * shows them, and dropped from memory as soon as no screen uses them, so earlier results can't be
  * shown again later without a fresh access check. Spread into the query's options.
  */
-export const PERMISSION_GATE = { staleTime: 0, gcTime: 0 } as const;
+export const PERMISSION_GATE = { staleTime: 0, gcTime: 0, meta: { permissionGate: true } } as const;

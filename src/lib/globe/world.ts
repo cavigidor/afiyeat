@@ -108,9 +108,9 @@ function entriesByCountry(xs: Experience[], field: string, read: (v: unknown) =>
   }
   const out = new Map<string, WorldEntry[]>();
   for (const [key, copies] of byKey) {
-    const country = copies.map((c) => c.values[field]).filter((v) => v != null && v !== '').map(read).find((v): v is string => !!v);
-    if (!country) continue;
-    const first = copies[0];
+    const first = copies.find((c) => read(c.values[field]));
+    if (!first) continue;
+    const country = read(first.values[field])!;
     const entry: WorldEntry = { key, name: first.ref.name, status: first.ref.status, path: linkFor(first), copies: copiesOf(key) };
     out.set(country, [...(out.get(country) ?? []), entry]);
   }

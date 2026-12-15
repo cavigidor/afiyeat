@@ -1,4 +1,5 @@
 -- Rollback for shared_lists_v2.sql — ONLY before members have used the new features.
+-- Retain the self-only, unblocked membership check and restrictive block policy on legacy lists.
 -- It removes the new statuses, categories, photo records and customization columns. Afterwards, fix
 -- forward instead: this would discard custom statuses, categories and shared photo records.
 -- Never touches: shared lists, items, their ids, membership, comments, ratings, prices, notes,

@@ -116,8 +116,9 @@ beforeAll(async () => {
   await q(`INSERT INTO custom_lists (id, user_id, name, icon, visibility) VALUES ($1, $5, 'p1', '☕', 'private'), ($2, $5, 'p2', '☕', 'private'), ($3, $5, 'p3', '🎬', 'private'), ($4, $6, 'p4', '🎬', 'private')`,
     [PICK_OK, PICK_UNAPPROVED, PICK_DRAFT, OTHER_PICK, ADMIN, OTHER_ADMIN]);
   await q(`INSERT INTO custom_list_items (list_id, user_id, name, notes, apple_place_id, address, latitude, longitude, rating, status, completed_at, price_level)
-    SELECT l, $5, 'Bean There', 'Bright, quiet, great pour-over.', 'I00000000000COF1', '1 Apple St', 41.9, -87.6, 9, 'done', now(), 2 FROM unnest(ARRAY[$1, $2, $3, $4]::uuid[]) l`,
-    [PICK_OK, PICK_UNAPPROVED, PICK_DRAFT, OTHER_PICK, ADMIN]);
+    SELECT l, CASE WHEN l = $4 THEN $6::uuid ELSE $5::uuid END, 'Bean There', 'Bright, quiet, great pour-over.', 'I00000000000COF1', '1 Apple St', 41.9, -87.6, 9, 'done', now(), 2 FROM unnest(ARRAY[$1, $2, $3, $4]::uuid[]) l`,
+    [PICK_OK, PICK_UNAPPROVED, PICK_DRAFT, OTHER_PICK, ADMIN, OTHER_ADMIN]);
+  await q(`INSERT INTO custom_list_items (list_id, user_id, name, notes) VALUES ($1, $2, 'Mismatch', 'Private')`, [PICK_OK, BOB]);
   await db.exec(read('apple_maps_cache_access.sql'));
   await db.exec(read('official_collections.sql'));
   for (const [list, title, preset] of [[PICK_OK, 'Chicago - Coffee', 'coffee_shops'], [PICK_UNAPPROVED, 'Not approved', 'coffee_shops'], [PICK_DRAFT, 'A draft', 'movies']]) {

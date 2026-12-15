@@ -105,7 +105,9 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002';
   END IF;
-  IF p_status = 'published' AND NOT EXISTS (SELECT 1 FROM public.custom_list_items i WHERE i.list_id = p_list_id) THEN
+  IF p_status = 'published' AND NOT EXISTS (SELECT 1 FROM public.custom_list_items i
+          JOIN public.custom_lists owner_list ON owner_list.id = i.list_id AND owner_list.user_id = i.user_id
+          WHERE NOT public.is_moderation_hidden('custom_list_item', i.id, i.user_id) AND i.list_id = p_list_id) THEN
     RAISE EXCEPTION 'empty_collection' USING ERRCODE = '22023';
   END IF;
   UPDATE public.official_collections
@@ -145,7 +147,9 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   SELECT oc.list_id, oc.title, oc.description, oc.preset_key, oc.city, oc.cover,
-         (SELECT count(*)::integer FROM public.custom_list_items i WHERE i.list_id = oc.list_id),
+         (SELECT count(*)::integer FROM public.custom_list_items i
+          JOIN public.custom_lists owner_list ON owner_list.id = i.list_id AND owner_list.user_id = i.user_id
+          WHERE NOT public.is_moderation_hidden('custom_list_item', i.id, i.user_id) AND i.list_id = oc.list_id),
          oc.status, oc.sort_order
     FROM public.official_collections oc
    WHERE auth.uid() IS NOT NULL
@@ -179,7 +183,9 @@ AS $$
         'latitude', CASE WHEN i.apple_place_id IS NULL THEN i.latitude END,
         'longitude', CASE WHEN i.apple_place_id IS NULL THEN i.longitude END
       ) ORDER BY i.created_at, i.id)
-      FROM public.custom_list_items i WHERE i.list_id = oc.list_id), '[]'::jsonb)
+      FROM public.custom_list_items i
+          JOIN public.custom_lists owner_list ON owner_list.id = i.list_id AND owner_list.user_id = i.user_id
+          WHERE NOT public.is_moderation_hidden('custom_list_item', i.id, i.user_id) AND i.list_id = oc.list_id), '[]'::jsonb)
   )
   FROM public.official_collections oc
   WHERE oc.list_id = p_list_id
@@ -199,7 +205,9 @@ SET search_path = public
 AS $$
   SELECT DISTINCT i.apple_place_id
     FROM public.official_collections oc
-    JOIN public.custom_list_items i ON i.list_id = oc.list_id
+    JOIN public.custom_lists l ON l.id = oc.list_id
+    JOIN public.custom_list_items i ON i.list_id = oc.list_id AND i.user_id = l.user_id
+     AND NOT public.is_moderation_hidden('custom_list_item', i.id, i.user_id)
    WHERE auth.uid() IS NOT NULL AND oc.status = 'published'
      AND i.apple_place_id = ANY (p_ids) AND cardinality(p_ids) <= 200;
 $$;

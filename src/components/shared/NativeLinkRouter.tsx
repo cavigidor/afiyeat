@@ -46,7 +46,7 @@ export function NativeLinkRouter() {
     let remove: (() => void) | undefined;
 
     const open = (url: string | undefined | null) => {
-      if (!url) return;
+      if (removed || !url) return;
       // iOS can deliver the same link through both paths on a cold start.
       const now = Date.now();
       if (lastHandled.current && lastHandled.current.url === url && now - lastHandled.current.at < 3000) return;

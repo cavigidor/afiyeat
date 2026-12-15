@@ -43,7 +43,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const applySession = useCallback((next: Session | null) => {
     if (!live.current) return;
+    if (next?.expires_at != null && next.expires_at * 1000 <= Date.now()) {
+      if (!answered.current) setSessionCheck('failed');
+      return;
+    }
     answered.current = true;
+    ++attempt.current;
     setSignedImageAccount(next?.user.id ?? null);
     setSession(next);
     setUser(next?.user ?? null);
@@ -62,15 +67,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     pending.then(
       ({ data, error }) => {
         window.clearTimeout(stall);
-        if (answered.current) return; // an auth event already answered
-        if (data?.session) return applySession(data.session); // valid, even if it arrives late
+        if (!live.current || answered.current || attempt.current !== id) return;
         if (error) {
           // e.g. the stored session couldn't be refreshed while offline: not a sign-out.
           console.error('Session check failed:', error);
           if (live.current && attempt.current === id) setSessionCheck('failed');
           return;
         }
-        applySession(null); // genuinely signed out
+        applySession(data?.session ?? null);
       },
       (err) => {
         window.clearTimeout(stall);
@@ -82,14 +86,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     live.current = true;
+    let subscribed = true;
+    let initial = attempt.current;
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
       // The initial event can carry "no session" when restoring the stored one merely failed
       // (offline); only the check decides that. Any real session it carries is accepted.
-      if (event === 'INITIAL_SESSION' && !next) return;
+      if (!subscribed || (event === 'INITIAL_SESSION' && (!next || answered.current || attempt.current !== initial))) return;
       applySession(next);
     });
-    runCheck();
-    return () => { live.current = false; subscription.unsubscribe(); };
+    if (!answered.current) runCheck();
+    initial = attempt.current;
+    return () => { subscribed = false; live.current = false; ++attempt.current; subscription.unsubscribe(); };
   }, [applySession, runCheck]);
 
   const loading = sessionCheck !== 'ready';

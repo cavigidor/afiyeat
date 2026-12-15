@@ -17,9 +17,17 @@ let installed = false;
 export function installClosingSurfaceGuard(root: Node | null = typeof document === 'undefined' ? null : document.body): () => void {
   if (installed || !root || typeof MutationObserver === 'undefined') return () => {};
   installed = true;
+  if (root instanceof Element) root.querySelectorAll(SURFACE).forEach(apply);
   const mo = new MutationObserver((records) => {
-    for (const r of records) if (r.type === 'attributes') apply(r.target as Element);
+    for (const r of records) {
+      if (r.type === 'attributes') apply(r.target as Element);
+      else r.addedNodes.forEach((node) => {
+        if (!(node instanceof Element)) return;
+        apply(node);
+        node.querySelectorAll(SURFACE).forEach(apply);
+      });
+    }
   });
-  mo.observe(root, { subtree: true, attributes: true, attributeFilter: ['data-state'] });
+  mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
   return () => { mo.disconnect(); installed = false; };
 }

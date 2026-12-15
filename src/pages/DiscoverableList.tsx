@@ -37,6 +37,10 @@ export default function DiscoverableListPage() {
     // Re-check on every visit: the owner can withdraw a list at any time.
   });
 
+  useEffect(() => {
+    if (!list) { setSaving(null); setReportOpen(false); }
+  }, [list]);
+
   const submitReport = async (reason: string, description: string): Promise<SubmitReportResult> => {
     try {
       const result = await reportDiscoverableList(token!, reason, description);

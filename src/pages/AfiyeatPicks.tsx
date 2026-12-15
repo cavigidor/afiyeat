@@ -180,7 +180,6 @@ function CollectionItemRow({ item, isPlace, onSave }: { item: OfficialCollection
     queryKey: ['official-item-place', user?.id ?? null, item.apple_place_id],
     queryFn: async () => (await resolveApplePlaces([item.apple_place_id]))[item.apple_place_id!] ?? null,
     enabled: open && !!item.apple_place_id && !!user,
-    staleTime: 0,
     gcTime: 0,
   });
   const address = item.apple_place_id ? apple.data?.address ?? null : item.address;
@@ -245,10 +244,10 @@ export function OfficialCollectionPage() {
   const [saving, setSaving] = useState<QuickSaveItem | null>(null);
   const { ask, prompt } = useGuestAuthPrompt();
   const member = useQuery({
+    ...PERMISSION_GATE,
     queryKey: [...officialKeys.detail(listId ?? ''), user?.id],
     queryFn: () => fetchOfficialCollection(listId!),
     enabled: !!user && !!listId,
-    staleTime: 0,
   });
   // CP17: a guest reads the approved collection in pages of 20 (names and editorial notes only).
   const guest = useInfiniteQuery({
@@ -264,7 +263,7 @@ export function OfficialCollectionPage() {
     retry: (n, e) => !(e instanceof GuestUnavailableError) && n < 2,
   });
   const guestData = useMemo(() => {
-    const first = guest.data?.pages[0];
+    const first = guest.data?.pages.every(Boolean) ? guest.data.pages[0] : null;
     if (!first) return null;
     return {
       ...first, status: 'published' as CollectionStatus,
@@ -273,6 +272,7 @@ export function OfficialCollectionPage() {
   }, [guest.data]);
   const { isLoading, isError, refetch } = isGuest ? guest : member;
   const data = isGuest ? guestData : member.data;
+  useEffect(() => { if (!data) setSaving(null); }, [data]);
   const unavailable = isGuest && guest.error instanceof GuestUnavailableError;
 
   // CP17: back after signing in from "Save" - reopen Quick Save for that item once the collection has been
@@ -363,7 +363,7 @@ export function OfficialCollectionPage() {
           </>
         )}
       </main>
-      {!isGuest && <QuickSaveSheet item={saving} filterId={data?.preset_key ?? null} onClose={() => setSaving(null)} />}
+      {!isGuest && data && <QuickSaveSheet item={saving} filterId={data?.preset_key ?? null} onClose={() => setSaving(null)} />}
       {prompt}
     </div>
   );

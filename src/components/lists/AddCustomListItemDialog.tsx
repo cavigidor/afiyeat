@@ -66,6 +66,7 @@ interface AddCustomListItemDialogProps {
   onSuccess: () => void;
   // Presence of this triggers edit mode (same fields, pre-filled).
   editItem?: CustomListItem | null;
+  draftStore?: Map<string, { name?: string; notes?: string; comment?: string }>;
   /** The list's preset fields (owner-only); null or absent when it has none or they aren't available. */
   fields?: FieldDef[] | null;
   /** The edited item's saved field values, when it has a row (undefined when it has none). */
@@ -89,6 +90,7 @@ export function AddCustomListItemDialog({
   editItem,
   fields = null,
   itemValues,
+  draftStore,
 }: AddCustomListItemDialogProps) {
   const { user } = useAuth();
   const shared = isSharedList(list) ? list : null;
@@ -175,9 +177,10 @@ export function AddCustomListItemDialog({
         ratingManual: editItem.rating_manual != null ? String(editItem.rating_manual) : '', notes: editItem.notes || '',
       }
       : { name: '', address: '', latitude: null, longitude: null, statusId: firstStatus, typeIds: [], priceLevel: null, priceManual: '', rating: null, ratingManual: '', notes: '' };
-    setName(init.name); setAddress(init.address); setLatitude(init.latitude); setLongitude(init.longitude);
+    const typed = editItem && draftStore?.get(editItem.id);
+    setName(typed?.name ?? init.name); setAddress(init.address); setLatitude(init.latitude); setLongitude(init.longitude);
     setStatusId(init.statusId); setTypeIds(init.typeIds); setPriceLevel(init.priceLevel); setPriceManual(init.priceManual);
-    setRating(init.rating); setRatingManual(init.ratingManual); setNotes(init.notes);
+    setRating(init.rating); setRatingManual(init.ratingManual); setNotes(typed?.notes ?? init.notes);
     setExistingImages(editItem?.images || []);
     setImages([]);
     setImagePreviews([]);
@@ -221,7 +224,19 @@ export function AddCustomListItemDialog({
   };
 
   const totalPhotoCount = existingImages.length + imagePreviews.length;
-  const close = () => onOpenChange(false);
+  useEffect(() => {
+    if (!draftStore || !open || !editItem || !initial) return;
+    draftStore.set(editItem.id, {
+      ...draftStore.get(editItem.id),
+      name: name !== editItem.name ? name : undefined,
+      notes: notes !== (editItem.notes ?? '') ? notes : undefined,
+    });
+  }, [draftStore, open, editItem, initial, name, notes]);
+
+  const close = () => {
+    if (editItem && draftStore) draftStore.set(editItem.id, { comment: draftStore.get(editItem.id)?.comment });
+    onOpenChange(false);
+  };
 
   /** Save just the details of an item that is already saved. */
   const retryDetails = async () => {

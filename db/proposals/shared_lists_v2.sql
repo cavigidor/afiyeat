@@ -49,6 +49,26 @@ DO $$ BEGIN
   ALTER TABLE public.shared_lists ADD CONSTRAINT shared_lists_name_length CHECK (char_length(btrim(name)) BETWEEN 1 AND 100) NOT VALID;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+-- RLS needs this specific execute privilege even on new projects without
+-- default grants. A caller may only check their own unblocked membership.
+CREATE OR REPLACE FUNCTION public.is_shared_list_member(_list_id uuid, _user_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.shared_lists l
+    WHERE l.id = _list_id AND _user_id = auth.uid()
+      AND _user_id IN (l.user_a, l.user_b)
+      AND NOT public.is_blocked_pair(l.user_a, l.user_b)
+  )
+$$;
+REVOKE EXECUTE ON FUNCTION public.is_shared_list_member(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_shared_list_member(uuid, uuid) TO authenticated;
+
+DROP POLICY IF EXISTS "Blocked pairs cannot access shared lists" ON public.shared_lists;
+CREATE POLICY "Blocked pairs cannot access shared lists" ON public.shared_lists
+  AS RESTRICTIVE FOR ALL TO authenticated
+  USING (NOT public.is_blocked_pair(user_a, user_b))
+  WITH CHECK (NOT public.is_blocked_pair(user_a, user_b));
+
 -- Membership is fixed for the life of the list (invite/delete model unchanged).
 CREATE OR REPLACE FUNCTION public.shared_lists_keep_members()
 RETURNS trigger

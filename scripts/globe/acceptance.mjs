@@ -40,7 +40,7 @@ const measures = {};
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function openPage({ width = 390, height = 844, dark = false, reduce = false, quality = null } = {}) {
+async function openPage({ width = 390, height = 844, dark = false, reduce = false, quality = null, interruptInit = false } = {}) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -53,8 +53,26 @@ async function openPage({ width = 390, height = 844, dark = false, reduce = fals
     if (q) localStorage.setItem('afiyeat-globe-quality', q); else localStorage.removeItem('afiyeat-globe-quality');
     if (d) document.documentElement.classList.add('dark');
   }, dark, reduce, quality);
+  if (interruptInit) await page.evaluateOnNewDocument(() => {
+    const request = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const response = await request(...args);
+      if (!window.interruptedGlobeLoad && String(args[0]).includes('/borders-')) {
+        window.__qaActivity(false);
+        window.interruptedGlobeLoad = true;
+      }
+      return response;
+    };
+  });
   const t0 = Date.now();
   await page.goto(`${BASE}?reset&globe#/my-passport`, { waitUntil: 'domcontentloaded' });
+  if (interruptInit) {
+    await page.waitForFunction(() => window.interruptedGlobeLoad);
+    await sleep(450);
+    const pending = await stats(page);
+    check('background during initial asset load defers textures and first draw', pending?.frames === 0 && pending.textureBytes === 0, JSON.stringify(pending));
+    await H(page, () => window.__qaActivity(true));
+  }
   await page.waitForFunction(() => window.__afiyeatGlobe?.current?.stats?.()?.frames > 0, { timeout: 30000 });
   const ready = Date.now() - t0;
   if (dark) await page.evaluate(() => document.documentElement.classList.add('dark'));
@@ -289,6 +307,10 @@ try {
   await H(page, () => window.__afiyeatGlobe.current.loseContext());
   await sleep(200);
   const lostShown = await H(page, () => !!Array.from(document.querySelectorAll('[role=status]')).find((e) => /Restoring the globe/.test(e.textContent)));
+  await H(page, () => window.__qaActivity(false));
+  await sleep(500);
+  check('context recovery waits while inactive', await H(page, () => !document.querySelector('[data-testid=globe-canvas]')));
+  await H(page, () => window.__qaActivity(true));
   await page.waitForFunction((n) => window.__afiyeatGlobe?.current?.stats?.()?.contextRestores === n && window.__afiyeatGlobe.current.stats().frames > 0, { timeout: 15000 }, restoresBefore + 1).catch(() => {});
   const sr = await stats(page);
   check('WebGL context loss: says so, rebuilds on a fresh context and draws again', lostShown && sr?.contextRestores === restoresBefore + 1 && sr.frames > 0 && (await H(page, () => document.querySelectorAll('canvas[data-testid=globe-canvas]').length)) === 1);
@@ -302,6 +324,21 @@ try {
   requests.length = 0;
   await H(page, () => document.querySelector('[aria-label="Globe appearance"]').click());
   await sleep(300);
+  // Interrupt a real load, with the document still visible.
+  await H(page, () => {
+    document.querySelector('[data-testid=quality-high]').click();
+    setTimeout(() => window.__qaActivity(false), 0);
+  });
+  await sleep(200);
+  const paused = await stats(page);
+  await sleep(300);
+  check('background during terrain swap defers upload', paused.quality === 'standard' && paused.frames === (await stats(page)).frames);
+  await H(page, () => document.querySelector('[data-testid=quality-standard]').click());
+  await sleep(100);
+  await H(page, () => window.__qaActivity(true));
+  await sleep(400);
+  check('Standard → High → Standard cancels the late High load', (await stats(page)).quality === 'standard' &&
+    await H(page, () => document.querySelector('[data-testid=quality-standard]').getAttribute('aria-checked') === 'true'));
   await H(page, () => document.querySelector('[data-testid=quality-high]').click());
   await page.waitForFunction(() => window.__afiyeatGlobe.current.stats().quality === 'high', { timeout: 20000 });
   await sleep(300);
@@ -400,12 +437,15 @@ try {
   await rm.page.close();
 
   // ---- repeated context loss: bounded, then the list ---------------------------------------------------
-  const cl = await openPage();
+  const cl = await openPage({ interruptInit: true });
   await scrollGlobeIntoView(cl.page);
   for (let i = 0; i < 3; i += 1) {
     await H(cl.page, () => window.__afiyeatGlobe?.current?.loseContext());
-    await cl.page.waitForFunction(() => document.querySelector('[data-testid=globe-fallback]') || window.__afiyeatGlobe?.current?.stats?.()?.frames > 0, { timeout: 20000 }).catch(() => {});
-    await sleep(800);
+    await cl.page.waitForFunction((attempt) => {
+      if (attempt === 3) return !!document.querySelector('[data-testid=globe-fallback]');
+      const live = window.__afiyeatGlobe?.current?.stats?.();
+      return live?.contextRestores === attempt && !live.contextLost && live.frames > 0;
+    }, { timeout: 15000 }, i + 1);
   }
   check('three context losses in a row: two rebuilds, then the accessible country list', await H(cl.page, () => !!document.querySelector('[data-testid=globe-fallback]') && document.querySelectorAll('[data-testid=fallback-row]').length > 10));
   await cl.page.close();

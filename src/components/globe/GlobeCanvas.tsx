@@ -85,7 +85,17 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
   useEffect(() => {
     const el = host.current;
     if (!el) return;
+    // Don't construct a WebGL context (including a recovery) in the background.
+    if (!focusManager.isFocused() || document.hidden) {
+      const resume = () => {
+        if (focusManager.isFocused() && !document.hidden) setGeneration((n) => n + 1);
+      };
+      const stop = focusManager.subscribe(resume);
+      document.addEventListener('visibilitychange', resume);
+      return () => { stop(); document.removeEventListener('visibilitychange', resume); };
+    }
     let cancelled = false;
+    let lost = false;
     const account = latest.current.account;
     latest.current.onStatus('loading');
     if (!webgl2Available()) {
@@ -102,6 +112,9 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
         onSelect: (c) => latest.current.onSelect(c),
         onViewChange: (v) => rememberView(account, v),
         onContextLost: () => {
+          if (cancelled || lost) return;
+          lost = true;
+          setReady(false);
           latest.current.onStatus('lost');
           window.setTimeout(() => {
             if (cancelled) return;
@@ -126,16 +139,16 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     const unsubscribeFocus = focusManager.subscribe((focused) => g.setActive(focused));
     g.init({ terrain: TERRAIN[quality], land: landUrl, countries: countriesUrl, borders: bordersUrl, atlas: GLOBE_ATLAS })
       .then(() => {
-        if (cancelled) return;
+        if (cancelled || lost) return;
         const p = latest.current;
         g.setHighlights(p.highlights, p.color);
         g.select(p.selected);
         setReady(true);
-        p.onQuality?.(quality);
+        if (quality === p.quality || gaveUp.current) p.onQuality?.(quality);
         p.onStatus('ready');
       })
       .catch((e) => {
-        if (cancelled) return;
+        if (cancelled || lost) return;
         console.error('Globe failed to start', e);
         // Possibly a resource limit: one more try at standard quality, then the list.
         if (quality === 'high') {
@@ -152,7 +165,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
       g.dispose();
       globe.current = null;
     };
-  }, [generation]);
+  }, [generation, props.account]);
 
   useEffect(() => { if (ready) globe.current?.setHighlights(props.highlights, props.color); }, [ready, props.highlights, props.color]);
   useEffect(() => { if (ready) globe.current?.select(props.selected); }, [ready, props.selected]);
@@ -164,9 +177,13 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     const g = globe.current;
     if (!ready || !g || g.stats.quality === props.quality) return;
     if (gaveUp.current === props.quality) return;
-    g.setTerrain(TERRAIN[props.quality])
-      .then(() => latest.current.onQuality?.(props.quality))
-      .catch((e) => console.error('Couldn’t change terrain detail', e)); // the current tier stays
+    let current = true;
+    const report = () => {
+      if (!current || g !== globe.current || latest.current.quality !== props.quality || g.stats.contextLost) return;
+      if (g.stats.quality) latest.current.onQuality?.(g.stats.quality);
+    };
+    g.setTerrain(TERRAIN[props.quality]).then(report, report);
+    return () => { current = false; g.cancelTerrain?.(); };
   }, [ready, props.quality]);
 
   return <div ref={host} className="absolute inset-0" />;

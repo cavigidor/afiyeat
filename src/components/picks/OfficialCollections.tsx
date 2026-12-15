@@ -1,6 +1,7 @@
 import { useSelectionMotion } from '@/lib/motion/selection';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useQuery } from '@/lib/screenQuery';
 import { BadgeCheck, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -73,7 +74,7 @@ export function useOfficialCollections(preset: string | null = null) {
     queryKey: [...officialKeys.list(preset), user?.id],
     queryFn: () => fetchOfficialCollections(preset),
     enabled: !!user,
-    staleTime: 0,
+    ...PERMISSION_GATE,
   });
 }
 

@@ -1,9 +1,10 @@
 import { ms, reducedMotion } from '@/lib/motion/mode';
+import { toast } from 'sonner';
 import { SlidingIndicator } from '@/components/motion/SlidingIndicator';
 import { useCompletionFeedback } from '@/lib/motion/feedback';
 import { statusCountsAsDone } from '@/lib/statusMeaning';
 import { useAuth } from '@/contexts/AuthContext';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { FadeImg } from '@/components/shared/FadeImg';
 import { MapPin, Pencil, Trash2, StickyNote } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
@@ -31,7 +32,7 @@ interface ItemSheetProps {
   onClose: () => void;
   onEdit: (item: CustomListItem) => void;
   onDelete: (item: CustomListItem) => void;
-  onMove: (item: CustomListItem, statusId: string) => Promise<boolean>;
+  onMove: (item: CustomListItem, statusId: string, owns: () => boolean) => Promise<boolean>;
   /** The list's preset fields and this item's values (owner-only). Only filled, shown fields appear. */
   fields?: FieldDef[] | null;
   values?: ItemValues;
@@ -69,7 +70,7 @@ export function ItemSheet({ item: current, list, types, statuses, onClose, onEdi
   useEffect(() => {
     if (!exit) return;
     if (current || !exitSafe) { setExit(null); return; }
-    const t = window.setTimeout(() => setExit(null), ms('sheetOut') + 200);
+    const t = window.setTimeout(() => setExit(null), ms('sheetOut') + 50);
     return () => window.clearTimeout(t);
   }, [exit, current, exitSafe]);
   const dismiss = (then: () => void) => {
@@ -78,10 +79,24 @@ export function ItemSheet({ item: current, list, types, statuses, onClose, onEdi
   };
 
   const [moving, setMoving] = useState<string | null>(null);
-  const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const opener = useRef<HTMLElement | null>(null);
+  const operation = useRef(0);
+  useLayoutEffect(() => {
+    setMoving(null);
+    return () => { ++operation.current; };
+  }, [userId, current?.id, list.id]);
   // CP23B: a completion is acknowledged only by the move that caused it, once it's confirmed saved.
   const feedback = useCompletionFeedback(current?.id ?? null);
+  const { cancel } = feedback;
+  const lastStatus = useRef(current?.status_id);
+  useLayoutEffect(() => {
+    if (lastStatus.current !== current?.status_id) {
+      if (moving && current?.status_id !== moving) { ++operation.current; setMoving(null); }
+      if (current?.status_id !== feedback.acknowledged) cancel();
+    }
+    lastStatus.current = current?.status_id;
+  }, [current?.status_id, feedback.acknowledged, cancel, moving]);
+  useLayoutEffect(() => { cancel(); }, [userId, list.id, cancel]);
   const photos = list.show_photos ? item?.images ?? [] : [];
   const { signedUrls } = useSignedImageUrls(photos.map((p) => p.image_url), bucket);
   if (!item) return null;
@@ -97,17 +112,36 @@ export function ItemSheet({ item: current, list, types, statuses, onClose, onEdi
     const target = current;
     const from = statuses.find((st) => st.id === target.status_id);
     const to = statuses.find((st) => st.id === statusId);
+    const id = ++operation.current;
+    const owns = () => operation.current === id;
+    cancel();
     setMoving(statusId);
-    const ok = await onMove(target, statusId);
-    if (!alive.current) return;
-    setMoving(null);
-    // Confirmed, and it newly completes the item (by what the status means, not where it sits).
-    if (ok && statusCountsAsDone(to) && !statusCountsAsDone(from)) feedback.acknowledge(target.id, statusId);
+    try {
+      const ok = await onMove(target, statusId, owns);
+      if (owns() && ok && statusCountsAsDone(to) && !statusCountsAsDone(from)) feedback.acknowledge(target.id, statusId);
+    } catch {
+      if (owns()) toast.error('Couldn’t move it. Check your connection and try again.');
+    } finally {
+      if (owns()) setMoving(null);
+    }
   };
 
   return (
     <Sheet open={!!current} onOpenChange={(o) => { if (!o) dismiss(onClose); }}>
-      <SheetContent side="bottom" showCloseButton={false} onOpenAutoFocus={(e) => e.preventDefault()}
+      <SheetContent side="bottom" showCloseButton={false} onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          (e.target as HTMLElement).focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={(e) => {
+          // A moved item can disappear from the current tab. An editor may already own focus.
+          if (document.querySelector('[data-motion-surface][data-state=open][role=dialog]')) return;
+          const target = opener.current;
+          const fallback = Array.from(document.querySelectorAll<HTMLElement>('[aria-label=Status] [role=tab][aria-selected=true]'))
+            .find((el) => el.getClientRects().length && !el.closest('[inert]'));
+          const back = target?.matches('[data-motion-row]') && target.getClientRects().length && !target.closest('[inert]') ? target : fallback;
+          if (back) { e.preventDefault(); back.focus({ preventScroll: true }); }
+        }}
         onAnimationEnd={(e) => { if (e.target === e.currentTarget && !current) setExit(null); }} className="max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-3xl px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:max-w-lg">
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted" aria-hidden />
         {photos.length > 0 && (
@@ -184,7 +218,7 @@ export function ItemSheet({ item: current, list, types, statuses, onClose, onEdi
           <Button className="h-12 rounded-xl text-base" onClick={() => { const it = item; dismiss(() => onEdit(it)); }}>
             <Pencil className="mr-2 h-4 w-4" />Edit details
           </Button>
-          <Button variant="outline" className="h-12 w-12 rounded-xl p-0 text-destructive" aria-label={`Delete ${item.name}`} onClick={() => onDelete(item)}>
+          <Button variant="outline" className="h-12 w-12 rounded-xl p-0 text-destructive" aria-label={`Delete ${item.name}`} onClick={() => { ++operation.current; setMoving(null); cancel(); onDelete(item); }}>
             <Trash2 className="h-5 w-5" />
           </Button>
         </div>

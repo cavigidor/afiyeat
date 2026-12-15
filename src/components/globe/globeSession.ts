@@ -24,5 +24,5 @@ export function rememberedView(account: string | null): GlobeView | undefined {
   return remembered?.view;
 }
 export function rememberView(account: string | null, view: GlobeView) { remembered = { account, view }; }
-export function forgetGlobeView() { remembered = null; }
+export function forgetGlobeView() { remembered = null; session.contextRestores = 0; }
 export function countContextRestore() { session.contextRestores += 1; }

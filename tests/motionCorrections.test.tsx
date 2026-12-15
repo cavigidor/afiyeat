@@ -202,6 +202,29 @@ describe('2. completion feedback', () => {
     expect(acknowledged()).toBe('Tried');
   });
 
+  it('does not confirm an old save after closing and reopening the same item', async () => {
+    const d = deferred();
+    render(<Host items={[make('a', 'want')]} onMove={() => d.p} />);
+    tap('Tried');
+    fireEvent.click(screen.getByText('swipe away'));
+    tap('open a');
+    await act(async () => { d.resolve(true); });
+    expect(h.haptic).not.toHaveBeenCalled();
+    expect(acknowledged()).toBeNull();
+  });
+
+  it('recovers after rejection and cancels the check on Undo', async () => {
+    const move = vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValue(true);
+    const v = render(<Host items={[make('a', 'want')]} onMove={move} />);
+    await act(async () => tap('Tried'));
+    expect(h.haptic).not.toHaveBeenCalled();
+    await act(async () => tap('Tried'));
+    v.rerender(<Host items={[make('a', 'tried')]} onMove={move} />);
+    expect(acknowledged()).toBe('Tried');
+    v.rerender(<Host items={[make('a', 'want')]} onMove={move} />);
+    expect(acknowledged()).toBeNull();
+  });
+
   it('a failed save: no acknowledgement, no haptic', async () => {
     render(<Host items={[make('a', 'want')]} onMove={async () => false} />);
     await act(async () => { tap('Tried'); });

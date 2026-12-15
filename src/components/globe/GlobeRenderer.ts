@@ -134,12 +134,16 @@ const COLORS = {
   ground: rgb('#7C8A80'),
 };
 
-function loadImage(url: string): Promise<HTMLImageElement> {
+function loadImage(url: string, signal: AbortSignal): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`Couldn’t load ${url}`));
+    signal.addEventListener('abort', () => {
+      releaseImage(img);
+      reject(new DOMException('Cancelled', 'AbortError'));
+    }, { once: true });
     img.src = url;
   });
 }
@@ -230,19 +234,40 @@ export class GlobeRenderer {
     this.listen();
   }
 
+  private initLoad = new AbortController();
+  private terrainLoad?: AbortController;
+  private waiting = new Set<() => void>();
+
+  private wake() {
+    for (const resume of this.waiting) resume();
+    this.waiting.clear();
+  }
+
+  private get drawable() {
+    return this.appActive && this.pageVisible && this.visible && !this.disposed && !this.lost;
+  }
+
+  private async waitUntilActive(signal: AbortSignal) {
+    while (!this.drawable && !signal.aborted) {
+      await new Promise<void>((resolve) => this.waiting.add(resolve));
+    }
+  }
+
   /** Load the assets and build the scene. Resolves after the first frame is drawn. */
   async init(assets: GlobeAssets): Promise<void> {
+    const { signal } = this.initLoad;
     const [normal, elevation, land, ids, borders] = await Promise.all([
-      loadImage(assets.terrain.normal),
-      loadImage(assets.terrain.elevation),
-      loadImage(assets.land),
-      loadImage(assets.countries),
-      fetch(assets.borders).then((r) => {
+      loadImage(assets.terrain.normal, signal),
+      loadImage(assets.terrain.elevation, signal),
+      loadImage(assets.land, signal),
+      loadImage(assets.countries, signal),
+      fetch(assets.borders, { signal }).then((r) => {
         if (!r.ok) throw new Error('Couldn’t load borders');
         return r.arrayBuffer();
       }),
-    ]);
-    if (this.disposed) return;
+    ]).catch((error) => { this.initLoad.abort(); throw error; });
+    await this.waitUntilActive(signal);
+    if (signal.aborted) return;
     this.atlas = assets.atlas;
     for (const c of assets.atlas.countries) { this.byId.set(c.id, c); this.byA3.set(c.a3, c); }
     this.idImage = ids;
@@ -318,13 +343,11 @@ export class GlobeRenderer {
     // Compile up front (and find out now if the device can't), then draw the first frame.
     this.renderer.compile(this.scene, this.camera);
     if (this.shaderFailed) throw new GlobeUnavailableError('Globe shaders could not be compiled');
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => {
-        this.render(performance.now());
-        this.stats.firstFrameMs = Math.round(performance.now() - this.t0);
-        resolve();
-      });
-    });
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await this.waitUntilActive(signal);
+    if (signal.aborted) return;
+    this.render(performance.now());
+    this.stats.firstFrameMs = Math.round(performance.now() - this.t0);
     if (this.shaderFailed) throw new GlobeUnavailableError('Globe shaders could not be compiled');
   }
 
@@ -370,10 +393,19 @@ export class GlobeRenderer {
    * and the previous tier's GPU textures and images are released. Camera, highlights and selection stay.
    */
   async setTerrain(terrain: TerrainAssets): Promise<void> {
-    if (this.disposed || !this.globe || this.stats.quality === terrain.quality) return;
+    // Even a request for the current tier supersedes a pending replacement.
+    this.cancelTerrain();
+    if (this.disposed || this.lost || !this.globe || this.stats.quality === terrain.quality) return;
+    const load = this.terrainLoad = new AbortController();
+    const { signal } = load;
+    await this.waitUntilActive(signal);
+    if (signal.aborted) return;
     const t0 = performance.now();
-    const [normal, elevation] = await Promise.all([loadImage(terrain.normal), loadImage(terrain.elevation)]);
-    if (this.disposed) { releaseImage(normal); releaseImage(elevation); return; }
+    const [normal, elevation] = await Promise.all([loadImage(terrain.normal, signal), loadImage(terrain.elevation, signal)])
+      .catch((error) => { load.abort(); throw error; });
+    await this.waitUntilActive(signal);
+    if (signal.aborted) return;
+    this.terrainLoad = undefined;
     const old = this.terrainTextures;
     const tNormal = this.texture(normal, { mips: true });
     const tElev = this.texture(elevation, { mips: true, format: RedFormat });
@@ -391,6 +423,12 @@ export class GlobeRenderer {
     }
     this.stats.qualitySwitchMs = Math.round(performance.now() - t0);
     this.invalidate();
+  }
+
+  cancelTerrain() {
+    this.terrainLoad?.abort();
+    this.terrainLoad = undefined;
+    this.wake();
   }
 
   // ---- public API -----------------------------------------------------------------------------------
@@ -505,7 +543,7 @@ export class GlobeRenderer {
   }
 
   pause() { this.visible = false; this.cancel(); }
-  resume() { this.visible = true; this.invalidate(); }
+  resume() { this.visible = true; this.wake(); this.resize(); }
 
   /**
    * The app went inactive or came back (on iPhone: Capacitor's appStateChange, through the app's single
@@ -513,7 +551,7 @@ export class GlobeRenderer {
    */
   setActive(active: boolean) {
     this.appActive = active;
-    if (active) { this.invalidate(); return; }
+    if (active) { this.wake(); this.resize(); return; }
     this.cancelGestures();
     this.cancel();
   }
@@ -542,6 +580,7 @@ export class GlobeRenderer {
   }
 
   resize() {
+    if (!this.drawable) return;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.width = w;
@@ -559,6 +598,8 @@ export class GlobeRenderer {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.initLoad.abort();
+    this.cancelTerrain();
     this.cancel();
     this.cleanups.forEach((f) => f());
     this.cleanups = [];
@@ -735,7 +776,7 @@ export class GlobeRenderer {
 
   private cpuTimes: number[] = [];
   private render(_now: number) {
-    if (this.disposed || this.lost || !this.globe) return;
+    if (!this.drawable || !this.globe) return;
     const c0 = performance.now();
     this.renderer.render(this.scene, this.camera);
     this.cpuTimes.push(performance.now() - c0);
@@ -869,6 +910,8 @@ export class GlobeRenderer {
     this.on(c, 'webglcontextlost', (e: Event) => {
       e.preventDefault();
       this.lost = true;
+      this.initLoad.abort();
+      this.cancelTerrain();
       this.stats.contextLost = true;
       this.cancel();
       this.opts.onContextLost?.(true);
@@ -877,7 +920,7 @@ export class GlobeRenderer {
     // restore a lost context, and a fresh one avoids deleting objects that belonged to the old one.
     this.on(document, 'visibilitychange', () => {
       this.pageVisible = document.visibilityState !== 'hidden';
-      if (this.pageVisible) this.invalidate(); else { this.cancelGestures(); this.cancel(); }
+      if (this.pageVisible) { this.wake(); this.resize(); } else { this.cancelGestures(); this.cancel(); }
     });
     this.on(window, 'blur', () => this.cancelGestures());
     const ro = new ResizeObserver(() => this.resize());

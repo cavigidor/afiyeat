@@ -105,7 +105,7 @@ export default function PublicRestaurant() {
 
   const { data: restaurant, isLoading, isError, refetch } = useQuery({
     ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
-    queryKey: ['shared-restaurant', id, !!user],
+    queryKey: ['shared-restaurant', id, user?.id],
     queryFn: () => fetchRestaurant(id!, !!user),
     // CP17.1: a shared place needs an account (the server returns nothing signed out); don't even ask.
     enabled: !!id && !authLoading && !!user,

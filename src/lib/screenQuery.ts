@@ -13,12 +13,22 @@ export const ScreenVisibleContext = createContext(true);
 
 export const useScreenVisible = () => useContext(ScreenVisibleContext);
 
+// Never hand a caller protected data while its authorization is uncertain.
+// Only explicitly gated reads change. Personal queries retain stale-while-refresh.
+function guarded<T extends { fetchStatus: string; isError: boolean }>(result: T, gated: boolean) {
+  if (!gated) return result;
+  const checking = result.fetchStatus !== 'idle';
+  return checking || result.isError
+    ? { ...result, data: undefined, isLoading: checking }
+    : result;
+}
+
 export const useQuery = ((options: Parameters<typeof rqUseQuery>[0], client?: Parameters<typeof rqUseQuery>[1]) => {
   const visible = useContext(ScreenVisibleContext);
-  return rqUseQuery({ ...options, subscribed: visible && options.subscribed !== false }, client);
+  return guarded(rqUseQuery({ ...options, subscribed: visible && options.subscribed !== false }, client), options.meta?.permissionGate === true);
 }) as typeof rqUseQuery;
 
 export const useInfiniteQuery = ((options: Parameters<typeof rqUseInfiniteQuery>[0], client?: Parameters<typeof rqUseInfiniteQuery>[1]) => {
   const visible = useContext(ScreenVisibleContext);
-  return rqUseInfiniteQuery({ ...options, subscribed: visible && options.subscribed !== false }, client);
+  return guarded(rqUseInfiniteQuery({ ...options, subscribed: visible && options.subscribed !== false }, client), options.meta?.permissionGate === true);
 }) as typeof rqUseInfiniteQuery;

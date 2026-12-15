@@ -45,6 +45,21 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('the launch session check', () => {
+  it.each([null, me])('ignores superseded answers including %j before the retry resolves', async (old) => {
+    const first = deferred<unknown>(), second = deferred<unknown>();
+    sb.getSession.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const { result } = hook();
+    await advance(SESSION_STALL_MS);
+    act(() => result.current.retrySessionCheck());
+    first.resolve({ data: { session: old } });
+    emit('INITIAL_SESSION', me);
+    await flush();
+    expect(result.current.sessionCheck).toBe('checking');
+    emit('SIGNED_IN', { user: { id: 'new' } });
+    second.resolve({ data: { session: null } });
+    await flush();
+    expect(result.current.user?.id).toBe('new');
+  });
   it('immediate answer, signed in', async () => {
     sb.getSession.mockReturnValue(answer(me));
     const { result } = hook();

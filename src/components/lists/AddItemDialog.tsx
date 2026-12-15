@@ -3,6 +3,7 @@ import { NAME_LABELS } from '@/lib/presetFields';
 import { presetForIcon } from '@/lib/listPresets';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useQuery } from '@/lib/screenQuery';
 import { toast } from 'sonner';
 import { ChevronDown, Users } from 'lucide-react';
@@ -105,7 +106,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
     queryKey: ['add-item-destinations', user?.id],
     queryFn: () => fetchAddDestinations(user!.id),
     enabled: !!user && open,
-    staleTime: 30 * 1000,
+    ...PERMISSION_GATE,
   });
 
   const allDestinations = useMemo<AddDestination[]>(
@@ -161,6 +162,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
   });
   // CP15.1: a shared list's own settings (statuses, categories, fields), so it gets the same form as from inside it.
   const sharedQuery = useQuery({
+    ...PERMISSION_GATE,
     queryKey: ['add-item-shared', sharedListId, user?.id],
     queryFn: () => fetchSharedList(sharedListId!),
     enabled: open && !!sharedListId && !!user,
@@ -183,7 +185,8 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
   const statusesMissing = dest.kind === 'shared'
     ? sharedQuery.isSuccess && !sharedQuery.isFetching && !shared
     : statusesQuery.isSuccess && !statusesQuery.isFetching && sortedStatuses.length === 0;
-  const statusesReady = dest.kind === 'restaurants' || (activeQuery.isSuccess && !activeQuery.isFetching && sortedStatuses.length > 0);
+  const missingDestination = destKey !== dest.key;
+  const statusesReady = !missingDestination && (dest.kind === 'restaurants' || (activeQuery.isSuccess && !activeQuery.isFetching && sortedStatuses.length > 0));
 
   // -- What the destination uses -------------------------------------------
   const list = dest.kind === 'custom' ? dest.list : shared?.list ?? null;

@@ -93,6 +93,22 @@ describe('GlobeCanvas', () => {
     stop();
   });
 
+  it('defers cold initialization and lost-context construction while inactive', async () => {
+    vi.useFakeTimers();
+    focusManager.setFocused(false);
+    render(<GlobeCanvas {...base} quality="high" account="me" onStatus={() => {}} />);
+    expect(r.instances).toHaveLength(0);
+    act(() => focusManager.setFocused(true));
+    await flush();
+    expect(r.instances).toHaveLength(1);
+    act(() => { (r.instances[0].opts.onContextLost as () => void)(); focusManager.setFocused(false); });
+    await tick(300);
+    expect(r.instances).toHaveLength(1);
+    act(() => focusManager.setFocused(true));
+    await flush();
+    expect(r.instances[1].quality).toBe('standard');
+  });
+
   it('a failed high-quality start is retried once at standard quality; a second failure gives the list', async () => {
     r.autoInit = false;
     const status: string[] = [];

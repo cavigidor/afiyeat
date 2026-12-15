@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useQuery } from '@/lib/screenQuery';
+import { PERMISSION_GATE } from '@/lib/queryClient';
+import { useState } from 'react';
 import { CalendarCheck, MessageCircle, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -26,7 +28,8 @@ const nameOf = (userId: string, me: string, profiles: Record<string, MemberProfi
  * was visited, and the two members' comment thread (moved here unchanged from SharedItemDetailDialog,
  * so it never appears on personal lists).
  */
-export function SharedItemExtras({ itemId, listId, addedBy, visitedAt, currentUserId, profiles }: {
+export function SharedItemExtras({ itemId, listId, addedBy, visitedAt, currentUserId, profiles, draftStore }: {
+  draftStore?: Map<string, { name?: string; notes?: string; comment?: string }>;
   itemId: string;
   listId: string;
   addedBy: string;
@@ -34,20 +37,23 @@ export function SharedItemExtras({ itemId, listId, addedBy, visitedAt, currentUs
   currentUserId: string;
   profiles: Record<string, MemberProfile>;
 }) {
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [draft, setDraft] = useState('');
+  const [draft, setText] = useState(() => draftStore?.get(itemId)?.comment ?? '');
+  const setDraft = (comment: string) => {
+    draftStore?.set(itemId, { ...draftStore.get(itemId), comment });
+    setText(comment);
+  };
   const [posting, setPosting] = useState(false);
   const adder = profiles[addedBy];
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const { data, error } = await supabase.from('shared_list_item_comments').select('id, user_id, comment, created_at')
-      .eq('item_id', itemId).order('created_at', { ascending: true });
-    if (!error) setComments(data || []);
-    setLoading(false);
-  }, [itemId]);
-  useEffect(() => { setDraft(''); void load(); }, [load]);
+  const { data: comments = [], isLoading: loading, isError, refetch: load } = useQuery({
+    ...PERMISSION_GATE,
+    queryKey: ['shared-comments', currentUserId, listId, itemId],
+    queryFn: async (): Promise<Comment[]> => {
+      const { data, error } = await supabase.from('shared_list_item_comments').select('id, user_id, comment, created_at')
+        .eq('item_id', itemId).order('created_at', { ascending: true });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
 
   const post = async () => {
     const text = draft.trim();
@@ -87,6 +93,8 @@ export function SharedItemExtras({ itemId, listId, addedBy, visitedAt, currentUs
         </h3>
         {loading ? (
           <div className="flex justify-center py-3"><Spinner className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+        ) : isError ? (
+          <Button variant="ghost" onClick={() => void load()}>Retry comments</Button>
         ) : comments.length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">No comments yet - say something!</p>
         ) : (

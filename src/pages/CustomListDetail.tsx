@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/contexts/AuthContext';
+import { movePersonalItem } from '@/lib/movePersonalItem';
 import { supabase } from '@/integrations/supabase/client';
 import { withApplePlaceDetails } from '@/lib/appleMaps';
 import { ChevronLeft, Search, MoreHorizontal, Link2, Users, Lock, Globe, EyeOff, SlidersHorizontal, Trash2, X, Trophy, Dices } from 'lucide-react';
@@ -165,6 +166,14 @@ export default function CustomListDetail() {
     enabled: !!listId,
   });
 
+  useEffect(() => {
+    if (loadingItems || itemsFailed) return;
+    const exists = (id: string) => items.some((i) => i.id === id);
+    if (sheetItemId && !exists(sheetItemId)) setSheetItemId(null);
+    if (editItem && !exists(editItem.id)) { setEditOpen(false); setEditItem(null); }
+    if (deleteItem && !exists(deleteItem.id)) setDeleteItem(null);
+  }, [loadingItems, itemsFailed, items, sheetItemId, editItem, deleteItem]);
+
   // CP14: /my-lists/:id?item=<id> (Surprise Me's "View item") opens that saved item, on its own status.
   // An item that's gone simply isn't opened; the list shows as usual.
   const wantedItem = searchParams.get('item');
@@ -286,9 +295,10 @@ export default function CustomListDetail() {
   // (Keyed by the stored layout: the hook must run before this screen's early returns.)
   const listMotion = useListMotion<HTMLDivElement>(currentItems.map((i) => i.id), `${storedView}|${activeStatusId}|${categoryId}`);
 
-  const handleMove = async (item: CustomListItem, statusId: string) => {
-    const { error } = await supabase.from('custom_list_items').update({ status_id: statusId }).eq('id', item.id);
-    if (error) {
+  const handleMove = async (item: CustomListItem, statusId: string, owns: () => boolean) => {
+    const confirmed = await movePersonalItem(item, statusId);
+    if (!owns()) { invalidateItems(); return false; }
+    if (!confirmed) {
       toast.error('Couldn’t move it. Check your connection and try again.');
       return false;
     }

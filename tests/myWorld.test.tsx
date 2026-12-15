@@ -81,6 +81,24 @@ describe('the globe’s data is My Passport’s data', () => {
     expect(w.travel.countries.get('Iceland')!.saved.map((e) => e.name)).toEqual(['Reykjavík']);
   });
 
+  it('opens the first contributing completed copy and recomputes on deletion', () => {
+    const base = { name: 'Same', address: 'Chicago', done: true };
+    const d = data([
+      { ...base, list: 'food' },
+      { ...base, list: 'food', value: 'French', done: false },
+      { ...base, list: 'food2', value: 'Japanese' },
+      { ...base, list: 'food', value: 'Italian' },
+    ]);
+    const category = () => computeWorld(d).cuisines;
+    expect(category().completedCountries).toEqual(['Japan']);
+    expect(category().countries.get('Japan')?.completed[0].path).toBe('/my-lists/food2?item=i2');
+    d.items.splice(2, 1);
+    expect(category().completedCountries).toEqual(['Italy']);
+    expect(category().countries.get('Italy')?.completed[0].path).toBe('/my-lists/food?item=i3');
+    d.items.splice(2, 1);
+    expect(category().completedCountries).toEqual([]);
+  });
+
   it('one thing saved twice counts once; completed in one copy means it isn’t also "saved for later"', () => {
     const w = computeWorld(data([
       { list: 'food', name: 'Sushi Kaz', done: true, value: 'Japanese', address: 'Chicago, IL' },

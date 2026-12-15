@@ -40,7 +40,7 @@ export default function SharedListDetailPage() {
       <main className="container px-4 pt-2 sm:px-6 lg:px-8">
         {/* Keyed so moving from one shared list to another starts fresh. */}
         <SharedListDetail
-          key={listId}
+          key={`${user.id}:${listId}`}
           listId={listId}
           onBack={goBack}
           onDeleted={() => navigate(SHARED_LISTS_PATH, { replace: true })}

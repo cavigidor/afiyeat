@@ -12,6 +12,14 @@ import { EASE, type DurationName } from './tokens';
 const byElement = new WeakMap<Element, Animation>();
 const live = new Set<Animation>();
 let watching = false;
+let active = true;
+
+export function setMotionActive(next: boolean) {
+  active = next;
+  if (typeof document === 'undefined') return;
+  document.documentElement.toggleAttribute('data-app-inactive', !next);
+  if (!next) settleAll();
+}
 
 function watch() {
   if (watching || typeof window === 'undefined') return;
@@ -36,6 +44,7 @@ export interface MotionOptions {
  */
 export function enter(el: Element | null | undefined, from: Keyframe, opts: MotionOptions): Animation | null {
   if (!el || typeof (el as HTMLElement).animate !== 'function') return null;
+  if (!active || document.visibilityState === 'hidden') return null;
   watch();
   byElement.get(el)?.cancel();
   const reduced = reducedMotion();

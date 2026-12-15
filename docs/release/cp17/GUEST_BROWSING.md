@@ -87,7 +87,7 @@ Run each step only with owner approval. The full sequence is in `docs/release/cp
 
 The rollback, `db/proposals/guest_browsing_rollback.sql`, is destructive and run by hand only (see above).
 
-## Test results (CP17.1)
+## Historical test results (CP17.1)
 
 | Check | Result |
 | --- | --- |
@@ -115,34 +115,12 @@ New CP17.1 database cases:
 - 70 collections page correctly across all 14 presets;
 - after rollback, previews stay closed.
 
-## How to run the HTTP-layer check (release gate)
+## HTTP verification and hosted gates
 
-Run this on a developer machine with Docker and the Supabase CLI. It uses a local stack only, never production or a hosted project:
-
-```
-supabase start
-eval "$(supabase status -o env)"
-SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_DB_URL="$DB_URL" node supabase/tests/guest-browsing/http-verify.mjs
-supabase stop --no-backup
-```
-
-The script refuses any address that isn't on the same machine. It applies proposals 3a–9d, creates three throwaway users, and checks the following over HTTP:
-
-- the private schema is not served;
-- helpers can't be called;
-- the defaults are closed;
-- signed-out and wrong-user writes are refused;
-- guest field allowlists hold;
-- shared-link previews follow the switches;
-- searches are bounded;
-- blocks are respected;
-- switching something off takes effect immediately.
-
-It deletes the users it created, and exits 0 only if every check passes.
+The [cumulative runbook](../consolidated/RELEASE_READINESS.md#disposable-supabase) replaces the historical local commands. The isolated Auth, PostgREST and Storage checks passed. Hosted role grants, rate controls and the Data API schema allowlist still require review. Run section 16 only after 9b and 9c and before 9d.
 
 ## Blockers and limits
 
-- **Release blocker: the HTTP-layer security check has not run.** The SQL-level role tests passed on PGlite and real Postgres 16. Before 9d goes to production, run `http-verify.mjs` on a local stack, and confirm that preflight 16c doesn't list `afiyeat_guest`.
 - **Shared links that worked before 9d stop working signed out** until the owner turns on both switches (PM decision). Place links always need sign-in.
 - **Until 9b and 9d are applied,** guests see "not available yet", and signed-out shared list and place links ask people to sign in. On the server, the old preview still answers until 9d replaces it.
 - **Collection approval** is limited to the collection's editorial owner (an admin).

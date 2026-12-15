@@ -131,7 +131,7 @@ describe('discovery surfaces', () => {
     expect(pill.getAttribute('aria-label')).toBe('Afiyeat Picks for Things to Do');
     fireEvent.click(pill);
     expect(await screen.findByRole('heading', { name: 'Afiyeat Picks' })).toBeTruthy();
-    expect(screen.getByText('Chicago - Things to Do')).toBeTruthy();
+    expect(await screen.findByText('Chicago - Things to Do')).toBeTruthy();
     expect(screen.queryByText('Essential Movies')).toBeNull();
   });
 

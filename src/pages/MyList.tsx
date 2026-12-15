@@ -218,30 +218,40 @@ export default function MyList() {
   );
   const currentList = activeTab === 'to_go' ? toGoList : wentToList;
 
+  const visit = useRef(0);
+  useEffect(() => () => { ++visit.current; }, [user?.id]);
   const handleMarkVisited = async (restaurantId: string) => {
-    const { data, error } = await supabase
-      .from('restaurants')
-      .update({ status: 'went_to', visited_at: new Date().toISOString() })
-      .eq('id', restaurantId)
-      .select(`
-        *,
-        images:restaurant_images(image_url, id)
-      `)
-      .single();
+    const id = ++visit.current;
+    try {
+      const { data, error } = await supabase
+        .from('restaurants')
+        .update({ status: 'went_to', visited_at: new Date().toISOString() })
+        .eq('id', restaurantId)
+        .select(`
+          *,
+          images:restaurant_images(image_url, id)
+        `)
+        .single();
 
-    if (error) {
-      toast.error('Failed to update restaurant');
-    } else {
-      void hapticSuccess();
-      toast.success('Marked as been there! Add rating, comments & photos.');
-      invalidateRestaurants();
-      const [located] = await withApplePlaceDetails([data as Restaurant]);
-      setSelectedRestaurant(located);
-      setEditDialogOpen(true);
+      if (id !== visit.current) return;
+      if (error || data?.id !== restaurantId || data.status !== 'went_to') {
+        toast.error('Failed to update restaurant');
+      } else {
+        void hapticSuccess();
+        toast.success('Marked as been there! Add rating, comments & photos.');
+        invalidateRestaurants();
+        const [located] = await withApplePlaceDetails([data as Restaurant]);
+        if (id !== visit.current) return;
+        setSelectedRestaurant(located);
+        setEditDialogOpen(true);
+      }
+    } catch {
+      if (id === visit.current) toast.error('Couldn’t refresh this restaurant. Try again.');
     }
   };
 
   const handleDelete = async (restaurantId: string) => {
+    ++visit.current;
     const { error } = await supabase
       .from('restaurants')
       .delete()

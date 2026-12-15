@@ -1,8 +1,7 @@
 # Afiyeat 1.1 — production checklist (CP1–CP14, CP15 final release candidate, CP15.1)
 
-**This is the single authoritative production setup guide.** It replaces the earlier CP15 version of this
-file, `docs/release/cp10/PRODUCTION_OPERATIONS.md` and `docs/release/cp9/PRODUCTION_READINESS.md` (kept for
-history only).
+For the cumulative release follow [Release readiness](../consolidated/RELEASE_READINESS.md).
+Keep this file for the individual verification and rollback details. Earlier CP9 and CP10 deployment sequences are historical.
 
 **Nothing in this file has been run, and none of it is authorized by the CP15 prompt.** Every step needs the
 owner's explicit approval at the time. 🔑 = needs the owner's own Apple, Google or Lovable/Supabase access.
@@ -33,7 +32,7 @@ harness (`supabase/tests/daily-notifications/run.sh`, 16 checks).
   `supabase db push` or any command that replays `supabase/migrations` against production. The mirrors' SQL was
   compared with main's Drizzle files (identical) and contains no data-changing statements outside function bodies,
   so an accidental replay would not change data — but it must still not be done.
-- **Every proposal is safe to run twice** (checked in the sequence test), so a step interrupted halfway can be re-run.
+- **Never replay the sequence.** The tests repeat each proposal immediately. Later steps replace earlier policies. Inspect partial state and approve a targeted recovery first.
 - **Rollback rule — no destructive rollbacks after real use.** Each file has a `_rollback.sql`. Rollbacks that
   `DROP TABLE` (4, 5a, 7a, 7b, 9b) would erase what users created after deployment (cuisine, feedback, Terms
   acceptances, Apple account events, Picks designations). Once a table may hold real data, **fix forward** instead
@@ -212,7 +211,7 @@ harness (`supabase/tests/daily-notifications/run.sh`, 16 checks).
 - **Effect:** signed-out visitors can read only what is switched on: published collections an admin approved for guests, and profiles plus preset lists whose owners turned on both switches. **Everything starts off.** Readers return fixed fields only and never notes, ratings, prices, dates, places, photos, emails or settings. No Apple Maps access for guests.
 - **Shared links change (CP17.1):** `get_shared_preview` is replaced. Signed out, a list link opens only when both guest switches are on (names and categories only, no addresses or Apple place IDs); a place link always asks to sign in; public recipes are unchanged; signed-in previews are unchanged. **From this step on, signed-out list links that worked before stop working until their owners opt in** — expected, per the PM decision.
 - **Verify:** `docs/release/cp17/POSTCHECK_READONLY.sql` — 11 public functions, settings tables closed to app roles, exactly six readers plus their six implementations runnable signed out, all counts 0, `get_shared_preview` uses the guest rules.
-- **HTTP layer (release gate):** before production, run `supabase/tests/guest-browsing/http-verify.mjs` against a **local** `supabase start` stack (instructions in the file). Not yet run.
+- **HTTP layer** passed on a disposable local stack. Follow the [cumulative evidence and hosted checks](../consolidated/RELEASE_READINESS.md).
 - **App behaviour before this step:** guest screens show "not available yet", owner switches stay hidden, and shared list and place links ask people to sign in.
 - **Rollback — destructive, by hand only:** `guest_browsing_rollback.sql` **permanently deletes every owner's guest consent and every collection approval**. Run it only manually with owner approval; never from automation or a routine deploy. It keeps signed-out list and place previews closed (it does not restore the pre-CP17 preview). Re-applying 9d starts everyone at off.
 

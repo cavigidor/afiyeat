@@ -143,6 +143,8 @@ describe('the item sheet', () => {
     fireEvent.click(await within(d).findByRole('button', { name: /Been There/ }));
     await waitFor(() => expect(h.writes.length).toBe(1));
     expect(h.writes[0].body).toMatchObject({ status_id: statusNamed('Been There').id, status: 'went_to' });
+    await waitFor(() => expect(within(d).getByRole('button', { name: /Been There/ }).hasAttribute('data-motion-confirmed')).toBe(true));
+    expect(d.isConnected).toBe(true);
   });
 });
 
@@ -254,6 +256,26 @@ describe('CP20.1: when access can\'t be re-verified, nothing cached stays on scr
     expect(screen.queryByRole('heading', { name: 'Date nights' })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByText('Pasta Nonna')).toBeNull();
+  });
+
+  it('revokes a live editor and never reopens it while retaining only typed text for a fresh manual edit', async () => {
+    const original = rows('shared_lists');
+    open(`/my-lists/shared/${list().id}?item=${item('Rooftop at The Vista').id}`);
+    fireEvent.click(await within(await sheet()).findByRole('button', { name: /Edit/ }));
+    const editor = await screen.findByTestId('compact-editor');
+    fireEvent.change(within(editor).getByLabelText('Name'), { target: { value: 'Typed draft' } });
+    (h.db as unknown as Record<string, Row[]>).shared_lists = [];
+    await h.client.refetchQueries();
+    await screen.findByText(/This shared list isn’t available/);
+    expect(screen.queryByDisplayValue('Typed draft')).toBeNull();
+    expect(screen.queryByTestId('compact-editor')).toBeNull();
+    (h.db as unknown as Record<string, Row[]>).shared_lists = original;
+    await h.client.refetchQueries();
+    const row = await screen.findByText('Rooftop at The Vista');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(row);
+    fireEvent.click(await within(await sheet()).findByRole('button', { name: /Edit/ }));
+    expect(await screen.findByDisplayValue('Typed draft')).toBeTruthy();
   });
 
   it('membership withdrawn: after the next check the list is unavailable, with nothing from before', async () => {

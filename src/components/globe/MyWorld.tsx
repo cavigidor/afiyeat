@@ -45,10 +45,14 @@ export function MyWorld({ world, account, onOpenEntry, forceFallback, globeRef }
   const [quality, qualityChosen, setQuality] = useGlobeQuality();
   // After a start or recovery had to fall back to standard, stay there for this visit unless the person
   // picks high again.
-  const [capped, setCapped] = useState(false);
-  const effectiveQuality: GlobeQuality = capped ? 'standard' : quality;
-  const onQuality = useCallback((q: GlobeQuality) => { if (q === 'standard' && quality === 'high') setCapped(true); }, [quality]);
-  const chooseQuality = useCallback((q: GlobeQuality | null) => { setCapped(false); setQuality(q); }, [setQuality]);
+  const [loaded, setLoaded] = useState<GlobeQuality | null>(null);
+  const [fallback, setFallback] = useState<GlobeQuality | null>(null);
+  const effectiveQuality = fallback ?? quality;
+  const onQuality = useCallback((q: GlobeQuality) => {
+    setLoaded(q);
+    setFallback(q === quality ? null : q);
+  }, [quality]);
+  const chooseQuality = useCallback((q: GlobeQuality | null) => { setFallback(null); setQuality(q); }, [setQuality]);
   const ownRef = useRef<GlobeHandle | null>(null);
   const handle = globeRef ?? ownRef;
   // Demo builds only: the acceptance checks and the preview panel read the globe through this handle.
@@ -199,7 +203,7 @@ export function MyWorld({ world, account, onOpenEntry, forceFallback, globeRef }
       <CountryListSheet open={listOpen} onOpenChange={setListOpen} world={world} category={category} onPick={(a3) => { setListOpen(false); open(a3); }} />
       <AppearanceSheet
         open={colorOpen} onOpenChange={setColorOpen} color={color} onChange={setColor}
-        quality={effectiveQuality} qualityChosen={qualityChosen} onQuality={chooseQuality} globeAvailable={!failed}
+        quality={loaded ?? effectiveQuality} qualityChosen={qualityChosen} onQuality={chooseQuality} globeAvailable={!failed}
       />
     </section>
   );
