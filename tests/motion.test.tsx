@@ -1,15 +1,14 @@
 /**
- * CP23A motion system:
+ * CP23 motion system, production default (CP23B):
  * - navigation direction (push / back / tab / none) and one shared answer per location;
- * - production is unchanged: outside the demo build nothing animates, whatever the page says;
- * - with the proposed system: Web Animations only, cancelled on rapid repeats, nothing under Reduce Motion;
+ * - on by default in every build, with no Current/Proposed switch left; the preview is demo-only;
+ * - Web Animations only, cancelled on rapid repeats, nothing under Reduce Motion;
  * - lists: no motion on first render, refreshes or loads; only rows that newly appear; a filter swap is
  *   one brief fade of the (not remounted) list;
- * - completion feedback only once the saved status says so;
- * - the sliding indicator: placed without motion first, then slides; nothing without the proposed system;
- * - a new account's screen (remount) never animates in.
- * The real-browser behaviour (timings, touches, sheets, editors, globe) is checked by
- * scripts/motion/acceptance.mjs.
+ * - the sliding indicator: placed without motion first, then slides; leaves its control as it found it;
+ * - a new account's screen (remount) never animates in; a route change settles what was running.
+ * The PM corrections (sheet privacy, completion semantics, live Reduce Motion) are in
+ * motionCorrections.test.tsx; real-browser behaviour in scripts/motion/acceptance.mjs.
  */
 import { readFileSync } from 'node:fs';
 import { act, render, renderHook } from '@testing-library/react';
@@ -21,34 +20,29 @@ const h = vi.hoisted(() => ({ haptic: vi.fn() }));
 vi.mock('@/lib/haptics', () => ({ hapticSuccess: h.haptic, hapticTap: vi.fn() }));
 
 import { classifyNavigation, __resetNavigationForTests, enterScreen } from '@/lib/motion/navigation';
-import { enter } from '@/lib/motion/animate';
-import { proposedMotion } from '@/lib/motion/mode';
+import { enter, runningMotionCount } from '@/lib/motion/animate';
+import { __resetMotionWatchForTests } from '@/lib/motion/mode';
 import { useListMotion } from '@/lib/motion/useListMotion';
-import { useConfirmedCompletion } from '@/lib/motion/feedback';
 import { useScreenTransition } from '@/lib/motion/useScreenTransition';
 import { SlidingIndicator } from '@/components/motion/SlidingIndicator';
 
 const animate = vi.fn();
 const isTab = (p: string) => ['/explore', '/my-lists', '/activity', '/profile'].includes(p);
 
-function proposed(on = true, reduce = false) {
-  vi.stubEnv('VITE_DEMO', '1');
-  document.documentElement.dataset.motion = on ? 'proposed' : 'current';
-  if (reduce) document.documentElement.dataset.reduceMotion = '1'; else delete document.documentElement.dataset.reduceMotion;
-}
+// Nothing to switch on any more: these run exactly as production does (no VITE_DEMO, no attributes).
+const proposed = () => {};
 
 beforeEach(() => {
-  animate.mockReset().mockImplementation(() => ({ cancel: vi.fn(), onfinish: null, oncancel: null }));
+  animate.mockReset().mockImplementation(function (this: Element) { const a = { effect: { target: this }, cancel: vi.fn(() => a.oncancel?.()), onfinish: null, oncancel: null as null | (() => void) }; return a; });
   (HTMLElement.prototype as unknown as { animate: unknown }).animate = animate;
   vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({ matches: false, media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }) as MediaQueryList);
   h.haptic.mockReset();
   __resetNavigationForTests();
+  __resetMotionWatchForTests();
 });
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  delete document.documentElement.dataset.motion;
-  delete document.documentElement.dataset.reduceMotion;
 });
 
 describe('navigation direction', () => {
@@ -68,39 +62,38 @@ describe('navigation direction', () => {
   });
 });
 
-describe('production is unchanged (CP23A)', () => {
-  it('outside the demo build nothing is proposed and nothing animates, even with the attribute set', () => {
-    document.documentElement.dataset.motion = 'proposed';
-    expect(proposedMotion()).toBe(false);
-    expect(enter(document.createElement('div'), { opacity: 0 }, { duration: 'nav' })).toBeNull();
+describe('production default (CP23B)', () => {
+  it('runs in an ordinary build with no switch: no VITE_DEMO, no attribute on the page', () => {
+    expect(import.meta.env.VITE_DEMO).not.toBe('1');
+    expect(document.documentElement.dataset.motion).toBeUndefined();
+    expect(enter(document.createElement('div'), { opacity: 0 }, { duration: 'nav' })).not.toBeNull();
     const { container } = render(<div data-motion-segments=""><button aria-selected="true">A</button><SlidingIndicator /></div>);
-    expect(container.querySelector('[data-motion-indicator]')).toBeNull();
-    expect(animate).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-motion-indicator]')).toBeTruthy();
   });
 
-  it('the proposed CSS is scoped to the proposed attribute; no transition: all', () => {
-    const css = readFileSync('src/index.css', 'utf8');
-    let block = css.slice(css.lastIndexOf('/*', css.indexOf('CP23 motion system'))).replace(/\/\*[\s\S]*?\*\//g, '');
-    // Drop keyframes (animations only run when a scoped rule names them) and unwrap @media.
-    block = block.replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
-    block = block.replace(/@media[^{]+\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g, '$1');
-    const selectors = [...block.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((m) => m[1].trim()).filter(Boolean);
-    expect(selectors.length).toBeGreaterThan(20);
-    for (const sel of selectors) {
-      if (sel === ':root' || sel.startsWith('[data-motion-indicator]')) continue; // tokens; the indicator only exists in proposed mode
-      for (const part of topLevel(sel)) expect(part.trim(), part).toMatch(/^html\[data-(motion="proposed"|reduce-motion="1")\]/);
+  it('no Current/Proposed branching left in the app; the motion CSS is unscoped, with no transition: all', () => {
+    for (const f of ['src/lib/motion/mode.ts', 'src/lib/motion/animate.ts', 'src/components/lists/v2/ItemSheet.tsx', 'src/pages/CustomListDetail.tsx', 'src/components/motion/SlidingIndicator.tsx']) {
+      expect(readFileSync(f, 'utf8'), f).not.toMatch(/proposedMotion|useMotionMode|data-motion="proposed"/);
     }
+    const css = readFileSync('src/index.css', 'utf8');
+    expect(css).not.toMatch(/data-motion="proposed"|data-reduce-motion/);
+    const block = css.slice(css.lastIndexOf('/*', css.indexOf('CP23 motion system'))).replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(block).toMatch(/\[data-motion-surface="sheet"\]\[data-state="open"\]/);
     expect(block).not.toMatch(/transition:\s*all/);
   });
 
-  it('the preview panel and its settings exist only in the demo build', () => {
+  it('the preview panel, its simulated settings and slow playback exist only in the demo build', () => {
     const app = readFileSync('src/App.tsx', 'utf8');
     expect(app).toMatch(/import\.meta\.env\.VITE_DEMO === "1" \? lazy\(\(\) => import\("@\/demo\/motionPreview\/MotionPreview"\)\) : null/);
     expect(readFileSync('vite.config.ts', 'utf8')).toMatch(/motionPreview\\\/MotionPreview\$\/, replacement: .*MotionPreview\.stub\.tsx/);
+    const mode = readFileSync('src/lib/motion/mode.ts', 'utf8');
+    expect(mode).toMatch(/if \(import\.meta\.env\.VITE_DEMO !== '1'\) return 1;/); // slow playback
+    expect(mode).toMatch(/VITE_DEMO === '1' && root\(\)\?\.dataset\.reduceMotion/); // simulated setting
+    expect(readFileSync('src/demo/motionPreview/flag.ts', 'utf8')).toMatch(/import '\.\/preview\.css'/);
   });
 });
 
-describe('with the proposed system', () => {
+describe('the motion layer', () => {
   it('animates transform/opacity only, and a repeat cancels the one still running', () => {
     proposed();
     const el = document.createElement('div');
@@ -115,10 +108,7 @@ describe('with the proposed system', () => {
   });
 
   it('Reduce Motion: no movement at all', () => {
-    proposed(true, true);
-    expect(enter(document.createElement('div'), { transform: 'scale(0.9)' }, { duration: 'filter' })).toBeNull();
-    vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({ matches: /reduce/.test(q), media: q }) as MediaQueryList);
-    delete document.documentElement.dataset.reduceMotion;
+    vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({ matches: /reduce/.test(q), media: q, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
     expect(enter(document.createElement('div'), { transform: 'scale(0.9)' }, { duration: 'filter' })).toBeNull();
     expect(animate).not.toHaveBeenCalled();
   });
@@ -157,18 +147,6 @@ describe('with the proposed system', () => {
     expect(animate).toHaveBeenCalledTimes(2);
   });
 
-  it('completion is acknowledged only when the saved status becomes the done one', () => {
-    proposed();
-    const { result, rerender } = renderHook(({ id, status }) => useConfirmedCompletion(id, status, 'done'), { initialProps: { id: 'i1', status: 'want' } });
-    expect(result.current).toBe(false); // the tap: still pending, nothing shown
-    rerender({ id: 'i1', status: 'done' }); // saved
-    expect(result.current).toBe(true);
-    expect(h.haptic).toHaveBeenCalledTimes(1);
-    rerender({ id: 'i2', status: 'done' }); // another item that is simply done
-    rerender({ id: 'i2', status: 'want' }); // undo
-    expect(h.haptic).toHaveBeenCalledTimes(1);
-  });
-
   it('the sliding indicator is placed without motion, then slides to a new choice', async () => {
     proposed();
     function Seg() {
@@ -188,6 +166,15 @@ describe('with the proposed system', () => {
     expect(container.firstElementChild!.hasAttribute('data-indicator-ready')).toBe(true);
     await act(async () => { getByText('b').click(); await new Promise((r) => setTimeout(r, 0)); });
     expect(ind.style.transition).toMatch(/transform 200ms/);
+  });
+
+  it("the indicator leaves its control as it found it (no lasting style on the parent)", () => {
+    const v = render(<div data-motion-segments="" data-testid="host"><button aria-selected="true">A</button><SlidingIndicator /></div>);
+    const host = v.getByTestId('host');
+    expect(host.style.position).toBe('relative');
+    v.rerender(<div data-motion-segments="" data-testid="host"><button aria-selected="true">A</button></div>);
+    expect(host.style.position).toBe('');
+    expect(host.hasAttribute('data-indicator-ready')).toBe(false);
   });
 });
 
@@ -218,6 +205,14 @@ describe('screens', () => {
     expect(animate.mock.calls[0][0][0].transform).toBe('translate3d(28px,0,0)');
     v.rerender(tree('/my-lists/1', 'someone-else')); // AccountBoundary-style remount: never animated in
     expect(animate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a route change settles whatever was still running (e.g. a chip settling on the screen being left)', () => {
+    const v = render(tree(null, 'me'));
+    const chip = enter(document.createElement('div'), { transform: 'scale(0.94)' }, { duration: 'filter' })!;
+    v.rerender(tree('/my-lists/2', 'me'));
+    expect(chip.cancel).toHaveBeenCalled();
+    expect(runningMotionCount()).toBe(1); // only the incoming screen
   });
 });
 

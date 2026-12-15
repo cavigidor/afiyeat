@@ -4,7 +4,6 @@
 // changes at once, with only a brief fade of the whole list - it is not remounted).
 import { useLayoutEffect, useRef } from 'react';
 import { enter } from './animate';
-import { proposedMotion } from './mode';
 
 /**
  * `ids`: the rows shown, in order. `setKey`: changes when a filter/layout swaps in a different set.
@@ -19,7 +18,7 @@ export function useListMotion<T extends HTMLElement>(ids: string[], setKey: stri
     const prev = known.current;
     known.current = { setKey, ids: new Set(ids) };
     // Nothing was shown before (first load, or a list that was empty): that's arriving, not a change.
-    if (!proposedMotion() || !ref.current || !prev || prev.ids.size === 0) return;
+    if (!ref.current || !prev || prev.ids.size === 0) return;
     if (prev.setKey !== setKey) {
       // Another filter or layout: one brief fade of the list, no per-row motion.
       enter(ref.current, { opacity: 0.5 }, { duration: 'small' });

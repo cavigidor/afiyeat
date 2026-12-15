@@ -61,12 +61,6 @@ installForegroundRefresh();
 // point remounting the wrapper div when bouncing between them.
 const PERSISTENT_TAB_PATHS = new Set(['/explore', '/my-lists', '/activity', '/friends']);
 
-// Restrained fade+slight-rise on every "real" (non-persistent-tab) route
-// change, so navigating to a detail screen, profile, etc. feels like a
-// deliberate transition rather than an instant, jarring swap - see the
-// route-fade-in keyframes in index.css. Kept out of the persistent tabs
-// entirely since those already switch instantly (no remount at all) and a
-// wrapping animation would just add pointless motion on top of that.
 /**
  * CP17: one route, two screens - the guest one without an account, the ordinary one with. Nothing renders
  * until the session is known, so a signed-in person never sees (or fetches) the guest version.
@@ -80,12 +74,12 @@ function GuestAware({ guest, member }: { guest: React.ReactNode; member: React.R
 function AnimatedRoutes() {
   const location = useLocation();
   const fadeKey = PERSISTENT_TAB_PATHS.has(location.pathname) ? 'tab' : location.pathname;
-  // CP23: with the proposed motion system, deeper screens enter in the direction of travel (and the
-  // route-fade-in above is switched off in CSS); otherwise nothing changes.
+  // CP23: screens other than the persistent tabs enter in the direction of travel (lib/motion/navigation):
+  // a push from the right, back from the left, nothing on first render or a redirect.
   const screen = useScreenTransition('route', fadeKey);
 
   return (
-    <div key={fadeKey} ref={screen} className="route-fade-in">
+    <div key={fadeKey} ref={screen}>
       <Routes>
         <Route path="/" element={<Index />} />
         <Route path="/auth" element={<Auth />} />
@@ -220,7 +214,7 @@ function SplashUntilReady() {
   return null;
 }
 
-// CP23A: the demo's `--motion` preview panel. VITE_DEMO is a build-time constant and other builds resolve
+// CP23: the demo's `--motion` preview panel. VITE_DEMO is a build-time constant and other builds resolve
 // the module to an empty stub, so production contains none of it.
 const MotionPreview = import.meta.env.VITE_DEMO === "1" ? lazy(() => import("@/demo/motionPreview/MotionPreview")) : null;
 function motionPreviewOn(): boolean {

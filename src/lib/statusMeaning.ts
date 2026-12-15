@@ -23,3 +23,14 @@ const WISH = new Set(WISH_STATUS_NAMES);
 
 export const isDoneStatus = (name: string | null | undefined) => !!name && DONE.has(norm(name));
 export const isWishStatus = (name: string | null | undefined) => !!name && WISH.has(norm(name));
+
+/**
+ * CP23B: whether a list's status counts as done. A shared list's status carries its meaning separately
+ * from its label (so renaming, reordering or customising it doesn't change what it means); a personal
+ * list's status is read by name, exactly as everywhere above.
+ */
+export const statusCountsAsDone = (status: { name: string; meaning?: string | null } | null | undefined): boolean => {
+  if (!status) return false;
+  if (status.meaning) return status.meaning === 'done';
+  return isDoneStatus(status.name);
+};

@@ -293,26 +293,6 @@ All colors MUST be HSL.
     }
   }
 
-  /* Restrained enter transition for non-persistent route changes (see
-     AnimatedRoutes in App.tsx) - a brief fade + slight rise rather than an
-     abrupt swap, short enough to read as responsive rather than decorative.
-     Covered by the prefers-reduced-motion override below, which collapses
-     all animation-duration to ~0 - so under reduced motion this becomes an
-     instant, non-animated state change instead of being skipped/broken. */
-  @keyframes route-fade-in {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-  .route-fade-in {
-    animation: route-fade-in 200ms ease-out;
-  }
-
   /* Secondary controls (a card's "..." menu, a photo's delete button) that
      are tucked away until hover on a computer. Several screens used
      `opacity-0 group-hover:opacity-100` directly - which on a phone meant
@@ -455,11 +435,11 @@ All colors MUST be HSL.
 }
 
 /* ======================================================================================================
-   CP23 motion system (proposed). Tokens are plain variables (inert on their own); every rule that changes
-   behaviour is scoped to html[data-motion="proposed"], which only the demo's --motion preview sets in
-   CP23A - production is unchanged until CP23B. Transform and opacity only; no transition: all; nothing
-   loops. --m-speed is the demo's slow-playback factor (1 otherwise). Mirrors src/lib/motion/tokens.ts.
-   ====================================================================================================== */
+   CP23 motion system (CP23B: the app's permanent motion). Tokens mirror src/lib/motion/tokens.ts.
+   Transform and opacity only; no transition: all; nothing loops. Reduce Motion is honoured live by the
+   global safety net above (and the JS layer settles anything it runs). --m-speed is the click-through
+   demo's slow-playback factor; it is 1 in every other build.
+====================================================================================================== */
 :root {
   --m-speed: 1;
   --m-press: calc(90ms * var(--m-speed));
@@ -482,91 +462,86 @@ All colors MUST be HSL.
 }
 
 /* Press feedback: immediate on the way down, a slightly slower, natural release. */
-html[data-motion="proposed"] .active-press {
+html .active-press {
   transition: transform var(--m-press-release) var(--m-ease-out);
 }
-html[data-motion="proposed"] .active-press:active {
+html .active-press:active {
   transform: scale(0.97);
   transition-duration: var(--m-press);
 }
 /* No blanket transition: all - only the properties that actually change. */
-html[data-motion="proposed"] .transition-all {
+html .transition-all {
   transition-property: color, background-color, border-color, opacity, transform, box-shadow;
 }
 
-/* Screens: the old route-fade-in is replaced by directional entrances run from JS (lib/motion/navigation). */
-html[data-motion="proposed"] .route-fade-in {
-  animation: none;
-}
-
 /* Bottom sheets: a smooth rise, a controlled backdrop, a natural fall; no overshoot. */
-html[data-motion="proposed"] [data-motion-surface="sheet"][data-state="open"],
-html[data-motion="proposed"] [data-motion-surface="editor"][data-state="open"] {
+html [data-motion-surface="sheet"][data-state="open"],
+html [data-motion-surface="editor"][data-state="open"] {
   animation-duration: var(--m-sheet-in);
   animation-timing-function: var(--m-ease-sheet);
 }
-html[data-motion="proposed"] [data-motion-surface="sheet"][data-state="closed"] {
+html [data-motion-surface="sheet"][data-state="closed"] {
   animation-duration: var(--m-sheet-out);
   animation-timing-function: var(--m-ease-in);
 }
-html[data-motion="proposed"] [data-motion-surface="editor-overlay"][data-state="open"],
-html[data-motion="proposed"] [data-motion-surface="overlay"][data-state="open"] {
+html [data-motion-surface="editor-overlay"][data-state="open"],
+html [data-motion-surface="overlay"][data-state="open"] {
   animation-duration: var(--m-sheet-in);
   animation-timing-function: var(--m-ease-out);
 }
-html[data-motion="proposed"] [data-motion-surface="overlay"][data-state="closed"] {
+html [data-motion-surface="overlay"][data-state="closed"] {
   animation-duration: var(--m-sheet-out);
   animation-timing-function: var(--m-ease-in);
 }
 /* Compact editors rise like an iOS modal and leave the same way (dimensions and Save button unchanged). */
-html[data-motion="proposed"] [data-motion-surface="editor"][data-state="open"] {
+html [data-motion-surface="editor"][data-state="open"] {
   --tw-enter-translate-y: 100%;
   --tw-enter-opacity: 1;
 }
-html[data-motion="proposed"] [data-motion-surface="editor"][data-state="closed"],
-html[data-motion="proposed"] [data-motion-surface="editor-overlay"][data-state="closed"] {
+html [data-motion-surface="editor"][data-state="closed"],
+html [data-motion-surface="editor-overlay"][data-state="closed"] {
   animation: exit var(--m-sheet-out) var(--m-ease-in) both;
   --tw-exit-opacity: 1;
   --tw-exit-translate-y: 100%;
 }
-html[data-motion="proposed"] [data-motion-surface="editor-overlay"][data-state="closed"] {
+html [data-motion-surface="editor-overlay"][data-state="closed"] {
   --tw-exit-translate-y: 0;
   --tw-exit-opacity: 0;
 }
 /* Dialogs: a subtle fade and a restrained scale. */
-html[data-motion="proposed"] [data-motion-surface="dialog"][data-state="open"] {
+html [data-motion-surface="dialog"][data-state="open"] {
   animation-duration: var(--m-dialog-in);
   animation-timing-function: var(--m-ease-out);
   --tw-enter-scale: 0.96;
 }
-html[data-motion="proposed"] [data-motion-surface="dialog"][data-state="closed"] {
+html [data-motion-surface="dialog"][data-state="closed"] {
   animation-duration: var(--m-dialog-out);
   animation-timing-function: var(--m-ease-in);
   --tw-exit-scale: 0.98;
 }
 /* Menus and popovers: short, and they grow from where they were opened. */
-html[data-motion="proposed"] [data-motion-surface="menu"] {
+html [data-motion-surface="menu"] {
   transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-select-content-transform-origin, var(--radix-popover-content-transform-origin, center)));
 }
-html[data-motion="proposed"] [data-motion-surface="menu"][data-state="open"] {
+html [data-motion-surface="menu"][data-state="open"] {
   animation-duration: var(--m-menu-in);
   animation-timing-function: var(--m-ease-out);
 }
-html[data-motion="proposed"] [data-motion-surface="menu"][data-state="closed"] {
+html [data-motion-surface="menu"][data-state="closed"] {
   animation-duration: var(--m-menu-out);
   animation-timing-function: var(--m-ease-in);
 }
 /* Anything on its way out can't be touched. */
-html[data-motion="proposed"] [data-motion-surface][data-state="closed"] {
+html [data-motion-surface][data-state="closed"] {
   pointer-events: none !important; /* Radix sets pointer-events inline on modal content */
 }
 
 /* Segmented controls: the selection is drawn by one sliding indicator (SlidingIndicator.tsx). */
-html[data-motion="proposed"] [data-motion-segments][data-indicator-ready] > :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"]) {
+html [data-motion-segments][data-indicator-ready] > :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"]) {
   background-color: transparent !important;
   box-shadow: none !important;
 }
-html[data-motion="proposed"] [data-motion-segments] > :not([data-motion-indicator]) {
+html [data-motion-segments] > :not([data-motion-indicator]) {
   position: relative;
   z-index: 1;
 }
@@ -579,7 +554,7 @@ html[data-motion="proposed"] [data-motion-segments] > :not([data-motion-indicato
 }
 
 /* Pill rows: colours change smoothly; the newly chosen pill settles in (lib/motion/selection.ts). */
-html[data-motion="proposed"] [data-motion-chips] > * {
+html [data-motion-chips] > * {
   transition: color var(--m-filter) var(--m-ease-out), background-color var(--m-filter) var(--m-ease-out), border-color var(--m-filter) var(--m-ease-out), transform var(--m-press-release) var(--m-ease-out);
 }
 
@@ -589,11 +564,11 @@ html[data-motion="proposed"] [data-motion-chips] > * {
   60% { transform: scale(1.12); opacity: 1; }
   100% { transform: scale(1); }
 }
-html[data-motion="proposed"] [data-sonner-toast][data-type="success"] [data-icon] {
+html [data-sonner-toast][data-type="success"] [data-icon] {
   animation: m-check-pop var(--m-confirm) var(--m-ease-out) both;
 }
 /* A confirmed completion: the chosen status acknowledges it once. */
-html[data-motion="proposed"] [data-motion-confirmed] {
+html [data-motion-confirmed] {
   animation: m-check-pop var(--m-confirm) var(--m-ease-out);
 }
 
@@ -606,34 +581,22 @@ html[data-motion="proposed"] [data-motion-confirmed] {
   from { transform: scale(0.6); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
-html[data-motion="proposed"] [data-motion-celebrate="card"] {
+html [data-motion-celebrate="card"] {
   animation: m-celebrate-card var(--m-celebrate) var(--m-ease-spring) both;
 }
-html[data-motion="proposed"] [data-motion-celebrate="badge"] {
+html [data-motion-celebrate="badge"] {
   animation: m-celebrate-badge var(--m-celebrate) var(--m-ease-spring) calc(80ms * var(--m-speed)) both;
 }
-html[data-motion="proposed"] [data-motion-celebrate="ring"] {
+html [data-motion-celebrate="ring"] {
   animation-iteration-count: 1 !important;
 }
-html[data-motion="proposed"] [data-motion-reveal] {
+html [data-motion-reveal] {
   animation: m-celebrate-card var(--m-celebrate) var(--m-ease-spring) both;
 }
 
-/* Reduce Motion (the system setting, or the demo preview's switch): no movement at all - state changes
-   are immediate. Mirrors the global safety net above for the preview's simulated setting. */
-html[data-reduce-motion="1"] *,
-html[data-reduce-motion="1"] *::before,
-html[data-reduce-motion="1"] *::after {
-  animation-duration: 0.01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
-  scroll-behavior: auto !important;
-}
-html[data-reduce-motion="1"] .active-press:active {
-  transform: none !important;
-}
+/* Reduce Motion: no press scale either (the safety net above makes everything else instant). */
 @media (prefers-reduced-motion: reduce) {
-  html[data-motion="proposed"] .active-press:active {
+  html .active-press:active {
     transform: none;
   }
 }

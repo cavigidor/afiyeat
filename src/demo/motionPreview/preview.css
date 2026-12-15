@@ -1,0 +1,14 @@
+/* CP23 click-through demo only: the motion preview's simulated Reduce Motion switch (the real setting is
+   handled in index.css by the prefers-reduced-motion safety net). Imported by flag.ts, which exists only
+   in demo builds. */
+html[data-reduce-motion="1"] *,
+html[data-reduce-motion="1"] *::before,
+html[data-reduce-motion="1"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+html[data-reduce-motion="1"] .active-press:active {
+  transform: none !important;
+}

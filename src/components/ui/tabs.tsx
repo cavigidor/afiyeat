@@ -21,7 +21,7 @@ const TabsList = React.forwardRef<
       {...props}
     >
       {children}
-      {/* CP23: the sliding selection (renders only with the proposed motion system). */}
+      {/* CP23: the sliding selection. */}
       <SlidingIndicator />
     </TabsPrimitive.List>
   );

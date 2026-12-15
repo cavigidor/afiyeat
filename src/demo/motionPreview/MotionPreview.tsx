@@ -1,7 +1,7 @@
-// CP23A interactive motion preview (demo builds only; other builds resolve this to a stub). The real app,
-// its real screens and components, on the demo's invented data - with a panel to switch Current /
-// Proposed motion, Reduce Motion, slow playback (inspection only) and appearance, and shortcuts to the
-// representative flows. Nothing here exists in production.
+// CP23 interactive motion preview (demo builds only; other builds resolve this to a stub). The real app,
+// with its production motion, on the demo's invented data - with a panel to simulate Reduce Motion
+// (switchable live), slow playback (inspection only) and appearance, and shortcuts to the representative
+// flows. Nothing here exists in production.
 import { useEffect, useState } from 'react';
 import { applyAppearance } from '@/lib/appearance';
 import { useNavigate } from 'react-router-dom';
@@ -25,18 +25,11 @@ function firstListId(name?: string): string | null {
 export default function MotionPreview() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(true);
-  const [mode, setMode] = useState(document.documentElement.dataset.motion ?? 'proposed');
   const [reduce, setReduce] = useState(get(K.reduce) === '1');
   const [slow, setSlow] = useState(get(K.slow) === '1');
   const [dark, setDark] = useState(document.documentElement.classList.contains('dark'));
   const [celebrate, setCelebrate] = useState(false);
 
-  const chooseMode = (m: 'current' | 'proposed') => {
-    if (m === mode) return;
-    set(K.mode, m);
-    setMode(m);
-    location.reload(); // every screen picks the mode up from the start (same screen, same data)
-  };
   const toggleReduce = () => {
     const v = !reduce;
     set(K.reduce, v ? '1' : null);
@@ -81,10 +74,6 @@ export default function MotionPreview() {
         {open && (
           <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
             <div style={row}>
-              <button type="button" style={btn(mode === 'current')} onClick={() => chooseMode('current')}>Current</button>
-              <button type="button" style={btn(mode === 'proposed')} onClick={() => chooseMode('proposed')}>Proposed</button>
-            </div>
-            <div style={row}>
               <button type="button" style={btn(reduce)} onClick={toggleReduce}>Reduce Motion</button>
               <button type="button" style={btn(slow)} onClick={toggleSlow}>Slow ×5 (inspect)</button>
               <button type="button" style={btn(!dark)} onClick={() => toggleDark(false)}>Light</button>
@@ -93,7 +82,7 @@ export default function MotionPreview() {
             <div style={row}>{SHORTCUTS.map(([l, f]) => <button key={l} type="button" style={btn(false)} onClick={f}>{l}</button>)}</div>
             <p style={{ margin: 0, color: '#bbb' }}>
               Also try: bottom tabs; Explore chips; Lists Mine / Shared; a list's status segments, Grid / Rows (view menu) and an item (sheet, status → done); + to add (editor, More details, Save); Surprise me on Lists; My Passport → My World tabs and Globe appearance.
-              {reduce && mode === 'current' && ' Reduce Motion here simulates the setting for the proposed system and the app’s own safety net.'}
+              {' Reduce Motion simulates the system setting and can be switched mid-animation.'}
               {slow && ' Slow playback is for inspection only.'}
             </p>
           </div>

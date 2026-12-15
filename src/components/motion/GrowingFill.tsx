@@ -1,6 +1,6 @@
 // CP23: a progress fill that grows to its value when it first appears (badge progress), instead of
-// simply being there. Transform only (scaleX from the left), once, and not at all under Reduce Motion or
-// without the proposed motion system - then it is exactly the plain fill it replaces.
+// simply being there. Transform only (scaleX from the left), once, and not at all under Reduce Motion -
+// then it is exactly the plain fill it replaces.
 import { useLayoutEffect, useRef } from 'react';
 import { enter } from '@/lib/motion/animate';
 import { cn } from '@/lib/utils';

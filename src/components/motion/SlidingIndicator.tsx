@@ -1,27 +1,29 @@
 // CP23: the selection of a segmented control drawn as one indicator that slides between options (Lists'
 // Mine / Shared / Discover, status segments, Grid / Rows, My World's categories...). Place it inside the
-// control, whose container carries `data-motion-segments`. Renders nothing unless the proposed motion
-// system is on, so the control looks and behaves exactly as before otherwise.
+// control, whose container carries `data-motion-segments`.
 //
 // The options keep their text, size and layout; only the background moves. The first placement never
-// animates (no movement on first render), Reduce Motion makes it jump, and a resize re-places it.
+// animates (no movement on first render), Reduce Motion makes it jump - and turning Reduce Motion on
+// mid-slide settles it at once - and a resize re-places it. The only change to the control itself is a
+// `position: relative` when it had none (needed to place the indicator), undone when the indicator goes.
 import { useLayoutEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
-import { useMotionMode } from '@/lib/motion/mode';
-import { ms } from '@/lib/motion/mode';
+import { ms, useReducedMotion } from '@/lib/motion/mode';
 import { EASE } from '@/lib/motion/tokens';
 
 const SELECTED = ':scope > :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"])';
 
 export function SlidingIndicator({ className }: { className?: string }) {
-  const { proposed, reduced } = useMotionMode();
+  const reduced = useReducedMotion();
   const ref = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
     const host = el?.parentElement;
-    if (!proposed || !el || !host) return;
-    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    if (!el || !host) return;
+    const position = getComputedStyle(host).position;
+    const madeRelative = !position || position === 'static';
+    if (madeRelative) host.style.position = 'relative';
     let placed = false;
     const place = () => {
       const active = host.querySelector<HTMLElement>(SELECTED);
@@ -46,9 +48,9 @@ export function SlidingIndicator({ className }: { className?: string }) {
       mo.disconnect();
       ro?.disconnect();
       host.removeAttribute('data-indicator-ready');
+      if (madeRelative) host.style.position = '';
     };
-  }, [proposed, reduced]);
+  }, [reduced]);
 
-  if (!proposed) return null;
   return <span ref={ref} aria-hidden data-motion-indicator className={cn('rounded-md bg-card shadow-[0_0_0_1px_hsl(var(--primary)/0.35)]', className)} style={{ opacity: 0 }} />;
 }

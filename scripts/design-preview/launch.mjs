@@ -8,7 +8,7 @@
 //   npm run design:preview -- --home       open signed out, on the public homepage (CP19)
 //   npm run design:preview -- --loading    CP20 loading states with a simulated network (Fast/Normal/Slow/Offline)
 //   npm run design:preview -- --launch     CP21A opening animation preview (cold launch, session, appearance)
-//   npm run design:preview -- --motion     CP23A motion: Current / Proposed, Reduce Motion, slow playback, shortcuts
+//   npm run design:preview -- --motion     CP23 motion (production motion on demo data): Reduce Motion, slow playback, shortcuts
 //   npm run design:preview -- --globe      CP22A My World topographic globe (synthetic data, My Passport)
 //
 // The demo runs on invented demo data with an in-browser fake backend: it never talks to Afiyeat's
@@ -50,7 +50,7 @@ http.createServer((req, res) => {
     : flag('--home') ? `http://127.0.0.1:${PORT}/?reset&guest#/`
     : flag('--guest') ? `http://127.0.0.1:${PORT}/?reset&guest#/picks` : `http://127.0.0.1:${PORT}/?reset#/explore`;
   console.log(`\n✔ Afiyeat preview: ${url}`);
-  if (flag('--motion')) console.log('  Motion panel (bottom right): Current / Proposed, Reduce Motion, Slow ×5, Light / Dark, and shortcuts to each flow.');
+  if (flag('--motion')) console.log('  Motion panel (bottom right): Reduce Motion (live), Slow ×5, Light / Dark, and shortcuts to each flow.');
   if (flag('--globe')) console.log('  My World is at the top of My Passport. Panel (bottom left): synthetic data sets, Light/Dark, Reduce Motion, failure tests, live performance.');
   if (flag('--launch')) console.log('  Use the dark panel (bottom right): Replay cold launch, account, session check, appearance, Reduce Motion.');
   if (flag('--loading')) console.log('  Use the dark panel (bottom left) to pick a simulated network: Fast, Normal, Slow or Offline.');

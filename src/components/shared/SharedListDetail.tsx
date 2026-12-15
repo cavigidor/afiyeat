@@ -404,6 +404,7 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
         onEdit={(item) => { setSheetItemId(null); setEditItem(item as SharedItem); setEditOpen(true); }}
         onDelete={(item) => setDeleteItem(item as SharedItem)}
         onMove={(item, statusId) => handleMove(item as SharedItem, statusId)}
+        isAvailable={(id) => items.some((i) => i.id === id)}
         extra={sheetItem && (
           <SharedItemExtras
             itemId={sheetItem.id}

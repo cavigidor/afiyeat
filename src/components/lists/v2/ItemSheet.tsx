@@ -1,7 +1,9 @@
-import { useMotionMode } from '@/lib/motion/mode';
+import { ms, reducedMotion } from '@/lib/motion/mode';
 import { SlidingIndicator } from '@/components/motion/SlidingIndicator';
-import { useConfirmedCompletion } from '@/lib/motion/feedback';
-import { useRef, useState } from 'react';
+import { useCompletionFeedback } from '@/lib/motion/feedback';
+import { statusCountsAsDone } from '@/lib/statusMeaning';
+import { useAuth } from '@/contexts/AuthContext';
+import { useEffect, useRef, useState } from 'react';
 import { FadeImg } from '@/components/shared/FadeImg';
 import { MapPin, Pencil, Trash2, StickyNote } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
@@ -37,19 +39,49 @@ interface ItemSheetProps {
   bucket?: 'custom-list-images' | 'shared-list-images';
   /** CP15.1: shown under the item's details (shared lists: added by, visit date, comments). */
   extra?: React.ReactNode;
+  /**
+   * CP23B: whether this item may still be shown - it still exists and the list is still readable by the
+   * signed-in account. Consulted while the sheet animates away after a dismissal; when it says no, the
+   * sheet and its content go at once.
+   */
+  isAvailable?: (itemId: string) => boolean;
 }
 
+interface ExitSnapshot { item: CustomListItem; values?: ItemValues; userId: string }
+
 /** One item, read at a glance, with the two things people do most: move it to another status, and edit it. */
-export function ItemSheet({ item: current, list, types, statuses, onClose, onEdit, onDelete, onMove, fields, values, bucket = 'custom-list-images', extra }: ItemSheetProps) {
-  // CP23: with the proposed motion system the sheet keeps showing the item while it slides away, so the
-  // dismissal can play (it takes no touches meanwhile). Otherwise it closes at once, as before.
-  const { proposed } = useMotionMode();
-  const lastItem = useRef(current);
-  if (current) lastItem.current = current;
-  const item = current ?? (proposed ? lastItem.current : null);
+export function ItemSheet({ item: current, list, types, statuses, onClose, onEdit, onDelete, onMove, fields, values, bucket = 'custom-list-images', extra, isAvailable }: ItemSheetProps) {
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+
+  // CP23B, privacy-safe dismissal. Only a dismissal the person chose (swipe/tap away, Escape, Edit) keeps
+  // a snapshot of the item, so the sheet can slide away showing what it showed. The snapshot is re-checked
+  // on every render and dropped at once - removing the sheet and its content immediately - if the item
+  // is deleted, the list stops being readable (access revoked, a permission re-check failing), or the
+  // signed-in account changes or signs out. It is released as soon as the exit has finished or been
+  // interrupted (reopened, or a fallback timer), so no item details or signed photo links linger. When
+  // the item disappears for any other reason (deleted here or elsewhere, access lost) there is no
+  // snapshot: the sheet goes at once.
+  const [exit, setExit] = useState<ExitSnapshot | null>(null);
+  const exitSafe = !!exit && !current && !!userId && exit.userId === userId && (isAvailable ? isAvailable(exit.item.id) : true);
+  const item = current ?? (exitSafe ? exit!.item : null);
+  const shownValues = current ? values : exitSafe ? exit!.values : undefined;
+  useEffect(() => {
+    if (!exit) return;
+    if (current || !exitSafe) { setExit(null); return; }
+    const t = window.setTimeout(() => setExit(null), ms('sheetOut') + 200);
+    return () => window.clearTimeout(t);
+  }, [exit, current, exitSafe]);
+  const dismiss = (then: () => void) => {
+    if (current && userId && !reducedMotion()) setExit({ item: current, values, userId });
+    then();
+  };
+
   const [moving, setMoving] = useState<string | null>(null);
-  // CP23: a completion is acknowledged only once the saved status says so (never while it's pending).
-  const confirmed = useConfirmedCompletion(item?.id ?? null, item?.status_id ?? null, statuses.length ? statuses[statuses.length - 1].id : null);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // CP23B: a completion is acknowledged only by the move that caused it, once it's confirmed saved.
+  const feedback = useCompletionFeedback(current?.id ?? null);
   const photos = list.show_photos ? item?.images ?? [] : [];
   const { signedUrls } = useSignedImageUrls(photos.map((p) => p.image_url), bucket);
   if (!item) return null;
@@ -57,19 +89,26 @@ export function ItemSheet({ item: current, list, types, statuses, onClose, onEdi
   const rating = formatRatingOf(item, list);
   const price = formatPriceOf(item, list);
   const details = (fields ?? []).filter((f) => !f.hidden)
-    .map((f) => ({ key: f.key, label: f.label, text: formatValue(f, values?.[f.key]) }))
+    .map((f) => ({ key: f.key, label: f.label, text: formatValue(f, shownValues?.[f.key]) }))
     .filter((d): d is { key: string; label: string; text: string } => !!d.text);
 
   const move = async (statusId: string) => {
-    if (statusId === item.status_id || moving) return;
+    if (!current || statusId === current.status_id || moving) return;
+    const target = current;
+    const from = statuses.find((st) => st.id === target.status_id);
+    const to = statuses.find((st) => st.id === statusId);
     setMoving(statusId);
-    await onMove(item, statusId);
+    const ok = await onMove(target, statusId);
+    if (!alive.current) return;
     setMoving(null);
+    // Confirmed, and it newly completes the item (by what the status means, not where it sits).
+    if (ok && statusCountsAsDone(to) && !statusCountsAsDone(from)) feedback.acknowledge(target.id, statusId);
   };
 
   return (
-    <Sheet open={!!current} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="bottom" showCloseButton={false} onOpenAutoFocus={(e) => e.preventDefault()} className="max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-3xl px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:max-w-lg">
+    <Sheet open={!!current} onOpenChange={(o) => { if (!o) dismiss(onClose); }}>
+      <SheetContent side="bottom" showCloseButton={false} onOpenAutoFocus={(e) => e.preventDefault()}
+        onAnimationEnd={(e) => { if (e.target === e.currentTarget && !current) setExit(null); }} className="max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-3xl px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:max-w-lg">
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted" aria-hidden />
         {photos.length > 0 && (
           <div className="-mx-4 mb-3 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 no-scrollbar">
@@ -99,7 +138,7 @@ export function ItemSheet({ item: current, list, types, statuses, onClose, onEdi
         {statuses.length > 0 && (
           <div role="group" aria-label="Status" data-motion-segments="" className="mt-4 grid gap-1 bg-muted p-1 rounded-lg" style={{ gridTemplateColumns: `repeat(${Math.min(statuses.length, 3)}, minmax(0, 1fr))` }}>
             {statuses.map((s) => (
-              <button key={s.id} type="button" aria-pressed={s.id === item.status_id} onClick={() => void move(s.id)} data-motion-confirmed={confirmed && s.id === item.status_id ? '' : undefined}
+              <button key={s.id} type="button" aria-pressed={s.id === item.status_id} onClick={() => void move(s.id)} data-motion-confirmed={feedback.acknowledged === s.id ? '' : undefined}
                 className={cn("relative flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-[0.9375rem] font-medium transition-colors active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']", s.id === item.status_id ? 'bg-card text-primary font-semibold shadow-[0_0_0_1px_hsl(var(--primary)/0.35)]' : 'text-muted-foreground')}>
                 {moving === s.id && <Spinner className="h-3.5 w-3.5 animate-spin" />}
                 <span className="truncate">{s.name}</span>
@@ -142,7 +181,7 @@ export function ItemSheet({ item: current, list, types, statuses, onClose, onEdi
         {extra}
 
         <div className="mt-4 grid grid-cols-[1fr_auto] gap-2">
-          <Button className="h-12 rounded-xl text-base" onClick={() => onEdit(item)}>
+          <Button className="h-12 rounded-xl text-base" onClick={() => { const it = item; dismiss(() => onEdit(it)); }}>
             <Pencil className="mr-2 h-4 w-4" />Edit details
           </Button>
           <Button variant="outline" className="h-12 w-12 rounded-xl p-0 text-destructive" aria-label={`Delete ${item.name}`} onClick={() => onDelete(item)}>

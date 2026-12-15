@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { clearSignedUrlCache } from '@/lib/storage';
+import { settleAll } from '@/lib/motion/animate';
 
 /**
  * Keeps one account's data from leaking into the next session on the
@@ -42,6 +43,7 @@ export function AccountBoundary({ children }: { children: ReactNode }) {
     // First resolution after launch, or no change: nothing to clear.
     if (prev === undefined || prev === userId) return;
 
+    settleAll(); // CP23B: nothing of the previous account's screens keeps animating
     void queryClient.cancelQueries();
     queryClient.clear();
     clearSignedUrlCache();

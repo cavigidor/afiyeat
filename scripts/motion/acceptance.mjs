@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// CP23A motion checks in a real browser, against the demo build's --motion preview (demo data only).
+// CP23 motion checks in a real browser, against the demo build (demo data only). CP23B: everything runs
+// with the app's production-default motion - the demo build without the preview panel - except the two
+// checks that need the panel's shortcuts (achievement celebration) or its simulated setting. Reduce
+// Motion is the real system setting (emulated prefers-reduced-motion), switched while the app runs.
 //
-//   npm run build:demo && node scripts/motion/acceptance.mjs [--chrome <path>] [--shots <dir>]
+//   npm run build:demo && npm run motion:check [-- --chrome <path>] [-- --shots <dir>]
 //
 // Navigation direction (push / back / tab), rapid and interrupted navigation, persistent-tab state and
 // scroll, segmented indicators and pill selection, filters without list remounts, sheets / dialogs /
-// editors (timing, no touches while leaving, typed input kept), truthful completion feedback, Reduce
-// Motion, My World's renderer untouched, Current mode unchanged, no extra requests, 320 / 390 px and
-// light / dark - with measured timings. Prints PASS/FAIL per check and a JSON summary.
+// editors (timing, no touches or focus while leaving, typed input kept, failed saves), privacy-safe
+// dismissal, truthful completion feedback, live Reduce Motion, My World's renderer untouched, no extra
+// requests, 320 / 390 px and light / dark - with measured timings. Prints PASS/FAIL per check and a JSON
+// summary.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -40,32 +44,23 @@ const measures = {};
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function openPage({ mode = 'proposed', width = 390, height = 844, dark = false, reduce = false, hash = '#/explore' } = {}) {
+async function openPage({ preview = false, width = 390, height = 844, dark = false, reduce = false, hash = '#/explore' } = {}) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewport({ width, height, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  await page.evaluateOnNewDocument((m, d, r) => {
-    if (!sessionStorage.getItem('cp23-init')) {
-      sessionStorage.setItem('cp23-init', '1');
-      localStorage.setItem('afiyeat-demo-motion-mode', m);
-      if (d) localStorage.setItem('afiyeat-demo-motion-dark', '1'); else localStorage.removeItem('afiyeat-demo-motion-dark');
-      if (r) localStorage.setItem('afiyeat-demo-motion-reduce', '1'); else localStorage.removeItem('afiyeat-demo-motion-reduce');
-    }
-  }, mode, dark, reduce);
-  await page.goto(`${BASE}?reset&motion${hash}`, { waitUntil: 'networkidle0' });
-  // ?reset clears the preview settings: apply them, then load again.
-  await page.evaluate((m, d, r) => {
-    localStorage.setItem('afiyeat-demo-motion-preview', '1');
-    localStorage.setItem('afiyeat-demo-motion-mode', m);
-    if (d) localStorage.setItem('afiyeat-demo-motion-dark', '1');
-    if (r) localStorage.setItem('afiyeat-demo-motion-reduce', '1');
-  }, mode, dark, reduce);
+  await page.emulateMediaFeatures([
+    { name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' },
+    { name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' },
+  ]);
+  // A fresh demo (?reset clears its data and any preview settings), then the screen asked for.
+  await page.goto(`${BASE}?reset${preview ? '&motion' : ''}${hash}`, { waitUntil: 'networkidle0' });
   await page.goto(`${BASE}${hash}`, { waitUntil: 'networkidle0' });
   await sleep(800);
   await page.evaluate(() => { const b = Array.from(document.querySelectorAll('#cp23-motion-preview button')).find((x) => x.textContent === 'Hide'); b?.click(); });
   return { page, errors };
 }
+const setReduce = (page, on) => page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }]);
 const H = (page, fn, ...a) => page.evaluate(fn, ...a);
 const anims = (page) => H(page, () => document.getAnimations().filter((a) => a.animationName !== 'pulse' && a.animationName !== 'indeterminate' && a.playState === 'running').map((a) => {
   const e = a.effect; const t = e?.target; const kf = e?.getKeyframes?.() ?? [];
@@ -83,7 +78,7 @@ const tab = (page, label) => H(page, (l) => { const el = Array.from(document.que
 try {
   // ---- navigation direction ---------------------------------------------------------------------------
   const { page, errors } = await openPage();
-  check('preview is in Proposed mode', (await H(page, () => document.documentElement.dataset.motion)) === 'proposed');
+  check('production default: no preview panel, no motion switch on the page', (await H(page, () => !document.querySelector('#cp23-motion-preview') && !document.documentElement.dataset.motion && !document.documentElement.dataset.reduceMotion)));
   await tab(page, 'Lists');
   await sleep(20);
   let a = await waapi(page);
@@ -189,6 +184,15 @@ try {
   measures.sheetInMs = sheetIn?.duration;
   check('item sheet rises (~320 ms, sheet curve) with a fading backdrop', sheetIn && sheetIn.duration >= 300 && sheetIn.duration <= 330 && a.some((x) => x.surface === 'overlay'), JSON.stringify(a.filter((x) => x.surface).map((x) => [x.surface, x.duration])));
   await sleep(500);
+  // A failed save first: no acknowledgement, no change.
+  await H(page, () => localStorage.setItem('afiyeat-demo-fail', 'custom_list_items'));
+  await H(page, () => Array.from(document.querySelectorAll('[role=dialog] [aria-label=Status] button')).at(-1).click());
+  await sleep(900);
+  const failedAck = await H(page, () => !!document.querySelector('[role=dialog] [data-motion-confirmed]'));
+  const failedPressed = await H(page, () => Array.from(document.querySelectorAll('[role=dialog] [aria-label=Status] button')).at(-1).getAttribute('aria-pressed'));
+  await H(page, () => localStorage.removeItem('afiyeat-demo-fail'));
+  check('completion: a failed save acknowledges nothing and changes nothing', !failedAck && failedPressed === 'false', JSON.stringify({ failedAck, failedPressed }));
+  await sleep(300);
   // Completion: the acknowledgement appears only after the status is saved.
   const pressed = await H(page, () => {
     const b = Array.from(document.querySelectorAll('[role=dialog] [aria-label=Status] button')).at(-1);
@@ -204,10 +208,11 @@ try {
   a = await anims(page);
   const sheetOut = a.find((x) => x.surface === 'sheet');
   measures.sheetOutMs = sheetOut?.duration;
-  const blocked = await H(page, () => { const s = document.querySelector('[data-motion-surface=sheet][data-state=closed]'); return s ? getComputedStyle(s).pointerEvents : 'gone'; });
-  check('dismissal falls away (~240 ms) and the leaving sheet takes no touches', sheetOut && sheetOut.duration >= 220 && sheetOut.duration <= 250 && (blocked === 'none' || blocked === 'gone'), `${sheetOut?.duration} ms, ${blocked}`);
+  const leaving = await H(page, () => { const s = document.querySelector('[data-motion-surface=sheet][data-state=closed]'); return s ? { pe: getComputedStyle(s).pointerEvents, inert: s.hasAttribute('inert'), focusInside: s.contains(document.activeElement) } : null; });
+  check('dismissal falls away (~240 ms); the leaving sheet takes no touches or focus and is hidden from VoiceOver', sheetOut && sheetOut.duration >= 220 && sheetOut.duration <= 250 && leaving && leaving.pe === 'none' && leaving.inert && !leaving.focusInside, `${sheetOut?.duration} ms, ${JSON.stringify(leaving)}`);
   await sleep(600);
-  check('…and is gone afterwards', (await H(page, () => document.querySelectorAll('[data-motion-surface=sheet]').length)) === 0);
+  check('…and is gone afterwards, nothing of the item kept on the page', (await H(page, () => document.querySelectorAll('[data-motion-surface=sheet]').length)) === 0);
+  check('focus is returned to the page (not lost inside a removed sheet)', await H(page, () => document.activeElement === document.body || (document.activeElement?.isConnected && !document.activeElement.closest('[data-motion-surface]'))));
 
   // ---- compact editor (an item's Edit) --------------------------------------------------------------
   // (The completion above moved this list's only "want" item to its done status: open one there.)
@@ -236,6 +241,13 @@ try {
   const popped = a.some((x) => /translate3d\(-16px/.test(x.from.transform ?? ''));
   await sleep(400);
   check('editor subpages push and come back; what was typed is kept', !subpage || (pushed && popped && (await H(page, () => document.querySelector('[data-testid=compact-editor] input')?.value)) === 'Motion test bean'), JSON.stringify({ subpage, pushed, popped }));
+  // A failed save keeps the editor open with everything typed (CP20), and nothing is acknowledged.
+  await H(page, () => localStorage.setItem('afiyeat-demo-fail', 'custom_list_items'));
+  await H(page, () => document.querySelector('[data-testid=editor-save]')?.click());
+  await sleep(1200);
+  const afterFail = await H(page, () => ({ open: !!document.querySelector('[data-testid=compact-editor]'), value: document.querySelector('[data-testid=compact-editor] input')?.value, closing: !!document.querySelector('[data-motion-surface=editor][data-state=closed]') }));
+  await H(page, () => localStorage.removeItem('afiyeat-demo-fail'));
+  check('editor: a failed save keeps it open with what was typed (no closing animation)', afterFail.open && !afterFail.closing && afterFail.value === 'Motion test bean', JSON.stringify(afterFail));
   await tapText(page, /^Cancel$/, 'button');
   await sleep(300);
   const discard = await tapText(page, /^Discard$/, 'button');
@@ -243,11 +255,36 @@ try {
   a = await anims(page);
   check('discarding closes the editor with a falling exit; the unsaved-changes question still comes first', discard && a.some((x) => x.surface === 'editor' && x.duration >= 220), JSON.stringify(a.filter((x) => x.surface).map((x) => [x.surface, x.duration])));
   await sleep(600);
+  // Repeated opening and closing: an item, Edit, close - three times quickly; nothing stale is left.
+  for (let i = 0; i < 3; i += 1) {
+    await H(page, () => document.querySelector('[data-motion-row]')?.click());
+    await sleep(120);
+    await tapText(page, /^Edit/, '[role=dialog] button');
+    await sleep(150);
+    await tapText(page, /^Cancel$/, 'button');
+    await sleep(120);
+  }
+  await sleep(900);
+  const stale = await H(page, () => ({ surfaces: document.querySelectorAll('[data-motion-surface]').length, bodyLocked: getComputedStyle(document.body).pointerEvents === 'none', hit: !!document.elementFromPoint(innerWidth / 2, innerHeight / 3)?.closest('main') }));
+  check('repeated open / close: no stale sheet, editor or backdrop; the screen takes taps', stale.surfaces === 0 && !stale.bodyLocked && stale.hit, JSON.stringify(stale));
+
+  // Deleting the item that's shown: the sheet goes at once - no exit animation showing it.
+  await H(page, () => document.querySelector('[data-motion-row]')?.click());
+  await sleep(500);
+  const victim = await H(page, () => document.querySelector('[role=dialog] h2')?.textContent);
+  await H(page, () => document.querySelector('[role=dialog] button[aria-label^="Delete "]')?.click());
+  await sleep(400);
+  await H(page, () => Array.from(document.querySelectorAll('[role=alertdialog] button')).find((b) => /^Delete/.test(b.textContent.trim()))?.click());
+  await page.waitForFunction((v) => !Array.from(document.querySelectorAll('[data-motion-row]')).some((r) => r.textContent.includes(v)), { timeout: 5000 }, victim).catch(() => {});
+  const lingering = await H(page, (v) => Array.from(document.querySelectorAll('[data-motion-surface=sheet]')).some((s) => s.textContent.includes(v)), victim);
+  check('deleting the open item removes its sheet at once (no exit showing deleted content)', !!victim && !lingering, victim);
+  await sleep(400);
+
   check('no page errors so far', errors.length === 0, errors.slice(0, 2).join(' | '));
   await page.close();
 
   // ---- celebration, Surprise Me, My World ---------------------------------------------------------
-  const p2 = await openPage({ hash: '#/my-lists' });
+  const p2 = await openPage({ preview: true, hash: '#/my-lists' });
   await p2.page.evaluate(() => { const b = Array.from(document.querySelectorAll('#cp23-motion-preview button')).find((x) => x.textContent === 'Show'); b?.click(); });
   await sleep(200);
   await tapText(p2.page, /^Achievement celebration$/, 'button');
@@ -289,7 +326,7 @@ try {
   check('…and no terrain reloaded (each file once, on opening)', terrainLoads.length === new Set(terrainLoads).size, terrainLoads.join(' '));
   await p3.page.close();
 
-  // ---- Reduce Motion ------------------------------------------------------------------------------
+  // ---- Reduce Motion (the system setting, at launch and switched live) ----------------------------
   const rm = await openPage({ reduce: true });
   await tab(rm.page, 'Lists');
   await sleep(20);
@@ -305,31 +342,47 @@ try {
   check('Reduce Motion: no slides or scaling - screens and tabs change at once', rmTab.length === 0 && rmNav.length === 0, JSON.stringify([rmTab, rmNav]));
   check('Reduce Motion: sheets appear without movement', rmSheet.every((x) => x.duration <= 1), JSON.stringify(rmSheet.map((x) => x.duration)));
   await rm.page.keyboard.press('Escape');
+  await sleep(60);
+  check('Reduce Motion: a dismissed sheet is gone at once (nothing kept for an exit)', (await H(rm.page, () => document.querySelectorAll('[data-motion-surface=sheet]').length)) === 0);
   await rm.page.close();
 
-  // ---- Current mode is the app as it is today ----------------------------------------------------
-  const cur = await openPage({ mode: 'current' });
-  await tab(cur.page, 'Lists');
-  await sleep(600);
-  await tapText(cur.page, /^Coffee Beans/);
+  const live = await openPage({ hash: '#/my-lists' });
+  await tapText(live.page, /^Coffee Beans/);
+  await sleep(30);
+  const before = (await waapi(live.page)).length;
+  await setReduce(live.page, true); // turned on in Settings while the app is open, mid-transition
+  await sleep(30);
+  const mid = await H(live.page, () => {
+    const m = Array.from(document.querySelectorAll('main')).find((x) => x.offsetParent);
+    return { running: document.getAnimations().filter((a) => a.constructor.name === 'Animation').length, opacity: getComputedStyle(m).opacity, transform: getComputedStyle(m).transform };
+  });
+  check('Reduce Motion switched on mid-push: the transition is cancelled at its final state', before > 0 && mid.running === 0 && mid.opacity === '1' && mid.transform === 'none', JSON.stringify({ before, ...mid }));
+  await sleep(500);
+  await H(live.page, () => { const segs = Array.from(document.querySelectorAll('[aria-label=Status] [role=tab]')).filter((s) => s.offsetParent); segs[1]?.click(); });
+  await sleep(30);
+  const liveInd = await H(live.page, () => { const i = Array.from(document.querySelectorAll('[data-motion-indicator]')).find((x) => x.offsetParent); return i ? { transition: i.style.transition, opacity: i.style.opacity } : null; });
+  const liveWaapi = await waapi(live.page);
+  check('…from then on: indicators jump, nothing slides or settles, controls still work', liveWaapi.length === 0 && (!liveInd || liveInd.transition === 'none'), JSON.stringify({ liveInd, liveWaapi: liveWaapi.length }));
+  await setReduce(live.page, false);
+  await sleep(30);
+  await H(live.page, () => history.back());
   await sleep(20);
-  const curAnims = await anims(cur.page);
-  check('Current: no new motion (route-fade-in as before, no indicators, no JS animations)', curAnims.some((x) => x.name === 'route-fade-in') && !curAnims.some((x) => x.kind === 'Animation') && (await H(cur.page, () => document.querySelectorAll('[data-motion-indicator]').length)) === 0, JSON.stringify(curAnims.map((x) => x.name || x.kind)));
-  await cur.page.close();
+  check('…and switched off again: motion returns without a reload', (await waapi(live.page)).length > 0);
+  await live.page.close();
 
   // ---- requests: motion adds none ------------------------------------------------------------------
   const counts = {};
-  for (const mode of ['current', 'proposed']) {
-    const p = await openPage({ mode });
+  for (const reduce of [true, false]) {
+    const p = await openPage({ reduce });
     requests.length = 0;
     await tab(p.page, 'Lists'); await sleep(500);
     await tapText(p.page, /^Coffee Beans/); await sleep(900);
     await p.page.goBack(); await sleep(600);
     await tab(p.page, 'Explore'); await sleep(600);
-    counts[mode] = requests.filter((r) => !/\.(js|css|png|jpg|woff2|svg)$/.test(r)).length;
+    counts[reduce ? 'withoutMotion' : 'withMotion'] = requests.filter((r) => !/\.(js|css|png|jpg|woff2|svg)$/.test(r)).length;
     await p.page.close();
   }
-  check('the same navigation makes no extra requests with Proposed motion', counts.proposed === counts.current, JSON.stringify(counts));
+  check('the same navigation makes no extra requests with motion than without', counts.withMotion === counts.withoutMotion, JSON.stringify(counts));
 
   // ---- widths and appearance ---------------------------------------------------------------------------
   for (const [w, dark] of [[320, false], [390, true]]) {

@@ -3,7 +3,6 @@
 // smoothly in CSS. Nothing moves on first render or when a list of pills simply re-renders.
 import { useCallback, useEffect, useRef } from 'react';
 import { enter } from './animate';
-import { proposedMotion } from './mode';
 
 const SELECTED = '[aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"]';
 
@@ -16,7 +15,7 @@ export function useSelectionMotion<T extends HTMLElement>(forward?: React.Ref<T>
     else if (forward && typeof forward === 'object') (forward as React.MutableRefObject<T | null>).current = el;
     observer.current?.disconnect();
     observer.current = null;
-    if (!el || !proposedMotion() || typeof MutationObserver === 'undefined') return;
+    if (!el || typeof MutationObserver === 'undefined') return;
     observer.current = new MutationObserver((records) => {
       for (const r of records) {
         const t = r.target as HTMLElement;
