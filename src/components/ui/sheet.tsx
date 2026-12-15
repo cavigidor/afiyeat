@@ -18,6 +18,7 @@ const SheetOverlay = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof SheetPrimitive.Overlay>
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Overlay
+    data-motion-surface="overlay"
     className={cn(
       "fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className,
@@ -69,7 +70,7 @@ const SheetContent = React.forwardRef<React.ElementRef<typeof SheetPrimitive.Con
   ({ side = "right", className, children, showCloseButton = true, ...props }, ref) => (
     <SheetPortal>
       <SheetOverlay />
-      <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
+      <SheetPrimitive.Content ref={ref} data-motion-surface="sheet" className={cn(sheetVariants({ side }), className)} {...props}>
         {children}
         {showCloseButton && (
           <SheetPrimitive.Close className="active-press absolute right-1.5 top-[calc(0.375rem+env(safe-area-inset-top,0px))] inline-flex h-11 w-11 items-center justify-center rounded-full opacity-70 ring-offset-background transition-[opacity,transform] duration-150 ease-out hover:opacity-100 active:opacity-50 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">

@@ -3,7 +3,9 @@
 // scrolls away, a bounded body that scrolls only when it must (small phones, big text, keyboard open),
 // and secondary editors (notes, photos, details, location) that open as subpages inside the same screen
 // so nothing typed is lost. All state stays with the editor that uses these parts.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { SlidingIndicator } from '@/components/motion/SlidingIndicator';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { enter } from '@/lib/motion/animate';
 import { PageCtx } from './editorPages';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ChevronLeft, ChevronRight, CircleAlert, Minus, Plus, X } from 'lucide-react';
@@ -60,6 +62,16 @@ export function EditorShell({ open, onClose, title, saveLabel = 'Save', saveAria
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (open) setPageId(null); }, [open]);
   useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [pageId]);
+  // CP23: a subpage pushes in from the right and Back returns from the left, inside the same editor (the
+  // header, Save and anything typed stay exactly where they are).
+  const lastPage = useRef(pageId);
+  useLayoutEffect(() => {
+    const was = lastPage.current;
+    lastPage.current = pageId;
+    if (was === pageId || !open) return;
+    const back = pageId === null;
+    enter(bodyRef.current, { transform: `translate3d(${back ? -16 : 16}px,0,0)`, opacity: 0.4 }, { duration: 'filter' });
+  }, [pageId, open]);
 
   const requestClose = () => {
     if (saving) return;
@@ -69,8 +81,9 @@ export function EditorShell({ open, onClose, title, saveLabel = 'Save', saveAria
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(o) => { if (!o) { if (page) setPageId(null); else requestClose(); } }}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Overlay data-motion-surface="editor-overlay" className="fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
+          data-motion-surface="editor"
           data-testid={testId ?? 'compact-editor'}
           aria-describedby={undefined}
           // The keyboard opens only when a field is tapped.
@@ -147,7 +160,7 @@ export function EditorSection({ children, className, field }: { children: ReactN
 export function Segmented<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string }[]; value: T | null; onChange: (v: T) => void; label: string }) {
   return (
     <div role="radiogroup" aria-label={label} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
-      <div className="flex min-w-full gap-1 rounded-lg bg-muted p-1">
+      <div className="flex min-w-full gap-1 rounded-lg bg-muted p-1" data-motion-segments="">
         {options.map((o) => (
           <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
             className={cn('h-11 min-w-[64px] flex-1 whitespace-nowrap rounded-lg px-3 text-[0.9375rem] font-medium transition-colors active-press',
@@ -155,6 +168,7 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
             {o.label}
           </button>
         ))}
+        <SlidingIndicator className="rounded-lg" />
       </div>
     </div>
   );

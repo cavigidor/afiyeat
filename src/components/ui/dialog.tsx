@@ -17,6 +17,7 @@ const DialogOverlay = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
+    data-motion-surface="overlay"
     ref={ref}
     className={cn(
       "fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
@@ -54,6 +55,7 @@ const DialogContent = React.forwardRef<
     */}
     <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
       <DialogPrimitive.Content
+        data-motion-surface="dialog"
         ref={ref}
         className={cn(
           // overscroll-contain stops a scrolled-to-the-end dialog from

@@ -1,3 +1,4 @@
+import { SlidingIndicator } from '@/components/motion/SlidingIndicator';
 import * as React from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 
@@ -8,16 +9,21 @@ const Tabs = TabsPrimitive.Root;
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(({ className, ...props }, ref) => {
+>(({ className, children, ...props }, ref) => {
   return (
     <TabsPrimitive.List
       ref={ref}
+      data-motion-segments=""
       className={cn(
         "inline-flex h-12 items-center justify-center rounded-lg bg-muted p-1 text-muted-foreground",
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+      {/* CP23: the sliding selection (renders only with the proposed motion system). */}
+      <SlidingIndicator />
+    </TabsPrimitive.List>
   );
 });
 TabsList.displayName = TabsPrimitive.List.displayName;

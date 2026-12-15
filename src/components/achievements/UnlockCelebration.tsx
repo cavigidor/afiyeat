@@ -33,6 +33,7 @@ export function UnlockCelebration({ badge, tier, onDismiss }: { badge: BadgeDef;
       onClick={onDismiss}
     >
       <div
+        data-motion-celebrate="card"
         className="relative w-full max-w-xs rounded-3xl bg-card px-6 pb-6 pt-8 text-center shadow-2xl motion-safe:animate-in motion-safe:zoom-in-90 motion-safe:slide-in-from-bottom-4 motion-safe:duration-300"
         onClick={(e) => e.stopPropagation()}
       >
@@ -40,8 +41,8 @@ export function UnlockCelebration({ badge, tier, onDismiss }: { badge: BadgeDef;
           <X className="h-4 w-4" />
         </button>
         <div className="relative mx-auto h-32 w-32">
-          <span aria-hidden className="absolute inset-0 rounded-full bg-primary/15 motion-safe:animate-ping motion-safe:[animation-iteration-count:2]" />
-          <span className="relative block motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:spin-in-12 motion-safe:duration-500">
+          <span aria-hidden data-motion-celebrate="ring" className="absolute inset-0 rounded-full bg-primary/15 motion-safe:animate-ping motion-safe:[animation-iteration-count:2]" />
+          <span data-motion-celebrate="badge" className="relative block motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:spin-in-12 motion-safe:duration-500">
             <BadgeArt emblem={badge.emblem} hue={badge.hue} tier={tier} size={128} />
           </span>
         </div>

@@ -16,7 +16,8 @@
     "preview:flows": "node scripts/preview/flows.mjs",
     "design:preview": "node scripts/design-preview/launch.mjs",
     "design:compare": "node scripts/preview/design-compare.mjs",
-    "globe:check": "node scripts/globe/acceptance.mjs"
+    "globe:check": "node scripts/globe/acceptance.mjs",
+    "motion:check": "node scripts/motion/acceptance.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.0",

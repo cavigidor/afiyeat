@@ -1,3 +1,5 @@
+import { SlidingIndicator } from '@/components/motion/SlidingIndicator';
+import { useSelectionMotion } from '@/lib/motion/selection';
 import { Check, ChevronDown } from 'lucide-react';
 import { VIEW_ICONS } from './viewIcons';
 import {
@@ -14,10 +16,11 @@ export interface Segment { id: string; label: string; count: number | null }
  * sideways as pills, so long status sets never squash or wrap.
  */
 export function StatusSegments({ segments, value, onChange }: { segments: Segment[]; value: string | null; onChange: (id: string) => void }) {
+  const pills = useSelectionMotion<HTMLDivElement>();
   if (segments.length <= 3) {
     // CP16: one line per segment, the count beside the name (saves a line).
     return (
-      <div role="tablist" aria-label="Status" className="grid gap-1 rounded-lg bg-muted p-1" style={{ gridTemplateColumns: `repeat(${segments.length}, minmax(0, 1fr))` }}>
+      <div role="tablist" aria-label="Status" data-motion-segments="" className="grid gap-1 rounded-lg bg-muted p-1" style={{ gridTemplateColumns: `repeat(${segments.length}, minmax(0, 1fr))` }}>
         {segments.map((s) => {
           const active = s.id === value;
           return (
@@ -31,11 +34,12 @@ export function StatusSegments({ segments, value, onChange }: { segments: Segmen
             </button>
           );
         })}
+        <SlidingIndicator />
       </div>
     );
   }
   return (
-    <div role="tablist" aria-label="Status" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar">
+    <div ref={pills} role="tablist" aria-label="Status" data-motion-chips="" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar">
       {segments.map((s) => (
         <Chip key={s.id} active={s.id === value} onClick={() => onChange(s.id)} role="tab" ariaLabel={s.count === null ? s.label : `${s.label}, ${s.count}`}>
           {s.label} {s.count !== null && <span className="ml-1 tabular-nums opacity-70">{s.count}</span>}
@@ -64,8 +68,9 @@ export interface CategoryChip { id: string; label: string; icon?: string | null 
 
 /** "All", each category, and "No category" when some items have none. Single choice; scrolls sideways. */
 export function CategoryChips({ chips, value, onChange, trailing }: { chips: CategoryChip[]; value: string | null; onChange: (id: string | null) => void; trailing?: React.ReactNode }) {
+  const pills = useSelectionMotion<HTMLDivElement>();
   return (
-    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar" aria-label="Filter by category">
+    <div ref={pills} data-motion-chips="" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar" aria-label="Filter by category">
       <Chip active={value === null} onClick={() => onChange(null)}>All</Chip>
       {chips.map((c) => (
         <Chip key={c.id} active={value === c.id} onClick={() => onChange(value === c.id ? null : c.id)}>

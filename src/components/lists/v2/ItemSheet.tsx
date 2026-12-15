@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useMotionMode } from '@/lib/motion/mode';
+import { SlidingIndicator } from '@/components/motion/SlidingIndicator';
+import { useConfirmedCompletion } from '@/lib/motion/feedback';
+import { useRef, useState } from 'react';
 import { FadeImg } from '@/components/shared/FadeImg';
 import { MapPin, Pencil, Trash2, StickyNote } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
@@ -37,8 +40,16 @@ interface ItemSheetProps {
 }
 
 /** One item, read at a glance, with the two things people do most: move it to another status, and edit it. */
-export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDelete, onMove, fields, values, bucket = 'custom-list-images', extra }: ItemSheetProps) {
+export function ItemSheet({ item: current, list, types, statuses, onClose, onEdit, onDelete, onMove, fields, values, bucket = 'custom-list-images', extra }: ItemSheetProps) {
+  // CP23: with the proposed motion system the sheet keeps showing the item while it slides away, so the
+  // dismissal can play (it takes no touches meanwhile). Otherwise it closes at once, as before.
+  const { proposed } = useMotionMode();
+  const lastItem = useRef(current);
+  if (current) lastItem.current = current;
+  const item = current ?? (proposed ? lastItem.current : null);
   const [moving, setMoving] = useState<string | null>(null);
+  // CP23: a completion is acknowledged only once the saved status says so (never while it's pending).
+  const confirmed = useConfirmedCompletion(item?.id ?? null, item?.status_id ?? null, statuses.length ? statuses[statuses.length - 1].id : null);
   const photos = list.show_photos ? item?.images ?? [] : [];
   const { signedUrls } = useSignedImageUrls(photos.map((p) => p.image_url), bucket);
   if (!item) return null;
@@ -57,7 +68,7 @@ export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDele
   };
 
   return (
-    <Sheet open={!!item} onOpenChange={(o) => !o && onClose()}>
+    <Sheet open={!!current} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="bottom" showCloseButton={false} onOpenAutoFocus={(e) => e.preventDefault()} className="max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-3xl px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:max-w-lg">
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted" aria-hidden />
         {photos.length > 0 && (
@@ -86,14 +97,15 @@ export function ItemSheet({ item, list, types, statuses, onClose, onEdit, onDele
         </div>
 
         {statuses.length > 0 && (
-          <div role="group" aria-label="Status" className="mt-4 grid gap-1 bg-muted p-1 rounded-lg" style={{ gridTemplateColumns: `repeat(${Math.min(statuses.length, 3)}, minmax(0, 1fr))` }}>
+          <div role="group" aria-label="Status" data-motion-segments="" className="mt-4 grid gap-1 bg-muted p-1 rounded-lg" style={{ gridTemplateColumns: `repeat(${Math.min(statuses.length, 3)}, minmax(0, 1fr))` }}>
             {statuses.map((s) => (
-              <button key={s.id} type="button" aria-pressed={s.id === item.status_id} onClick={() => void move(s.id)}
+              <button key={s.id} type="button" aria-pressed={s.id === item.status_id} onClick={() => void move(s.id)} data-motion-confirmed={confirmed && s.id === item.status_id ? '' : undefined}
                 className={cn("relative flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-[0.9375rem] font-medium transition-colors active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']", s.id === item.status_id ? 'bg-card text-primary font-semibold shadow-[0_0_0_1px_hsl(var(--primary)/0.35)]' : 'text-muted-foreground')}>
                 {moving === s.id && <Spinner className="h-3.5 w-3.5 animate-spin" />}
                 <span className="truncate">{s.name}</span>
               </button>
             ))}
+            <SlidingIndicator />
           </div>
         )}
 

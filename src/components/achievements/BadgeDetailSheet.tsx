@@ -1,3 +1,4 @@
+import { GrowingFill } from '@/components/motion/GrowingFill';
 import { Check, Info } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -39,7 +40,7 @@ export function BadgeDetailSheet({ progress: p, onClose, action }: BadgeDetailSh
                   <span className="text-muted-foreground">{nextMilestoneText(p)}</span>
                 </div>
                 <div className="h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={`${p.badge.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.progress * 100)}>
-                  <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${Math.round(p.progress * 100)}%` }} />
+                  <GrowingFill fraction={Math.round(p.progress * 100) / 100} className="transition-[width] duration-500" />
                 </div>
               </div>
             ) : null}

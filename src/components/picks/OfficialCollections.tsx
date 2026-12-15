@@ -1,3 +1,4 @@
+import { useSelectionMotion } from '@/lib/motion/selection';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@/lib/screenQuery';
@@ -81,6 +82,7 @@ export function useOfficialCollections(preset: string | null = null) {
  * have collections as filters. Renders nothing when there are none (or before the backend has them).
  */
 export function AfiyeatPicksSection() {
+  const typePills = useSelectionMotion<HTMLDivElement>();
   const { data = [] } = useOfficialCollections();
   const [preset, setPreset] = useState<string | null>(null);
   const presets = useMemo(() => presetsWithCollections(data), [data]);
@@ -99,7 +101,7 @@ export function AfiyeatPicksSection() {
         </div>
       </div>
       {presets.length > 1 && (
-        <div role="tablist" aria-label="Afiyeat Picks by type" className="rail gap-1.5 -mx-3 px-3 sm:mx-0 sm:px-0">
+        <div ref={typePills} role="tablist" aria-label="Afiyeat Picks by type" data-motion-chips="" className="rail gap-1.5 -mx-3 px-3 sm:mx-0 sm:px-0">
           {[null, ...presets].map((key) => {
             const p = key ? presetByKey(key) : null;
             const active = preset === key;

@@ -1,3 +1,4 @@
+import { useRevealOnOpen } from '@/lib/motion/reveal';
 import { useState } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -29,6 +30,8 @@ export function DetailsFields({ fields, values, onChange, errors = {} }: Details
   // Open by itself while a "more" field has a saved value (values can arrive after the first render); after a tap, the person decides.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const open = chosen ?? moreFilled > 0;
+  // CP23: opened by a tap, the extra fields settle in (no height animation; closing is immediate).
+  const reveal = useRevealOnOpen<HTMLDivElement>(open, chosen !== null);
   if (fields.length === 0) return null;
 
   return (
@@ -47,7 +50,7 @@ export function DetailsFields({ fields, values, onChange, errors = {} }: Details
             <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
           </button>
           {open && (
-            <div className="space-y-4 border-t px-3 py-3">
+            <div ref={reveal} className="space-y-4 border-t px-3 py-3">
               {more.map((f) => <Field key={f.key} def={f} value={values[f.key]} onChange={onChange} error={errors[f.key]} />)}
             </div>
           )}

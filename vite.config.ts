@@ -71,6 +71,7 @@ export default defineConfig(({ mode }) => ({
           ]
         : [
             // CP22A: the globe is a demo-only preview until CP22B; keep its code and assets out of other builds.
+            { find: /^@\/demo\/motionPreview\/MotionPreview$/, replacement: path.resolve(__dirname, "./src/demo/motionPreview/MotionPreview.stub.tsx") },
             { find: /^@\/demo\/globePreview\/MyWorldPreview$/, replacement: path.resolve(__dirname, "./src/demo/globePreview/MyWorldPreview.stub.tsx") },
           ]),
       { find: "@", replacement: path.resolve(__dirname, "./src") },

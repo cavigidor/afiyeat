@@ -1,3 +1,4 @@
+import { useSelectionMotion } from '@/lib/motion/selection';
 import { useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { hapticTap } from '@/lib/haptics';
@@ -6,6 +7,7 @@ import { EXPLORE_FILTERS, type ExploreFilterId } from '@/lib/exploreFilters';
 /** Explore's preset chips: one horizontal row, All Places first, the selected one filled. */
 export function FilterChips({ value, onChange }: { value: ExploreFilterId; onChange: (id: ExploreFilterId) => void }) {
   const rowRef = useRef<HTMLDivElement>(null);
+  const pills = useSelectionMotion<HTMLDivElement>(rowRef);
 
   // Keep the selected chip in view (e.g. after a deep link to Concerts, at the far end).
   useEffect(() => {
@@ -15,8 +17,9 @@ export function FilterChips({ value, onChange }: { value: ExploreFilterId; onCha
 
   return (
     <div
-      ref={rowRef}
+      ref={pills}
       role="tablist"
+      data-motion-chips=""
       aria-label="What to explore"
       className="rail gap-2 -mx-4 px-4 scroll-px-4 sm:mx-0 sm:px-0 sm:scroll-px-0"
     >

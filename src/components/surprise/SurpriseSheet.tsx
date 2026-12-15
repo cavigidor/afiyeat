@@ -1,3 +1,4 @@
+import { useSelectionMotion } from '@/lib/motion/selection';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Dices, RotateCcw } from 'lucide-react';
@@ -41,6 +42,7 @@ export function SurpriseSheet({ open, onOpenChange, listId, listName }: Props) {
 }
 
 function SurpriseBody({ listId, listName, onClose }: { listId?: string; listName?: string; onClose: () => void }) {
+  const typePills = useSelectionMotion<HTMLDivElement>();
   const navigate = useNavigate();
   const { user } = useAuth();
   const uid = user?.id ?? null;
@@ -144,7 +146,7 @@ function SurpriseBody({ listId, listName, onClose }: { listId?: string; listName
           {!fixed && (
             <section className="mt-5" aria-label="What are you in the mood for?">
               <p className="type-label">What are you in the mood for?</p>
-              <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Type">
+              <div ref={typePills} className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Type" data-motion-chips="">
                 {[{ scope: ANYTHING, label: 'Anything', icon: '✨' }, ...types].map((c) => {
                   const on = sameScope(scope, c.scope);
                   return (
@@ -218,7 +220,7 @@ function SurpriseBody({ listId, listName, onClose }: { listId?: string; listName
 
 function ResultCard({ result, only }: { result: SurpriseCandidate; only: boolean }) {
   return (
-    <div className="rounded-2xl border bg-card p-4" data-testid="surprise-result">
+    <div className="rounded-2xl border bg-card p-4" data-testid="surprise-result" data-motion-reveal="">
       <div className="flex items-start gap-3">
         <ListGlyph icon={result.icon} size="lg" />
         <div className="min-w-0 flex-1">

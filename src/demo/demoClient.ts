@@ -12,10 +12,12 @@ import { installFakeMapKit } from './fakeMapKit';
 import { demoNetwork, installLoadingPreview, networkFails, requestLatency, uploadLatency, wait } from './loadingPreview';
 import { installLaunchPreview, simulateLaunchSession } from './launchPreview';
 import { installGlobePreview } from './globePreview/flag';
+import { installMotionPreview } from './motionPreview/flag';
 
 // CP21A: before anything renders - the simulated native launch screen and the launch settings.
 installLaunchPreview();
 installGlobePreview();
+installMotionPreview();
 import { demoApplePlaces, DEMO_COMMUNITY_LISTS, DEMO_COMMUNITY_PLACES } from './places';
 
 const DB_KEY = 'afiyeat-demo-db-v1';

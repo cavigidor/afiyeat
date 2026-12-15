@@ -1,3 +1,4 @@
+import { useSelectionMotion } from '@/lib/motion/selection';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -45,6 +46,7 @@ const PRESET_ORDER = [...V2_PRESETS, ...MORE_PRESETS].map((p) => p.key);
 
 /** /picks: every published Afiyeat Picks collection, filterable by preset (?preset=coffee_shops). */
 export function AfiyeatPicksPage() {
+  const typePills = useSelectionMotion<HTMLDivElement>();
   const { user, loading } = useAuth();
   // CP17: without an account this is where people start (iOS opens here signed out), reading only the
   // collections an admin approved for guests.
@@ -112,7 +114,7 @@ export function AfiyeatPicksPage() {
         {isGuest && <GuestBrowseBar />}
 
         {presets.length > 1 && (
-          <div role="tablist" aria-label="Afiyeat Picks by type" className="rail gap-2 -mx-4 px-4 sm:mx-0 sm:px-0">
+          <div ref={typePills} role="tablist" aria-label="Afiyeat Picks by type" data-motion-chips="" className="rail gap-2 -mx-4 px-4 sm:mx-0 sm:px-0">
             {[null, ...presets].map((key) => {
               const p = key ? presetByKey(key) : null;
               const active = (preset ?? null) === key;

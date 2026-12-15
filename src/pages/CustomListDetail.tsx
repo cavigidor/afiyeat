@@ -1,3 +1,5 @@
+import { useMotionMode } from '@/lib/motion/mode';
+import { useListMotion } from '@/lib/motion/useListMotion';
 import { OfficialCollectionAdminCard } from '@/components/picks/OfficialCollectionAdminCard';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -281,6 +283,11 @@ export default function CustomListDetail() {
   }, [items, types, categoryId, searchQuery, sortBy, list]);
 
   const currentItems = useMemo(() => filteredItems.filter((i) => i.status_id === activeStatusId), [filteredItems, activeStatusId]);
+  // CP23: with the proposed motion system a filter change doesn't remount the list; rows that newly
+  // appear rise in (useListMotion). Otherwise the list behaves exactly as before.
+  const motion = useMotionMode();
+  // (Keyed by the stored layout: the hook must run before this screen's early returns.)
+  const listMotion = useListMotion<HTMLDivElement>(currentItems.map((i) => i.id), `${storedView}|${activeStatusId}|${categoryId}`);
 
   const handleMove = async (item: CustomListItem, statusId: string) => {
     const { error } = await supabase.from('custom_list_items').update({ status_id: statusId }).eq('id', item.id);
@@ -522,11 +529,11 @@ export default function CustomListDetail() {
               <p>{emptyText}</p>
             </div>
           ) : view === 'cards' ? (
-            <div key={`cards-${activeStatusId}-${categoryId}`} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 animate-in fade-in-0 duration-200">
+            <div key={motion.proposed ? 'cards' : `cards-${activeStatusId}-${categoryId}`} ref={listMotion} className={cn('grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4', !motion.proposed && 'animate-in fade-in-0 duration-200')}>
               {currentItems.map((item) => <ItemCard key={item.id} item={item} list={list} types={types} onOpen={() => openItem(item)} />)}
             </div>
           ) : view === 'grouped' ? (
-            <div key={`grouped-${activeStatusId}`} className="space-y-4 animate-in fade-in-0 duration-200">
+            <div key={motion.proposed ? 'grouped' : `grouped-${activeStatusId}`} ref={listMotion} className={cn('space-y-4', !motion.proposed && 'animate-in fade-in-0 duration-200')}>
               {groupByCategory(currentItems, types, layout === 'travel' ? 'Not grouped yet' : 'No category').map((g) => (
                 <section key={g.key} aria-label={g.title}>
                   <h2 className="sticky top-0 z-10 -mx-4 flex items-center justify-between bg-background px-4 py-2 type-label text-foreground">
@@ -540,7 +547,7 @@ export default function CustomListDetail() {
               ))}
             </div>
           ) : (
-            <div key={`list-${activeStatusId}-${categoryId}`} className="divide-y animate-in fade-in-0 duration-200">
+            <div key={motion.proposed ? 'list' : `list-${activeStatusId}-${categoryId}`} ref={listMotion} className={cn('divide-y', !motion.proposed && 'animate-in fade-in-0 duration-200')}>
               {currentItems.map((item) => <ItemRow key={item.id} item={item} list={list} types={types} onOpen={() => openItem(item)} detail={detailSummary(listFields, itemValues[item.id])} />)}
             </div>
           )}

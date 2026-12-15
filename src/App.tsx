@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { configureStatusBar, hideSplashScreen } from "@/lib/native";
 import { LaunchReveal, launchRevealEnabled } from "@/components/layout/LaunchReveal";
 import { SessionGate } from "@/components/auth/SessionGate";
@@ -9,6 +9,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { useScreenTransition } from "@/lib/motion/useScreenTransition";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { PushNotificationManager } from "@/components/shared/PushNotificationManager";
 import { NotificationTapRouter } from "@/components/shared/NotificationTapRouter";
@@ -79,9 +80,12 @@ function GuestAware({ guest, member }: { guest: React.ReactNode; member: React.R
 function AnimatedRoutes() {
   const location = useLocation();
   const fadeKey = PERSISTENT_TAB_PATHS.has(location.pathname) ? 'tab' : location.pathname;
+  // CP23: with the proposed motion system, deeper screens enter in the direction of travel (and the
+  // route-fade-in above is switched off in CSS); otherwise nothing changes.
+  const screen = useScreenTransition('route', fadeKey);
 
   return (
-    <div key={fadeKey} className="route-fade-in">
+    <div key={fadeKey} ref={screen} className="route-fade-in">
       <Routes>
         <Route path="/" element={<Index />} />
         <Route path="/auth" element={<Auth />} />
@@ -216,6 +220,14 @@ function SplashUntilReady() {
   return null;
 }
 
+// CP23A: the demo's `--motion` preview panel. VITE_DEMO is a build-time constant and other builds resolve
+// the module to an empty stub, so production contains none of it.
+const MotionPreview = import.meta.env.VITE_DEMO === "1" ? lazy(() => import("@/demo/motionPreview/MotionPreview")) : null;
+function motionPreviewOn(): boolean {
+  if (import.meta.env.VITE_DEMO !== "1") return false;
+  try { return localStorage.getItem("afiyeat-demo-motion-preview") === "1"; } catch { return false; }
+}
+
 // The demo preview (vite --mode demo) is served as static files, so it routes on the URL hash.
 const Router = import.meta.env.VITE_DEMO === "1" ? HashRouter : BrowserRouter;
 
@@ -264,6 +276,7 @@ const App = () => {
             {/* Achievements (CP6): recalculates after list changes and celebrates new tiers once. */}
             <AchievementWatcher />
             <AnimatedRoutes />
+            {MotionPreview && motionPreviewOn() && <Suspense fallback={null}><MotionPreview /></Suspense>}
             </AccountSetupGate>
           </AccountBoundary>
           </SessionGate>

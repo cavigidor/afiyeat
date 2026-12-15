@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { ScreenVisibleContext } from '@/lib/screenQuery';
+import { useScreenTransition } from '@/lib/motion/useScreenTransition';
 import { useLocation } from 'react-router-dom';
 import MyLists from '@/pages/MyLists';
 import Friends from '@/pages/Friends';
@@ -80,14 +81,21 @@ export function PersistentTabs() {
     return () => cancelAnimationFrame(raf);
   }, [activePath]);
 
-  if (visited.size === 0) return null;
+  // CP23: the tab being shown enters the way the navigation went (a brief fade between tabs; from the
+  // left when coming back from a deeper screen). No remount and no extra requests: same panel, same state.
+  const activePanel = useScreenTransition('tab', activePath);
+
+  // The tab being opened is shown in this very render (not one render later, when `visited` catches up),
+  // so it appears - and can enter - at once.
+  const shown = activePath && !visited.has(activePath) ? new Set([...visited, activePath]) : visited;
+  if (shown.size === 0) return null;
 
   return (
     <>
-      {Array.from(visited).map((path) => {
+      {Array.from(shown).map((path) => {
         const Page = TAB_PAGES[path];
         return (
-          <div key={path} style={{ display: path === activePath ? 'block' : 'none' }}>
+          <div key={path} ref={path === activePath ? activePanel : undefined} style={{ display: path === activePath ? 'block' : 'none' }}>
             {/* CP20.1: a hidden tab keeps its state, but its queries stop listening until it's shown again. */}
             <ScreenVisibleContext.Provider value={path === activePath}>
               <Page />

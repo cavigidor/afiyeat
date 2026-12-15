@@ -55,7 +55,7 @@ export const ItemRow = memo(function ItemRow({ item, list, types, onOpen, detail
 }) {
   const subtitle = [detail, subtitleOf(item, list, types)].filter(Boolean).join(' · ');
   return (
-    <button type="button" onClick={onOpen} className="flex w-full min-w-0 items-center gap-3 px-1 text-left transition-colors hover:bg-muted/40 active-press min-h-[60px] py-2">
+    <button type="button" onClick={onOpen} data-motion-row={item.id} className="flex w-full min-w-0 items-center gap-3 px-1 text-left transition-colors hover:bg-muted/40 active-press min-h-[60px] py-2">
       <ItemThumb item={item} list={list} types={types} />
       <span className="min-w-0 flex-1">
         <span className="block line-clamp-2 [overflow-wrap:anywhere] type-item-name">{item.name}</span>
@@ -74,7 +74,7 @@ export const ItemCard = memo(function ItemCard({ item, list, types, onOpen }: {
   const cats = categoriesOf(item, types);
   const rating = formatRatingOf(item, list);
   return (
-    <button type="button" onClick={onOpen} className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-card text-left shadow-sm active-press">
+    <button type="button" onClick={onOpen} data-motion-row={item.id} className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-card text-left shadow-sm active-press">
       {/* Cards stay in the proposed design: photo-rich items are where a card helps. */}
       <span className="relative block aspect-square w-full bg-muted">
         {signedUrl ? (

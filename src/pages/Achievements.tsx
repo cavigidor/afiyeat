@@ -1,3 +1,4 @@
+import { GrowingFill } from '@/components/motion/GrowingFill';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@/lib/screenQuery';
@@ -126,7 +127,7 @@ export default function Achievements() {
                 <p className="sr-only">{data.unlockedFamilies} of {data.badges.length} badges unlocked</p>
                 <p className="type-meta mt-0.5">{data.tiersEarned} of {data.totalTiers} tiers earned</p>
                 <div className="overflow-hidden rounded-full bg-muted mt-2 h-1.5" role="progressbar" aria-label="Overall progress" aria-valuemin={0} aria-valuemax={data.totalTiers} aria-valuenow={data.tiersEarned}>
-                  <div className="h-full rounded-full bg-primary" style={{ width: `${(data.tiersEarned / data.totalTiers) * 100}%` }} />
+                  <GrowingFill fraction={data.tiersEarned / data.totalTiers} />
                 </div>
               </div>
             </section>
