@@ -7,14 +7,20 @@ import { StaleNotice, StatsSkeleton } from '@/components/loading/LoadStates';
 import { BadgeArt } from '@/components/achievements/BadgeArt';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGoBack } from '@/hooks/useGoBack';
-import { usePassport } from '@/hooks/useAchievements';
+import { useMyWorld, usePassport } from '@/hooks/useAchievements';
+import { Bone } from '@/components/loading/LoadStates';
+import { previewForcesFallback, previewOpenEntry } from '@/lib/globe/previewHooks';
 import { TIER_NAMES } from '@/lib/achievements/definitions';
-import type { PassportStats, WorldStat } from '@/lib/achievements/passport';
+import type { PassportStats } from '@/lib/achievements/passport';
 
 export const MY_PASSPORT_PATH = '/my-passport';
 
-// CP22A: My World is previewed with synthetic data in the click-through demo only (`?globe`). VITE_DEMO is a
-// build-time constant, so production builds contain neither the preview nor the globe until CP22B.
+// CP22B: My World - the person's own countries on the globe. Loaded on demand; the globe inside it (Three.js
+// and the geographic assets) loads on demand again.
+const MyWorld = lazy(() => import('@/components/globe/MyWorld'));
+
+// The demo's `?globe` preview panel (synthetic data sets, failure simulations). VITE_DEMO is a build-time
+// constant and other builds resolve the module to an empty stub, so production contains none of it.
 const MyWorldPreview = import.meta.env.VITE_DEMO === '1' ? lazy(() => import('@/demo/globePreview/MyWorldPreview')) : null;
 function globePreviewOn(): boolean {
   if (import.meta.env.VITE_DEMO !== '1') return false;
@@ -29,32 +35,6 @@ function Stat({ value, label, hint }: { value: number | null; label: string; hin
       <p className="type-number">{value ?? '–'}</p>
       <p className="type-meta mt-0.5">{label}</p>
       {hint && <p className="type-caption mt-0.5">{hint}</p>}
-    </div>
-  );
-}
-
-function World({ title, stat, field, empty }: { title: string; stat: WorldStat; field: string; empty: string }) {
-  const hints = stat.available
-    ? [
-        stat.missing ? `${stat.missing} without ${/^[AEIOU]/.test(field) ? 'an' : 'a'} ${field} yet - add one to count it.` : '',
-        stat.unclear ? `${stat.unclear} ${field.toLowerCase()} ${stat.unclear === 1 ? 'value' : 'values'} didn’t name one country.` : '',
-        stat.unsupported ? `${stat.unsupported} in My Restaurants can’t hold a ${field} on this version.` : '',
-      ].filter(Boolean)
-    : [];
-  return (
-    <div className="py-2.5" data-testid="passport-world">
-      <div className="flex items-baseline justify-between gap-2">
-        <p className="text-sm font-medium">{title}</p>
-        <p className="text-sm font-semibold tabular-nums">{stat.available ? stat.countries.length : 'Unavailable'}</p>
-      </div>
-      {!stat.available ? (
-        <p className="mt-0.5 text-xs text-muted-foreground">{field} details aren’t available on this version yet, so this can’t be counted.</p>
-      ) : stat.countries.length ? (
-        <p className="mt-0.5 text-xs text-muted-foreground">{stat.countries.join(' · ')}</p>
-      ) : (
-        <p className="mt-0.5 text-xs text-muted-foreground">{empty}</p>
-      )}
-      {hints.map((h) => <p key={h} className="mt-0.5 type-caption">{h}</p>)}
     </div>
   );
 }
@@ -102,6 +82,8 @@ export default function MyPassport() {
   const navigate = useNavigate();
   const goBack = useGoBack('/profile');
   const { data, isLoading, isError, refetch, isFetching } = usePassport();
+  // The same query (one request, shared cache entry), seen as the globe's countries.
+  const { data: world } = useMyWorld();
 
   useEffect(() => {
     if (!authLoading && !user) navigate('/auth');
@@ -118,10 +100,6 @@ export default function MyPassport() {
             {/* CP16: no tagline here; the numbers below say what this is. */}
           </div>
         </div>
-
-        {MyWorldPreview && globePreviewOn() && (
-          <Suspense fallback={null}><MyWorldPreview /></Suspense>
-        )}
 
         {isError && data && <StaleNotice onRetry={() => void refetch()} />}
         {authLoading || isLoading ? (
@@ -158,6 +136,12 @@ export default function MyPassport() {
               Counted from what you’ve saved and marked done in Afiyeat. Something saved in two lists counts once. Drinks, wines, beers and bars count as saved but not as completed experiences.
             </p>
 
+            {world && (
+              <Suspense fallback={<div className="space-y-3" data-testid="my-world-loading"><Bone className="h-6 w-28" /><Bone className="h-11 w-full rounded-xl" /><Bone className="mx-auto aspect-square w-[78%] max-w-[360px] rounded-full" /></div>}>
+                <MyWorld key={user?.id ?? 'signed-out'} world={world} account={user?.id ?? null} onOpenEntry={previewOpenEntry()} forceFallback={previewForcesFallback()} />
+              </Suspense>
+            )}
+
             {data.breakdown.length > 0 ? (
               <Breakdown stats={data} />
             ) : (
@@ -165,16 +149,6 @@ export default function MyPassport() {
                 Nothing marked as done yet. When you’ve been somewhere, watched or read something, mark it Been, Watched or Read and it counts here.
               </p>
             )}
-
-            <section aria-labelledby="passport-world" className="space-y-1">
-              <h2 id="passport-world" className="type-section">Around the world</h2>
-              <div className="divide-y border-y border-border">
-                <World title="Countries visited" stat={data.countriesVisited} field="Country" empty="Mark Travel places as Visited and fill in their Country." />
-                <World title="Cuisines explored" stat={data.cuisines} field="Cuisine" empty="Fill in Cuisine on restaurants you’ve been to." />
-                <World title="Coffee origins explored" stat={data.coffeeOrigins} field="Origin" empty="Fill in Origin on coffees you’ve tried." />
-              </div>
-              <p className="type-caption">Each is counted on its own: a Japanese restaurant adds a cuisine, not a country visited.</p>
-            </section>
 
             <section aria-labelledby="passport-achievements">
               <Link to="/achievements" className="flex min-h-[60px] items-center gap-3 border-y border-border py-2 active-press" data-testid="passport-achievements">
@@ -194,6 +168,7 @@ export default function MyPassport() {
             </section>
 
             <p className="text-center text-xs text-muted-foreground">Only you can see your Passport.</p>
+            {MyWorldPreview && globePreviewOn() && <Suspense fallback={null}><MyWorldPreview /></Suspense>}
           </>
         )}
       </main>

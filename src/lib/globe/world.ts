@@ -121,13 +121,14 @@ function entriesByCountry(xs: Experience[], field: string, read: (v: unknown) =>
 /** Everything the globe shows, for all three categories, from the person's own records. */
 export function computeWorld(data: AchievementData): WorldData {
   const all = experiencesOf(data);
-  const doneKeys = new Set(all.filter((x) => x.completed).map((x) => x.key));
   const detailsAvailable = data.values !== null;
 
   const build = (def: CategoryDef): WorldCategory => {
     const inPreset = all.filter((x) => x.preset === def.preset);
     const done = inPreset.filter((x) => x.completed);
-    // Saved only: not done in this copy, nor done anywhere else under the same identity.
+    // Saved only: not done in this copy, nor in another copy of the same thing in this category (the way
+    // My Passport counts a category's completions). It is never highlighted.
+    const doneKeys = new Set(done.map((x) => x.key));
     const savedOnly = inPreset.filter((x) => !x.completed && !doneKeys.has(x.key));
     const sources = def.id === 'cuisines'
       ? new Set<Experience['source']>(data.restaurantValues ? ['list', 'restaurants'] : ['list'])

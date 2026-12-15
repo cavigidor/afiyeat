@@ -171,6 +171,15 @@ describe('statistics', () => {
 
 // ---------------------------------------------------------------------------- screens
 let client: QueryClient;
+/** My World for one category: its count and the countries listed (jsdom has no WebGL: the list fallback). */
+async function worldIn(tab: 'travel' | 'cuisines' | 'coffee') {
+  const t = await screen.findByTestId(`world-tab-${tab}`);
+  fireEvent.mouseDown(t);
+  fireEvent.click(t);
+  await screen.findByTestId('globe-fallback');
+  const countries = screen.queryAllByTestId('fallback-row').filter((r) => r.querySelector('[aria-label=Completed]')).map((r) => r.querySelector('span span')!.textContent!).sort();
+  return { count: screen.getByTestId('world-count').textContent, countries };
+}
 const renderAt = (path: string, ui: React.ReactNode = null) =>
   render(
     <QueryClientProvider client={client}>
@@ -200,10 +209,11 @@ describe('screens', () => {
     expect(screen.getAllByTestId('passport-breakdown-row')[0].textContent).toContain('Restaurants tried');
     expect(screen.getByText(/only once in your total/)).toBeTruthy();
     expect(screen.getByText(/don’t count toward your totals/)).toBeTruthy();
-    const world = screen.getAllByTestId('passport-world');
-    expect(world[0].textContent).toContain('Japan');
-    expect(world[1].textContent).toContain('Italy · Japan');
-    expect(world[2].textContent).toContain('Ethiopia');
+    // CP22B: the three geographic categories live in My World (no separate "Around the world" list).
+    expect(screen.queryByText('Around the world')).toBeNull();
+    expect(await worldIn('travel')).toEqual({ count: '1', countries: ['Japan'] });
+    expect(await worldIn('cuisines')).toEqual({ count: '2', countries: ['Italy', 'Japan'] });
+    expect(await worldIn('coffee')).toEqual({ count: '1', countries: ['Ethiopia'] });
     expect(screen.getByTestId('passport-achievements').textContent).toMatch(/of 12 badges unlocked/);
   });
 
@@ -226,7 +236,8 @@ describe('screens', () => {
     renderAt('/my-passport');
     const stats = await screen.findAllByTestId('passport-stat');
     expect(stats[3].textContent).toBe('–Countries visitedUnavailable on this version');
-    expect(screen.getAllByTestId('passport-world')[0].textContent).toContain('Unavailable');
+    expect((await screen.findByTestId('world-count')).textContent).toBe('–');
+    expect(screen.getByText(/Country details aren’t available on this version yet/)).toBeTruthy();
   });
 
   it('a failed read is an error with Try again, never zeros', async () => {
@@ -319,8 +330,9 @@ describe('wording', () => {
     h.uid = 'me'; h.fail = false;
     h.data = { me: data([item('beans', 'Bean', true), item('travel', 'Lima', true)]) };
     renderAt('/my-passport');
-    const world = await screen.findAllByTestId('passport-world');
-    expect(within(world[2]).getByText(/1 without an Origin yet/)).toBeTruthy();
-    expect(within(world[0]).getByText(/1 without a Country yet/)).toBeTruthy();
+    await worldIn('travel');
+    expect(within(screen.getByTestId('my-world')).getByText(/1 without a Country yet/)).toBeTruthy();
+    await worldIn('coffee');
+    expect(within(screen.getByTestId('my-world')).getByText(/1 without an Origin yet/)).toBeTruthy();
   });
 });

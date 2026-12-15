@@ -12,7 +12,9 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { categoryDef, highlightedA3, WORLD_CATEGORIES, type WorldCategoryId, type WorldCountry, type WorldData, type WorldEntry } from '@/lib/globe/world';
 import { DEFAULT_HIGHLIGHT, HIGHLIGHT_SWATCHES, useHighlightColor } from '@/lib/globe/highlightColor';
-import type { GlobeHandle } from './GlobeCanvas';
+import type { GlobeHandle, GlobeStatus } from './GlobeCanvas';
+import type { GlobeQuality } from './GlobeRenderer';
+import { QUALITY_GPU_MB, useGlobeQuality } from '@/lib/globe/quality';
 import type { CountryMeta } from './geo';
 import { NAME_BY_A3, PLACE_BY_A3, searchPlaces } from './places';
 
@@ -22,15 +24,16 @@ const reduceMotionQuery = () => typeof window !== 'undefined' && !!window.matchM
 
 export interface MyWorldProps {
   world: WorldData;
-  /** Preview only: label the data as synthetic and intercept item links. */
-  synthetic?: boolean;
+  /** The signed-in account (the remembered camera belongs to it only). */
+  account: string | null;
+  /** Demo preview only: synthetic items have no list to open. */
   onOpenEntry?: (entry: WorldEntry) => void;
-  /** Preview only: force the no-WebGL fallback. */
+  /** Demo preview only: show the no-WebGL fallback. */
   forceFallback?: boolean;
   globeRef?: React.MutableRefObject<GlobeHandle | null>;
 }
 
-export function MyWorld({ world, synthetic, onOpenEntry, forceFallback, globeRef }: MyWorldProps) {
+export function MyWorld({ world, account, onOpenEntry, forceFallback, globeRef }: MyWorldProps) {
   const [category, setCategory] = useState<WorldCategoryId>('travel');
   const [color, setColor] = useHighlightColor();
   const [selected, setSelected] = useState<string | null>(null);
@@ -38,9 +41,18 @@ export function MyWorld({ world, synthetic, onOpenEntry, forceFallback, globeRef
   const [listOpen, setListOpen] = useState(false);
   const [colorOpen, setColorOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed' | 'lost'>('loading');
+  const [status, setStatus] = useState<GlobeStatus>('loading');
+  const [quality, qualityChosen, setQuality] = useGlobeQuality();
+  // After a start or recovery had to fall back to standard, stay there for this visit unless the person
+  // picks high again.
+  const [capped, setCapped] = useState(false);
+  const effectiveQuality: GlobeQuality = capped ? 'standard' : quality;
+  const onQuality = useCallback((q: GlobeQuality) => { if (q === 'standard' && quality === 'high') setCapped(true); }, [quality]);
+  const chooseQuality = useCallback((q: GlobeQuality | null) => { setCapped(false); setQuality(q); }, [setQuality]);
   const ownRef = useRef<GlobeHandle | null>(null);
   const handle = globeRef ?? ownRef;
+  // Demo builds only: the acceptance checks and the preview panel read the globe through this handle.
+  if (import.meta.env.VITE_DEMO === '1') (window as unknown as { __afiyeatGlobe?: unknown }).__afiyeatGlobe = handle;
 
   const cat = world[category];
   const def = categoryDef(category);
@@ -86,10 +98,9 @@ export function MyWorld({ world, synthetic, onOpenEntry, forceFallback, globeRef
       <div className="flex items-end justify-between gap-2">
         <div className="min-w-0">
           <h2 id="my-world" className="type-section">My World</h2>
-          {synthetic && <p className="type-caption" data-testid="synthetic-label">Synthetic preview data - not your account</p>}
         </div>
         <div className="flex shrink-0 items-center">
-          <IconButton label="Highlight colour" onClick={() => setColorOpen(true)}>
+          <IconButton label="Globe appearance" onClick={() => setColorOpen(true)}>
             <span className="h-5 w-5 rounded-full border border-border" style={{ backgroundColor: color }} aria-hidden />
           </IconButton>
           <IconButton label="Find a country" onClick={() => setListOpen(true)}><Search className="h-5 w-5" /></IconButton>
@@ -107,6 +118,7 @@ export function MyWorld({ world, synthetic, onOpenEntry, forceFallback, globeRef
         <p className="type-meta">{cat.available ? def.total(count).replace(/^\d+ /, '') : `${def.fieldLabel} details aren’t available on this version yet.`}</p>
         {cat.available && count === 0 && <p className="type-caption mt-0.5">{def.empty}</p>}
         {hints.map((h) => <p key={h} className="type-caption mt-0.5">{h}</p>)}
+        <p className="type-caption mt-0.5">Each is counted on its own: a Japanese restaurant adds a cuisine, not a country visited.</p>
       </div>
 
       {failed ? (
@@ -144,6 +156,9 @@ export function MyWorld({ world, synthetic, onOpenEntry, forceFallback, globeRef
               >
                 <GlobeCanvas
                   ref={handle}
+                  account={account}
+                  quality={effectiveQuality}
+                  onQuality={onQuality}
                   highlights={highlights}
                   color={color}
                   selected={selected}
@@ -182,7 +197,10 @@ export function MyWorld({ world, synthetic, onOpenEntry, forceFallback, globeRef
         onOpenEntry={onOpenEntry}
       />
       <CountryListSheet open={listOpen} onOpenChange={setListOpen} world={world} category={category} onPick={(a3) => { setListOpen(false); open(a3); }} />
-      <ColorSheet open={colorOpen} onOpenChange={setColorOpen} color={color} onChange={setColor} />
+      <AppearanceSheet
+        open={colorOpen} onOpenChange={setColorOpen} color={color} onChange={setColor}
+        quality={effectiveQuality} qualityChosen={qualityChosen} onQuality={chooseQuality} globeAvailable={!failed}
+      />
     </section>
   );
 }
@@ -366,14 +384,18 @@ function CountryFallback({ world, category, onOpen }: { world: WorldData; catego
   );
 }
 
-function ColorSheet({ open, onOpenChange, color, onChange }: { open: boolean; onOpenChange: (o: boolean) => void; color: string; onChange: (hex: string | null) => void }) {
+function AppearanceSheet({ open, onOpenChange, color, onChange, quality, qualityChosen, onQuality, globeAvailable }: {
+  open: boolean; onOpenChange: (o: boolean) => void; color: string; onChange: (hex: string | null) => void;
+  quality: GlobeQuality; qualityChosen: boolean; onQuality: (q: GlobeQuality | null) => void; globeAvailable: boolean;
+}) {
   const preset = HIGHLIGHT_SWATCHES.find((s) => s.hex.toUpperCase() === color.toUpperCase());
   return (
     <Sheet open={open} onOpenChange={onOpenChange} modal={false}>
       <SheetContent side="bottom" className="rounded-t-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:mx-auto sm:max-w-lg" onInteractOutside={(e) => e.preventDefault()} data-testid="color-sheet">
-        <SheetTitle className="text-xl">Highlight colour</SheetTitle>
-        <SheetDescription className="mt-1">How completed countries look. Only changes the colour - never your counts.</SheetDescription>
-        <div role="radiogroup" aria-label="Highlight colour" className="mt-4 grid grid-cols-4 gap-3">
+        <SheetTitle className="text-xl">Globe appearance</SheetTitle>
+        <SheetDescription className="mt-1">How completed countries look. Only changes the look - never your counts.</SheetDescription>
+        <h3 className="type-meta mt-4">Highlight colour</h3>
+        <div role="radiogroup" aria-label="Highlight colour" className="mt-2 grid grid-cols-4 gap-3">
           {HIGHLIGHT_SWATCHES.map((s) => {
             const on = preset?.id === s.id;
             return (
@@ -402,6 +424,25 @@ function ColorSheet({ open, onOpenChange, color, onChange }: { open: boolean; on
             Reset to Terracotta
           </Button>
         </div>
+        {globeAvailable && (
+          <>
+            <h3 className="type-meta mt-2">Terrain detail</h3>
+            <div role="radiogroup" aria-label="Terrain detail" className="mt-2 grid grid-cols-2 gap-2">
+              {(['standard', 'high'] as const).map((q) => (
+                <button
+                  key={q} type="button" role="radio" aria-checked={quality === q} onClick={() => onQuality(q)} data-testid={`quality-${q}`}
+                  className={cn('min-h-12 rounded-xl border px-3 py-2 text-left active-press', quality === q ? 'border-foreground' : 'border-border')}
+                >
+                  <span className="block text-sm font-medium">{q === 'standard' ? 'Standard' : 'High'}</span>
+                  <span className="block text-xs text-muted-foreground">{q === 'standard' ? 'Lighter on memory' : 'Sharper close up'} · ~{QUALITY_GPU_MB[q]} MB</span>
+                </button>
+              ))}
+            </div>
+            {qualityChosen && (
+              <Button variant="ghost" className="mt-1 min-h-11 px-0" onClick={() => onQuality(null)} data-testid="quality-auto">Use the default for this device</Button>
+            )}
+          </>
+        )}
       </SheetContent>
     </Sheet>
   );

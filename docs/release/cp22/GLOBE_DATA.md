@@ -38,7 +38,16 @@ runtime from any map service: there are no tiles, CDN, API keys or subscriptions
 | `countries.json` | 45 KB | 258 Natural Earth admin-0 features: ID, ADM0_A3, ISO A2, names, label point, view radius, pixel area. 69 are "tiny" (< 40 px): shown as markers when highlighted, and always reachable through search and the country list. |
 | `borders.bin` | 126 KB | 16,079 land-boundary segments as Int16 lon/lat (about 600 m quantisation), simplified to 0.02°. |
 
-Total: about 2.2 MB, loaded only with the globe. Production builds contain none of it until CP22B.
+Total: about 2.2 MB, loaded only with the globe.
+
+**CP22B quality tiers.** Both tiers come from the same ETOPO data, baked with `--size 2048` and `--size 4096`. Only one tier is ever loaded, and both share the 4096 land and country-ID masks, so coastlines and boundaries are identical.
+
+| Tier | Files | Download | GPU textures (with mipmaps) |
+|---|---|---|---|
+| Standard (phones and the iPhone app by default) | `normal-2048.jpg` 336 KB + `elevation-1024.jpg` 125 KB | ≈ 0.85 MB including the shared files | ≈ 38 MB |
+| High (computers by default) | `normal-4096.jpg` 1.37 MB + `elevation-2048.jpg` 412 KB | ≈ 2.2 MB including the shared files | ≈ 72 MB |
+
+The CPU-side picking lookup is 16 MB (Uint16 per ID pixel). Decoded images are released after upload in both tiers.
 
 ### Rebuilding
 

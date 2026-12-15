@@ -64,7 +64,11 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: [
       ...(mode === "demo"
-        ? [{ find: /^@\/integrations\/supabase\/client$/, replacement: path.resolve(__dirname, "./src/demo/demoClient.ts") }]
+        ? [
+            { find: /^@\/integrations\/supabase\/client$/, replacement: path.resolve(__dirname, "./src/demo/demoClient.ts") },
+            // CP22B: the globe preview's synthetic data sets (`?globe`), demo build only.
+            { find: /^@\/lib\/globe\/previewHooks$/, replacement: path.resolve(__dirname, "./src/demo/globePreview/achievementOverride.ts") },
+          ]
         : [
             // CP22A: the globe is a demo-only preview until CP22B; keep its code and assets out of other builds.
             { find: /^@\/demo\/globePreview\/MyWorldPreview$/, replacement: path.resolve(__dirname, "./src/demo/globePreview/MyWorldPreview.stub.tsx") },

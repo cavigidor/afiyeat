@@ -35,11 +35,18 @@ import {
 import { angleBetween, decodeBorders, idAt, lonLatToVec, TINY_PX, vecToLonLat, type CountryAtlas, type CountryMeta } from './geo';
 import { GLOBE_FRAGMENT, GLOBE_VERTEX, LINE_FRAGMENT, LINE_VERTEX, MARKER_FRAGMENT, MARKER_VERTEX } from './globeShader';
 
-export interface GlobeAssets {
+/** One terrain quality tier: the relief and elevation maps (coasts and boundaries are shared, full detail). */
+export interface TerrainAssets {
+  quality: GlobeQuality;
   /** RGB: tangent-space normal x/y and occlusion. */
   normal: string;
   /** Grey: land elevation / sea depth. */
   elevation: string;
+}
+export type GlobeQuality = 'standard' | 'high';
+
+export interface GlobeAssets {
+  terrain: TerrainAssets;
   land: string;
   countries: string;
   borders: string;
@@ -64,6 +71,13 @@ export interface GlobeStats {
   drawCalls: number;
   triangles: number;
   textureBytes: number;
+  /** Decoded image data still held in JavaScript/WebKit memory (released after each upload). */
+  decodedImageBytes: number;
+  /** Country-ID lookup kept for picking (Uint16 per pixel). */
+  pickBytes: number;
+  quality: GlobeQuality | null;
+  /** Time to load and swap a terrain tier (ms), when it last changed. */
+  qualitySwitchMs: number;
   geometryBytes: number;
   contextLost: boolean;
   contextRestores: number;
@@ -134,6 +148,15 @@ function loadImage(url: string): Promise<HTMLImageElement> {
  * Cheap check without creating a context (each probe context counts towards the browser's limit, so
  * probing on every mount could itself exhaust it). The renderer reports a real failure if creation fails.
  */
+const mipBytes = (w: number, h: number, bpp: number) => Math.round((w * h * bpp * 4) / 3);
+
+/** Let the browser drop an image's decoded pixels (WebKit frees them once nothing can draw it). */
+function releaseImage(img: HTMLImageElement) {
+  img.onload = null;
+  img.onerror = null;
+  img.removeAttribute('src');
+}
+
 export function webgl2Available(): boolean {
   return typeof window !== 'undefined' && 'WebGL2RenderingContext' in window;
 }
@@ -164,6 +187,7 @@ export class GlobeRenderer {
   private lastFrame = 0;
   private frameTimes: number[] = [];
   private visible = true;
+  private appActive = true;
   private pageVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
   private disposed = false;
   private lost = false;
@@ -200,7 +224,7 @@ export class GlobeRenderer {
     this.renderer.outputColorSpace = 'srgb-linear';
     this.stats = {
       initMs: 0, firstFrameMs: 0, frames: 0, frameMs: 0, cpuMs: 0, fling: { samples: 0, speed: 0, sinceLastMoveMs: 0 }, fps: 0, pixelRatio: this.pixelRatio, maxPixelRatio: this.maxPixelRatio,
-      drawCalls: 0, triangles: 0, textureBytes: 0, geometryBytes: 0, contextLost: false, contextRestores: 0,
+      drawCalls: 0, triangles: 0, textureBytes: 0, decodedImageBytes: 0, pickBytes: 0, quality: null, qualitySwitchMs: 0, geometryBytes: 0, contextLost: false, contextRestores: 0,
     };
     container.appendChild(this.canvas);
     this.listen();
@@ -209,8 +233,8 @@ export class GlobeRenderer {
   /** Load the assets and build the scene. Resolves after the first frame is drawn. */
   async init(assets: GlobeAssets): Promise<void> {
     const [normal, elevation, land, ids, borders] = await Promise.all([
-      loadImage(assets.normal),
-      loadImage(assets.elevation),
+      loadImage(assets.terrain.normal),
+      loadImage(assets.terrain.elevation),
       loadImage(assets.land),
       loadImage(assets.countries),
       fetch(assets.borders).then((r) => {
@@ -222,31 +246,22 @@ export class GlobeRenderer {
     this.atlas = assets.atlas;
     for (const c of assets.atlas.countries) { this.byId.set(c.id, c); this.byA3.set(c.a3, c); }
     this.idImage = ids;
+    // The picking lookup is decoded from the ID image once, now; the texture then releases the image.
+    this.decodedIds();
+    this.idImage = null;
 
-    // Single-channel and two-channel data are uploaded as R8 / RG8, not RGBA: a quarter / half the memory.
-    const tex = (img: HTMLImageElement, opts: { nearest?: boolean; mips?: boolean; format?: typeof RedFormat | typeof RGFormat }) => {
-      const t = new Texture(img);
-      if (opts.format) t.format = opts.format;
-      t.colorSpace = NoColorSpace;
-      t.wrapS = RepeatWrapping;
-      t.wrapT = ClampToEdgeWrapping;
-      t.magFilter = opts.nearest ? NearestFilter : LinearFilter;
-      t.minFilter = opts.nearest ? NearestFilter : opts.mips ? LinearMipmapLinearFilter : LinearFilter;
-      t.generateMipmaps = !!opts.mips && !opts.nearest;
-      t.anisotropy = opts.nearest ? 1 : Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
-      t.needsUpdate = true;
-      this.textures.push(t);
-      return t;
-    };
-    const tNormal = tex(normal, { mips: true });
-    const tElev = tex(elevation, { mips: true, format: RedFormat });
-    const tLand = tex(land, { mips: true, format: RedFormat });
-    const tIds = tex(ids, { nearest: true, format: RGFormat });
+    const tNormal = this.texture(normal, { mips: true });
+    const tElev = this.texture(elevation, { mips: true, format: RedFormat });
+    const tLand = this.texture(land, { mips: true, format: RedFormat });
+    const tIds = this.texture(ids, { nearest: true, format: RGFormat });
+    this.terrainTextures = [tNormal, tElev];
     this.palette.magFilter = NearestFilter;
     this.palette.minFilter = NearestFilter;
     this.palette.needsUpdate = true;
-    const mip = (w: number, h: number, bpp: number) => Math.round((w * h * bpp * 4) / 3);
-    this.stats.textureBytes = mip(normal.width, normal.height, 4) + mip(elevation.width, elevation.height, 1) + mip(land.width, land.height, 1) + ids.width * ids.height * 2 + 512 * 4;
+    this.stats.quality = assets.terrain.quality;
+    this.sharedTextureBytes = mipBytes(land.width, land.height, 1) + ids.width * ids.height * 2 + 512 * 4;
+    this.stats.textureBytes = this.sharedTextureBytes + this.terrainBytes(normal, elevation);
+    this.stats.pickBytes = this.idPixels?.byteLength ?? 0;
 
     const material = new ShaderMaterial({
       glslVersion: GLSL3,
@@ -311,6 +326,71 @@ export class GlobeRenderer {
       });
     });
     if (this.shaderFailed) throw new GlobeUnavailableError('Globe shaders could not be compiled');
+  }
+
+  // ---- textures and quality tiers ------------------------------------------------------------------
+
+  private terrainTextures: Texture[] = [];
+  private sharedTextureBytes = 0;
+  private terrainBytes(normal: { width: number; height: number }, elevation: { width: number; height: number }) {
+    return mipBytes(normal.width, normal.height, 4) + mipBytes(elevation.width, elevation.height, 1);
+  }
+
+  /**
+   * A GPU texture from a decoded image. Single- and two-channel data go up as R8 / RG8 (a quarter / half
+   * of RGBA). Once uploaded, the decoded image is released: the GPU copy is all that's needed (a lost
+   * context rebuilds the globe from the files, which the browser has cached).
+   */
+  private texture(img: HTMLImageElement, opts: { nearest?: boolean; mips?: boolean; format?: typeof RedFormat | typeof RGFormat }) {
+    const t = new Texture(img);
+    if (opts.format) t.format = opts.format;
+    t.colorSpace = NoColorSpace;
+    t.wrapS = RepeatWrapping;
+    t.wrapT = ClampToEdgeWrapping;
+    t.magFilter = opts.nearest ? NearestFilter : LinearFilter;
+    t.minFilter = opts.nearest ? NearestFilter : opts.mips ? LinearMipmapLinearFilter : LinearFilter;
+    t.generateMipmaps = !!opts.mips && !opts.nearest;
+    t.anisotropy = opts.nearest ? 1 : Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    t.needsUpdate = true;
+    this.decodedBytes += img.width * img.height * 4;
+    this.stats.decodedImageBytes = this.decodedBytes;
+    t.onUpdate = () => {
+      this.decodedBytes -= img.width * img.height * 4;
+      this.stats.decodedImageBytes = Math.max(0, this.decodedBytes);
+      t.onUpdate = null;
+      releaseImage(img);
+    };
+    this.textures.push(t);
+    return t;
+  }
+  private decodedBytes = 0;
+
+  /**
+   * Switch terrain detail without rebuilding anything else: the new tier's maps are loaded, swapped in,
+   * and the previous tier's GPU textures and images are released. Camera, highlights and selection stay.
+   */
+  async setTerrain(terrain: TerrainAssets): Promise<void> {
+    if (this.disposed || !this.globe || this.stats.quality === terrain.quality) return;
+    const t0 = performance.now();
+    const [normal, elevation] = await Promise.all([loadImage(terrain.normal), loadImage(terrain.elevation)]);
+    if (this.disposed) { releaseImage(normal); releaseImage(elevation); return; }
+    const old = this.terrainTextures;
+    const tNormal = this.texture(normal, { mips: true });
+    const tElev = this.texture(elevation, { mips: true, format: RedFormat });
+    this.terrainTextures = [tNormal, tElev];
+    const u = this.globe.material.uniforms;
+    u.tNormal.value = tNormal;
+    u.tElev.value = tElev;
+    this.stats.textureBytes = this.sharedTextureBytes + this.terrainBytes(normal, elevation);
+    this.stats.quality = terrain.quality;
+    // Draw with the new tier first (uploads it), then free the old one.
+    this.render(performance.now());
+    for (const t of old) {
+      t.dispose();
+      this.textures = this.textures.filter((x) => x !== t);
+    }
+    this.stats.qualitySwitchMs = Math.round(performance.now() - t0);
+    this.invalidate();
   }
 
   // ---- public API -----------------------------------------------------------------------------------
@@ -427,6 +507,32 @@ export class GlobeRenderer {
   pause() { this.visible = false; this.cancel(); }
   resume() { this.visible = true; this.invalidate(); }
 
+  /**
+   * The app went inactive or came back (on iPhone: Capacitor's appStateChange, through the app's single
+   * activity signal). Inactive: no drawing, and any gesture in progress is dropped safely.
+   */
+  setActive(active: boolean) {
+    this.appActive = active;
+    if (active) { this.invalidate(); return; }
+    this.cancelGestures();
+    this.cancel();
+  }
+
+  /**
+   * Drop a gesture that can't finish (the app was interrupted, a system sheet appeared, the window lost
+   * focus): no selection, no fling; a flight in progress lands where it was going.
+   */
+  cancelGestures() {
+    this.pointers.clear();
+    this.gesture = null;
+    this.velocity = { lon: 0, lat: 0 };
+    if (this.fly) {
+      this.view = { ...this.fly.to, lon: wrapLon(this.fly.to.lon) };
+      this.fly = null;
+      this.applyView();
+    }
+  }
+
   /** Force a lower render resolution (quality fallback) or restore it. */
   setPixelRatio(pr: number) {
     this.pixelRatio = clamp(pr, 0.75, this.maxPixelRatio);
@@ -522,11 +628,14 @@ export class GlobeRenderer {
     this.globe.add(this.markers);
   }
 
+  private idSize = { w: 0, h: 0 };
   private decodedIds(): { data: Uint16Array; w: number; h: number } | null {
+    if (this.idPixels) return { data: this.idPixels, ...this.idSize };
     if (!this.idImage) return null;
     const w = this.idImage.width;
     const h = this.idImage.height;
-    if (!this.idPixels) {
+    this.idSize = { w, h };
+    {
       const c = document.createElement('canvas');
       c.width = w;
       c.height = h;
@@ -562,7 +671,7 @@ export class GlobeRenderer {
   }
 
   invalidate() {
-    if (this.disposed || this.lost || !this.visible || !this.pageVisible || this.raf) return;
+    if (this.disposed || this.lost || !this.visible || !this.pageVisible || !this.appActive || this.raf) return;
     this.raf = requestAnimationFrame((t) => { this.raf = 0; this.frame(t); });
   }
 
@@ -768,8 +877,9 @@ export class GlobeRenderer {
     // restore a lost context, and a fresh one avoids deleting objects that belonged to the old one.
     this.on(document, 'visibilitychange', () => {
       this.pageVisible = document.visibilityState !== 'hidden';
-      if (this.pageVisible) this.invalidate(); else this.cancel();
+      if (this.pageVisible) this.invalidate(); else { this.cancelGestures(); this.cancel(); }
     });
+    this.on(window, 'blur', () => this.cancelGestures());
     const ro = new ResizeObserver(() => this.resize());
     ro.observe(this.container);
     this.cleanups.push(() => ro.disconnect());

@@ -151,7 +151,7 @@ describe('highlight colour', () => {
 // ---- the section ----------------------------------------------------------------------------------------
 
 const world = () => computeWorld(syntheticWorldData('substantial'));
-const mount = (props: Partial<Parameters<typeof MyWorld>[0]> = {}) => render(<MemoryRouter><MyWorld world={world()} {...props} /></MemoryRouter>);
+const mount = (props: Partial<Parameters<typeof MyWorld>[0]> = {}) => render(<MemoryRouter><MyWorld world={world()} account="me" {...props} /></MemoryRouter>);
 const tab = (id: string) => { const t = screen.getByTestId(`world-tab-${id}`); fireEvent.mouseDown(t); fireEvent.click(t); };
 
 describe('My World section', () => {
@@ -177,7 +177,7 @@ describe('My World section', () => {
     mount();
     await screen.findByTestId('fake-globe');
     const counts = screen.getByTestId('world-count').textContent;
-    fireEvent.click(screen.getByLabelText('Highlight colour'));
+    fireEvent.click(screen.getByLabelText('Globe appearance'));
     const sheet = await screen.findByTestId('color-sheet');
     fireEvent.click(within(sheet).getByTestId('swatch-forest'));
     expect(last().color).toBe('#3F7A55');
@@ -260,7 +260,7 @@ describe('My World section', () => {
   });
 
   it('empty and unavailable states', () => {
-    render(<MemoryRouter><MyWorld world={computeWorld(syntheticWorldData('empty'))} /></MemoryRouter>);
+    render(<MemoryRouter><MyWorld world={computeWorld(syntheticWorldData('empty'))} account="me" /></MemoryRouter>);
     expect(screen.getByTestId('world-count').textContent).toBe('0');
     expect(screen.getByText(/Mark Travel places as Visited/)).toBeTruthy();
   });
@@ -278,10 +278,80 @@ describe('My World section', () => {
   });
 });
 
+describe('CP22B: real data, quality and contrast', () => {
+  it('My Restaurants without a Cuisine field: counted as unsupported, never as a cuisine or a zero', () => {
+    const d = data([]);
+    d.restaurants = [{ id: 'r1', name: 'Sushi', address: 'x', latitude: null, longitude: null, apple_place_id: 'a1', place_id: null, category: 'Restaurant', status: 'went_to' }];
+    d.restaurantValues = null;
+    const w = computeWorld(d);
+    expect(w.cuisines.unsupported).toBe(1);
+    expect(w.cuisines.completedCountries).toEqual([]);
+    expect(computePassport(d).cuisines.unsupported).toBe(1);
+  });
+
+  it('saved for later is judged within its own category (as My Passport counts completions)', () => {
+    const w = computeWorld(data([{ list: 'food', name: 'Ramen Ya', done: false, value: 'Japanese' }, { list: 'food2', name: 'Ramen Ya', done: false, value: 'Japanese' }]));
+    expect(w.cuisines.countries.get('Japan')!.saved.map((e) => [e.name, e.copies])).toEqual([['Ramen Ya', 2]]);
+  });
+
+  it('terrain detail: standard on phones and the iPhone app, high on computers; a choice is remembered', async () => {
+    const { defaultQuality, setGlobeQuality, QUALITY_KEY } = await import('@/lib/globe/quality');
+    const mm = vi.spyOn(window, 'matchMedia');
+    mm.mockReturnValue({ matches: true } as MediaQueryList);
+    expect(defaultQuality()).toBe('standard'); // touch-first
+    mm.mockReturnValue({ matches: false } as MediaQueryList);
+    vi.spyOn(window, 'screen', 'get').mockReturnValue({ width: 1440, height: 900 } as Screen);
+    expect(defaultQuality()).toBe('high');
+    setGlobeQuality('standard');
+    expect(localStorage.getItem(QUALITY_KEY)).toBe('standard');
+    setGlobeQuality(null);
+    expect(localStorage.getItem(QUALITY_KEY)).toBeNull();
+  });
+
+  it('custom colours that would vanish against the land are darkened until they stand out', () => {
+    for (const hex of ['#FFFFFF', '#E9DDC2', '#F5F0E6', '#FFFF00', '#C77549', '#000000', '#2C5A55']) {
+      expect(contrast(usableHighlight(hex), LAND_HEX), hex).toBeGreaterThanOrEqual(1.6);
+    }
+  });
+
+  it('terrain detail is chosen in Globe appearance, saved, and passed to the same globe', async () => {
+    mount();
+    await screen.findByTestId('fake-globe');
+    fireEvent.click(screen.getByLabelText('Globe appearance'));
+    const sheet = await screen.findByTestId('color-sheet');
+    fireEvent.click(within(sheet).getByTestId('quality-high'));
+    expect(last().quality).toBe('high');
+    expect(localStorage.getItem('afiyeat-globe-quality')).toBe('high');
+    fireEvent.click(within(sheet).getByTestId('quality-standard'));
+    expect(last().quality).toBe('standard');
+    fireEvent.click(within(sheet).getByTestId('quality-auto'));
+    expect(localStorage.getItem('afiyeat-globe-quality')).toBeNull();
+    expect([g.mounts, g.unmounts]).toEqual([1, 0]);
+  });
+
+  it('a start that fell back to standard keeps the section on standard until High is chosen again', async () => {
+    localStorage.setItem('afiyeat-globe-quality', 'high');
+    mount();
+    await screen.findByTestId('fake-globe');
+    expect(last().quality).toBe('high');
+    act(() => (last().onQuality as (q: string) => void)('standard'));
+    expect(last().quality).toBe('standard');
+    fireEvent.click(screen.getByLabelText('Globe appearance'));
+    fireEvent.click(within(await screen.findByTestId('color-sheet')).getByTestId('quality-high'));
+    expect(last().quality).toBe('high');
+  });
+});
+
 describe('release boundaries', () => {
-  it('only the demo preview reaches the globe in CP22A, and production compiles it out', () => {
+  it('My Passport loads the real globe; the demo preview and its synthetic data are stubbed out of other builds', () => {
     const passport = readFileSync('src/pages/MyPassport.tsx', 'utf8');
-    expect(passport).toMatch(/import\.meta\.env\.VITE_DEMO === '1' \? lazy\(\(\) => import\('@\/demo\/globePreview\/MyWorldPreview'\)\) : null/);
-    expect(passport).not.toMatch(/components\/globe/);
+    expect(passport).toMatch(/const MyWorld = lazy\(\(\) => import\('@\/components\/globe\/MyWorld'\)\)/);
+    const vite = readFileSync('vite.config.ts', 'utf8');
+    expect(vite).toMatch(/globePreview\\\/MyWorldPreview\$\/, replacement: .*MyWorldPreview\.stub\.tsx/);
+    // Real builds use the no-op hooks; only the demo build swaps in the synthetic data sets.
+    expect(vite).toMatch(/mode === "demo"[\s\S]*lib\\\/globe\\\/previewHooks\$\/, replacement: .*achievementOverride\.ts/);
+    const importers = (dir: string) => readFileSync(dir, 'utf8');
+    expect(importers('src/hooks/useAchievements.ts')).toMatch(/import\.meta\.env\.VITE_DEMO === '1' && globePreviewData\(\)/);
+    expect(importers('src/lib/globe/previewHooks.ts')).toMatch(/return null;[\s\S]*return undefined;[\s\S]*return false;/);
   });
 });

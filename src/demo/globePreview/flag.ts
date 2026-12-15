@@ -9,6 +9,7 @@ export function installGlobePreview() {
     const q = new URLSearchParams(location.search);
     if (q.has('globe')) localStorage.setItem(GLOBE_PREVIEW_KEY, '1');
     else if (q.has('reset')) { localStorage.removeItem(GLOBE_PREVIEW_KEY); localStorage.removeItem(GLOBE_REDUCE_KEY); }
+    if (q.has('reset')) localStorage.removeItem('afiyeat-demo-globe-no-webgl');
   } catch { /* no storage: no preview */ }
   if (get(GLOBE_PREVIEW_KEY) !== '1') return;
   // Reduce Motion, simulated for the globe as the app reads it (matchMedia), switchable live from the panel.

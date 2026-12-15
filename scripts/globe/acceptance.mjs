@@ -34,24 +34,25 @@ const BASE = `http://127.0.0.1:${server.address().port}/`;
 
 const headless = !args.includes('--headed');
 const glArgs = process.platform === 'linux' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
-const browser = await puppeteer.launch({ executablePath: CHROME, headless, args: ['--no-sandbox', '--ignore-gpu-blocklist', ...glArgs] });
+const browser = await puppeteer.launch({ executablePath: CHROME, headless, args: ['--no-sandbox', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info', ...glArgs] });
 const results = [];
 const measures = {};
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function openPage({ width = 390, height = 844, dark = false, reduce = false } = {}) {
+async function openPage({ width = 390, height = 844, dark = false, reduce = false, quality = null } = {}) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (/GL Driver Message|WebGLRenderer: Context Lost/.test(m.text())) return; if (m.type() === 'error' || /WebGL|context/i.test(m.text())) errors.push(m.text().slice(0, 200)); });
   await page.setViewport({ width, height, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }]);
-  await page.evaluateOnNewDocument((d, r) => {
+  await page.evaluateOnNewDocument((d, r, q) => {
     localStorage.setItem('afiyeat-demo-globe-distribution', 'substantial');
     localStorage.setItem('afiyeat-demo-globe-reduce-motion', r ? '1' : '0');
+    if (q) localStorage.setItem('afiyeat-globe-quality', q); else localStorage.removeItem('afiyeat-globe-quality');
     if (d) document.documentElement.classList.add('dark');
-  }, dark, reduce);
+  }, dark, reduce, quality);
   const t0 = Date.now();
   await page.goto(`${BASE}?reset&globe#/my-passport`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__afiyeatGlobe?.current?.stats?.()?.frames > 0, { timeout: 30000 });
@@ -89,6 +90,10 @@ try {
   const s0 = await stats(page);
   measures.timeToFirstGlobeFrameMs = ready;
   measures.rendererInitMs = s0.initMs;
+  measures.defaultQualityOnPhoneViewport = s0.quality;
+  check('phone-sized screen: standard terrain detail by default; only that tier is loaded', s0.quality === 'standard' && requests.some((p) => /normal-2048-/.test(p)) && !requests.some((p) => /normal-4096-|elevation-2048-/.test(p)));
+  check('decoded images are released after upload', s0.decodedImageBytes === 0, `${s0.decodedImageBytes} bytes held`);
+  check('My World sits on the real My Passport page with its totals', await H(page, () => !!document.querySelector('[data-testid=passport-stat]') && !!document.querySelector('[data-testid=my-world]')));
   measures.rendererFirstFrameMs = s0.firstFrameMs;
   measures.textureMB = +(s0.textureBytes / 1048576).toFixed(1);
   measures.geometryMB = +(s0.geometryBytes / 1048576).toFixed(2);
@@ -225,7 +230,7 @@ try {
     await H(page, (t) => { const el = document.querySelector(`[data-testid=world-tab-${t}]`); el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); el.click(); }, id);
     await sleep(120);
   }
-  await H(page, () => document.querySelector('[aria-label="Highlight colour"]').click());
+  await H(page, () => document.querySelector('[aria-label="Globe appearance"]').click());
   await sleep(300);
   for (const sw of ['forest', 'blue', 'terracotta']) { await H(page, (s) => document.querySelector(`[data-testid=swatch-${s}]`).click(), sw); await sleep(80); }
   measures.categoryAndColourSwitches6Ms = Date.now() - tStart;
@@ -267,12 +272,14 @@ try {
   await H(page, () => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
   await sleep(900);
   check('back in the foreground: drawing resumes (no replay of anything else)', (await stats(page)).frames > fa);
-  await H(page, () => window.scrollTo(0, document.body.scrollHeight));
+  // (My Passport is short: a spacer makes room to scroll the globe right off the screen.)
+  await H(page, () => { const sp = document.createElement('div'); sp.id = 'spacer'; sp.style.height = '3000px'; document.body.appendChild(sp); window.scrollTo(0, document.documentElement.scrollHeight); });
   await sleep(400);
   fa = (await stats(page)).frames;
   await H(page, () => window.__afiyeatGlobe.current.flyTo('BRA'));
   await sleep(900);
   check('scrolled off-screen: no frames drawn', (await stats(page)).frames === fa);
+  await H(page, () => document.getElementById('spacer')?.remove());
   await scrollGlobeIntoView(page);
   await sleep(300);
 
@@ -287,16 +294,94 @@ try {
   check('WebGL context loss: says so, rebuilds on a fresh context and draws again', lostShown && sr?.contextRestores === restoresBefore + 1 && sr.frames > 0 && (await H(page, () => document.querySelectorAll('canvas[data-testid=globe-canvas]').length)) === 1);
   check('…keeping the camera', JSON.stringify(await view(page)) === JSON.stringify(vBeforeLoss));
 
-  // ---- repeated mount / unmount ---------------------------------------------------------------------
-  await H(page, () => document.querySelector('#cp22-globe-preview button')?.click());
+  // ---- terrain quality: swap in place, release the previous tier ----------------------------------------
+  await scrollGlobeIntoView(page);
+  await H(page, () => { document.querySelector('canvas[data-testid=globe-canvas]').dataset.mark = 'q'; });
+  const vq = await view(page);
+  const sStd = await stats(page);
+  requests.length = 0;
+  await H(page, () => document.querySelector('[aria-label="Globe appearance"]').click());
+  await sleep(300);
+  await H(page, () => document.querySelector('[data-testid=quality-high]').click());
+  await page.waitForFunction(() => window.__afiyeatGlobe.current.stats().quality === 'high', { timeout: 20000 });
+  await sleep(300);
+  const sHigh = await stats(page);
+  measures.qualitySwitchToHighMs = sHigh.qualitySwitchMs;
+  measures.textureMBStandard = +(sStd.textureBytes / 1048576).toFixed(1);
+  measures.textureMBHigh = +(sHigh.textureBytes / 1048576).toFixed(1);
+  check('switching to High: same canvas, same camera, only the high tier fetched', (await H(page, () => document.querySelector('canvas[data-testid=globe-canvas]')?.dataset.mark)) === 'q'
+    && JSON.stringify(await view(page)) === JSON.stringify(vq)
+    && requests.some((p) => /normal-4096-/.test(p)) && requests.every((p) => !/land-|countries-|borders-/.test(p)), requests.join(' '));
+  check('High uses more GPU memory, and the decoded images are released again', sHigh.textureBytes > sStd.textureBytes && sHigh.decodedImageBytes === 0, `${measures.textureMBStandard} → ${measures.textureMBHigh} MB`);
+  await H(page, () => document.querySelector('[data-testid=quality-standard]').click());
+  await page.waitForFunction(() => window.__afiyeatGlobe.current.stats().quality === 'standard', { timeout: 20000 });
+  await sleep(300);
+  const sBack = await stats(page);
+  check('back to Standard frees the high tier (texture memory back down)', sBack.textureBytes === sStd.textureBytes && sBack.decodedImageBytes === 0);
+  check('…category and colour kept', (await H(page, () => document.querySelector('[data-testid=world-tab-travel]').getAttribute('data-state'))) === 'active');
+  await H(page, () => document.querySelector('[data-testid=quality-auto]')?.click());
+  await page.keyboard.press('Escape');
+  await sleep(300);
+
+  // ---- the app going inactive (iPhone: appStateChange, through the app's activity signal) ----------
+  await scrollGlobeIntoView(page);
+  await H(page, () => document.querySelector('#cp22-globe-preview button')?.click()); // open the panel
   await sleep(200);
-  await H(page, () => Array.from(document.querySelectorAll('#cp22-globe-preview button')).find((b) => b.textContent === 'Remount ×10').click());
+  const panel = (label) => H(page, (l) => Array.from(document.querySelectorAll('#cp22-globe-preview button')).find((b) => b.textContent === l)?.click(), label);
+  c = await center(page);
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down(); // a finger is down when the app is interrupted
+  await panel('App → inactive');
+  await sleep(150);
+  let fi = (await stats(page)).frames;
+  await H(page, () => window.__afiyeatGlobe.current.flyTo('ARG'));
+  await sleep(900);
+  check('app inactive: no frames drawn', (await stats(page)).frames === fi);
+  await page.mouse.up();
+  await sleep(200);
+  check('an interrupted gesture selects nothing', (await sheetTitle(page)) === null);
+  await panel('App → active');
+  await sleep(900);
+  check('app active again: drawing resumes', (await stats(page)).frames > fi);
+  await panel('Hide');
+  await sleep(200);
+  await H(page, () => window.__afiyeatGlobe.current.goTo({ lon: 12.5, lat: 42.5, distance: 2.2 }));
+  await sleep(1100);
+  c = await center(page);
+  await page.mouse.click(c.x, c.y);
+  await sleep(400);
+  check('after an interruption, the next tap works normally', (await sheetTitle(page)) === 'Italy', String(await sheetTitle(page)));
+  await page.keyboard.press('Escape');
+  await sleep(300);
+
+  // ---- live updates through the ordinary refresh -----------------------------------------------------
+  await H(page, () => { document.querySelector('canvas[data-testid=globe-canvas]').dataset.mark = 'live'; });
+  const vl = await view(page);
+  const before = Number(await H(page, () => document.querySelector('[data-testid=world-count]').textContent));
+  await panel('Show');
+  await sleep(200);
+  await panel('Visit Nairobi (Kenya)');
+  await page.waitForFunction((n) => Number(document.querySelector('[data-testid=world-count]').textContent) === n + 1, { timeout: 10000 }, before).catch(() => {});
+  check('an edit (Nairobi visited) adds Kenya without rebuilding the globe or moving the camera', Number(await H(page, () => document.querySelector('[data-testid=world-count]').textContent)) === before + 1
+    && (await H(page, () => document.querySelector('canvas[data-testid=globe-canvas]')?.dataset.mark)) === 'live' && JSON.stringify(await view(page)) === JSON.stringify(vl));
+  const statVisited = await H(page, () => Array.from(document.querySelectorAll('[data-testid=passport-stat]')).find((e) => /Countries visited/.test(e.textContent)).textContent);
+  check('…and the Passport total agrees', statVisited.startsWith(String(before + 1)), statVisited);
+
+  // ---- leaving the page and coming back --------------------------------------------------------------
+  const heap = async () => { await H(page, () => { window.gc?.(); }); await sleep(300); await H(page, () => { window.gc?.(); }); return H(page, () => performance.memory?.usedJSHeapSize ?? 0); };
+  const heapBefore = await heap();
+  await panel('Leave & return ×10');
   const tRemount = Date.now();
-  await page.waitForFunction(() => /Mounted 10 times/.test(document.querySelector('[data-sonner-toast]')?.textContent ?? ''), { timeout: 60000 });
+  await page.waitForFunction(() => /Left and came back 10 times/.test(document.querySelector('[data-sonner-toast]')?.textContent ?? ''), { timeout: 90000 });
   await page.waitForFunction(() => window.__afiyeatGlobe?.current?.stats?.()?.frames > 0, { timeout: 15000 });
-  measures.tenRemountsMs = Date.now() - tRemount;
+  measures.tenLeaveAndReturnMs = Date.now() - tRemount;
   const canv = await H(page, () => document.querySelectorAll('canvas').length);
-  check('10 remounts leave exactly one canvas', canv === 1, `${canv} canvas`);
+  check('leaving and coming back 10 times leaves exactly one canvas', canv === 1, `${canv} canvas`);
+  await sleep(500);
+  const heapAfter = await heap();
+  measures.jsHeapBeforeMB = +(heapBefore / 1048576).toFixed(1);
+  measures.jsHeapAfter10MB = +(heapAfter / 1048576).toFixed(1);
+  check('…and no memory builds up across them (after garbage collection)', heapAfter - heapBefore < 6 * 1048576, `${measures.jsHeapBeforeMB} → ${measures.jsHeapAfter10MB} MB`);
   check('no WebGL context warnings or page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   measures.jsHeapMB = await H(page, () => (performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null));
   await page.close();
@@ -313,6 +398,30 @@ try {
   const ru = await view(rm.page); await sleep(300); const ru2 = await view(rm.page);
   check('Reduce Motion: no inertia', Math.abs(ru2.lon - ru.lon) < 0.01);
   await rm.page.close();
+
+  // ---- repeated context loss: bounded, then the list ---------------------------------------------------
+  const cl = await openPage();
+  await scrollGlobeIntoView(cl.page);
+  for (let i = 0; i < 3; i += 1) {
+    await H(cl.page, () => window.__afiyeatGlobe?.current?.loseContext());
+    await cl.page.waitForFunction(() => document.querySelector('[data-testid=globe-fallback]') || window.__afiyeatGlobe?.current?.stats?.()?.frames > 0, { timeout: 20000 }).catch(() => {});
+    await sleep(800);
+  }
+  check('three context losses in a row: two rebuilds, then the accessible country list', await H(cl.page, () => !!document.querySelector('[data-testid=globe-fallback]') && document.querySelectorAll('[data-testid=fallback-row]').length > 10));
+  await cl.page.close();
+
+  // ---- start-up time and memory per tier ------------------------------------------------------------
+  for (const q of ['standard', 'high']) {
+    requests.length = 0;
+    const t = await openPage({ quality: q });
+    const st2 = await stats(t.page);
+    measures[`firstFrameMs_${q}`] = t.ready;
+    measures[`rendererInitMs_${q}`] = st2.initMs;
+    measures[`textureMB_${q}`] = +(st2.textureBytes / 1048576).toFixed(1);
+    measures[`pickMB_${q}`] = +(st2.pickBytes / 1048576).toFixed(1);
+    check(`${q}: starts and loads only its own tier`, st2.quality === q && !requests.some((p) => (q === 'high' ? /normal-2048-/ : /normal-4096-/).test(p)));
+    await t.page.close();
+  }
 
   // ---- widths, dark --------------------------------------------------------------------------------
   for (const [w, h] of [[320, 640], [390, 844]]) {

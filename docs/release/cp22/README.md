@@ -1,9 +1,9 @@
-# CP22A — My World topographic globe (preview)
+# CP22 — My World topographic globe
 
 **Launch on the Mac:**
 
 ```bash
-git fetch origin && git checkout cp22/globe-preview && npm ci && npm run design:preview -- --globe
+git fetch origin && git checkout cp22/my-world && npm ci && npm run design:preview -- --globe
 ```
 
 This opens My Passport in the demo with **My World** at the top. The data is synthetic and labelled as such.
@@ -78,3 +78,48 @@ Production builds contain none of this: the preview module resolves to an empty 
 | Production bundle change | +13 bytes JS (the stub), no assets |
 
 Frame rate on a real GPU, and on the iPhone in particular, is **not measured**: this environment has none, and the software rasteriser's frame rate says nothing about a phone's GPU. The CPU side (0.3 ms per frame) and the draw count (3) leave the frame budget to the GPU. Physical iPhone testing is pending; see the status doc.
+
+## CP22B — production integration
+
+- **Where it lives.** My World is on the real My Passport page for signed-in users, after the headline totals. It replaces the old "Around the world" list: its three category counts, the missing/unclear hints and the per-country lists all live in My World now. The headline "Countries visited" total stays.
+- **Data.**
+  - `useMyWorld()` (hooks/useAchievements.ts) is the same owner-scoped `['achievements', userId]` query as My Passport and Achievements, through a different `select`. So there's one request, and the three always agree.
+  - Edits reach the globe through the existing AchievementWatcher invalidation. The renderer isn't rebuilt and the camera doesn't move.
+  - `world.ts` judges "saved for later" within its own category, as Passport counts completions. Copies are counted across all of a category's lists. Links point to the contributing record: `/my-lists/:id?item=` or `/my-list?item=`.
+- **States.** Loading uses the page's CP20 skeleton, plus a skeleton while the My World chunk loads. A failed first read shows the existing error with Try again (never zeros). A failed background refresh keeps the confirmed countries, with StaleNotice. Unavailable item details show "–" and a note.
+- **Quality tiers.** Terrain detail is chosen in **Globe appearance** and saved on the device. The default is Standard on touch-first devices and in the iPhone app, and High on computers.
+  - Switching swaps only the terrain textures (`GlobeRenderer.setTerrain`), then disposes the previous ones. Decoded images are released after every upload.
+  - A failed High start retries once at Standard. After a fallback, the globe stays at Standard until the person picks High again.
+- **Lifecycle.**
+  - **Activity.** The renderer follows TanStack Query's focus manager, the app's single activity signal. On iPhone that signal is fed by Capacitor's `appStateChange`. The globe also pauses for page visibility and when off-screen.
+  - **Interrupted gestures** (inactive, hidden, window blur) are dropped. A flight in progress lands where it was going.
+  - **Lost context.** It is rebuilt on a fresh context at Standard, at most twice per visit; then the accessible country list takes over.
+  - **Leaving.** Navigating away disposes everything. Ten leave-and-return cycles leave one canvas and no growth in the garbage-collected heap.
+- **Privacy.**
+  - My World is keyed by account. The query is per user id, AccountBoundary cancels and clears on account change, and the remembered camera belongs to one account only (`globeSession.ts`). A late response from the previous account never appears.
+  - The highlight colour and terrain detail are device appearance preferences.
+  - No public or guest surface renders My World.
+- **Production vs demo.**
+  - Production builds include the real globe as lazy chunks, plus both tiers' files (only one is fetched).
+  - The `?globe` preview's synthetic data sets, live-edit buttons and failure simulations exist only in the demo build. There `@/lib/globe/previewHooks` is swapped for `src/demo/globePreview/achievementOverride.ts`, and the panel resolves to a stub elsewhere.
+  - The preview now feeds synthetic records into the real achievements query, so the totals, globe and badges agree there too.
+- **iPhone:** see `IPHONE_ACCEPTANCE.md`. The globe isn't approved for release until every item there passes.
+
+### CP22B measurements (headless Chrome, software WebGL: not iPhone figures)
+
+| | Standard | High |
+|---|---|---|
+| Open My Passport → first globe frame (local assets) | 1.1–1.4 s | 1.3 s |
+| Renderer init after assets | 210–290 ms | 230–245 ms |
+| GPU textures (estimate, with mipmaps) | 38 MB | 72 MB |
+| CPU picking lookup | 16 MB | 16 MB |
+| Decoded images held after upload | 0 | 0 |
+| Switch Standard → High (load + swap) | — | 155–165 ms |
+| JS per frame | 0.2–0.3 ms | 0.2–0.3 ms |
+| Heap after GC, before → after 10 leave-and-return cycles | 27.5 → 28.9 MB | |
+
+**Bundle impact vs CP22A:**
+- main chunk +4.5 KB (+2.0 KB gzip);
+- lazy `MyWorld` 59 KB (18.7 KB gzip);
+- lazy `GlobeCanvas` 553 KB (140.7 KB gzip);
+- assets in the app bundle +2.63 MB, of which 0.85 MB (Standard) or 2.2 MB (High) is fetched.

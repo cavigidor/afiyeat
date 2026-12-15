@@ -49,16 +49,18 @@ export function usableHighlight(hex: string): string {
 }
 
 const listeners = new Set<() => void>();
+let memory: string | null = null; // when storage isn't available (private browsing): this session only
 function read(): string {
   try {
     const v = localStorage.getItem(HIGHLIGHT_KEY);
     return v && HEX.test(v) ? v.toUpperCase() : DEFAULT_HIGHLIGHT;
   } catch {
-    return DEFAULT_HIGHLIGHT;
+    return memory ?? DEFAULT_HIGHLIGHT;
   }
 }
 
 export function setHighlightColor(hex: string | null) {
+  memory = hex === null ? null : usableHighlight(hex);
   try {
     if (hex === null || hex.toUpperCase() === DEFAULT_HIGHLIGHT) localStorage.removeItem(HIGHLIGHT_KEY);
     else localStorage.setItem(HIGHLIGHT_KEY, usableHighlight(hex));
