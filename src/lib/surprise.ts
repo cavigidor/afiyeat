@@ -42,7 +42,8 @@ export interface SurpriseCandidate {
 
 const LEGACY_ICON = '📋';
 const listKey = (x: Experience) => (x.source === 'restaurants' ? MY_RESTAURANTS : x.ref.listId!);
-const linkFor = (x: Experience) =>
+/** Where a saved thing opens (its list, on that item). Also used by My World (CP22). */
+export const linkFor = (x: Pick<Experience, 'source' | 'ref'>) =>
   x.source === 'restaurants' ? `/my-list?item=${encodeURIComponent(x.ref.id)}` : `/my-lists/${x.ref.listId}?item=${encodeURIComponent(x.ref.id)}`;
 
 /**

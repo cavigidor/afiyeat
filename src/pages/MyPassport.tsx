@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, RotateCw } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
@@ -12,6 +12,14 @@ import { TIER_NAMES } from '@/lib/achievements/definitions';
 import type { PassportStats, WorldStat } from '@/lib/achievements/passport';
 
 export const MY_PASSPORT_PATH = '/my-passport';
+
+// CP22A: My World is previewed with synthetic data in the click-through demo only (`?globe`). VITE_DEMO is a
+// build-time constant, so production builds contain neither the preview nor the globe until CP22B.
+const MyWorldPreview = import.meta.env.VITE_DEMO === '1' ? lazy(() => import('@/demo/globePreview/MyWorldPreview')) : null;
+function globePreviewOn(): boolean {
+  if (import.meta.env.VITE_DEMO !== '1') return false;
+  try { return localStorage.getItem('afiyeat-demo-globe-preview') === '1'; } catch { return false; }
+}
 export const MY_PASSPORT_SUBTITLE = 'Your life, one experience at a time.';
 
 function Stat({ value, label, hint }: { value: number | null; label: string; hint?: string }) {
@@ -110,6 +118,10 @@ export default function MyPassport() {
             {/* CP16: no tagline here; the numbers below say what this is. */}
           </div>
         </div>
+
+        {MyWorldPreview && globePreviewOn() && (
+          <Suspense fallback={null}><MyWorldPreview /></Suspense>
+        )}
 
         {isError && data && <StaleNotice onRetry={() => void refetch()} />}
         {authLoading || isLoading ? (

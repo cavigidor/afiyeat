@@ -65,7 +65,10 @@ export default defineConfig(({ mode }) => ({
     alias: [
       ...(mode === "demo"
         ? [{ find: /^@\/integrations\/supabase\/client$/, replacement: path.resolve(__dirname, "./src/demo/demoClient.ts") }]
-        : []),
+        : [
+            // CP22A: the globe is a demo-only preview until CP22B; keep its code and assets out of other builds.
+            { find: /^@\/demo\/globePreview\/MyWorldPreview$/, replacement: path.resolve(__dirname, "./src/demo/globePreview/MyWorldPreview.stub.tsx") },
+          ]),
       { find: "@", replacement: path.resolve(__dirname, "./src") },
     ],
   },

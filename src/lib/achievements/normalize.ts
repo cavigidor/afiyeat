@@ -8,7 +8,7 @@
 // doesn't clearly name exactly one country counts for nothing - it's skipped, not guessed.
 
 /** Every country, by the name shown, with the other ways people commonly write it. */
-const COUNTRIES: Record<string, string[]> = {
+export const COUNTRIES: Record<string, string[]> = {
   Afghanistan: [], Albania: [], Algeria: [], Andorra: [], Angola: [], 'Antigua and Barbuda': [], Argentina: [], Armenia: [],
   Australia: [], Austria: [], Azerbaijan: [], Bahamas: ['the bahamas'], Bahrain: [], Bangladesh: [], Barbados: [], Belarus: [],
   Belgium: [], Belize: [], Benin: [], Bhutan: [], Bolivia: [], 'Bosnia and Herzegovina': ['bosnia', 'bosnia & herzegovina'],

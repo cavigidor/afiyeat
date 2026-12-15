@@ -15,7 +15,8 @@
     "preview:shots": "node scripts/preview/shoot.mjs",
     "preview:flows": "node scripts/preview/flows.mjs",
     "design:preview": "node scripts/design-preview/launch.mjs",
-    "design:compare": "node scripts/preview/design-compare.mjs"
+    "design:compare": "node scripts/preview/design-compare.mjs",
+    "globe:check": "node scripts/globe/acceptance.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.0",
@@ -59,6 +60,7 @@
     "sonner": "^1.7.4",
     "tailwind-merge": "^2.6.0",
     "tailwindcss-animate": "^1.0.7",
+    "three": "0.187.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {
@@ -71,6 +73,7 @@
     "@types/node": "^22.16.5",
     "@types/react": "^18.3.23",
     "@types/react-dom": "^18.3.7",
+    "@types/three": "0.187.0",
     "@vitejs/plugin-react-swc": "^3.11.0",
     "autoprefixer": "^10.4.21",
     "drizzle-kit": "0.x",
@@ -78,6 +81,7 @@
     "eslint": "^9.32.0",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",
+    "fast-png": "6.4.0",
     "globals": "^15.15.0",
     "jsdom": "26.1.0",
     "lovable-tagger": "^1.1.11",
