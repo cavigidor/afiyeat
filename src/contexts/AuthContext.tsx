@@ -40,6 +40,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
+    }).catch((err) => {
+      // CP21: a failed session check must not leave the app loading forever. Continue signed out
+      // (browsing still works; signing in again recovers) unless the auth listener answers first.
+      console.error('Session check failed:', err);
+      if (resolved) return;
+      resolved = true;
+      setSignedImageAccount(null);
+      setSession(null);
+      setUser(null);
+      setLoading(false);
     });
 
     return () => { resolved = true; subscription.unsubscribe(); };

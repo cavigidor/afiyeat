@@ -10,6 +10,10 @@ import { demoFixtures, DEMO_BASE_URL, DEMO_USER } from './fixtures';
 import { demoImage } from './images';
 import { installFakeMapKit } from './fakeMapKit';
 import { demoNetwork, installLoadingPreview, networkFails, requestLatency, uploadLatency, wait } from './loadingPreview';
+import { installLaunchPreview, simulateLaunchSession } from './launchPreview';
+
+// CP21A: before anything renders - the simulated native launch screen and the launch settings.
+installLaunchPreview();
 import { demoApplePlaces, DEMO_COMMUNITY_LISTS, DEMO_COMMUNITY_PLACES } from './places';
 
 const DB_KEY = 'afiyeat-demo-db-v1';
@@ -94,6 +98,7 @@ export const supabase = createClient<Database>(DEMO_BASE_URL, 'demo-anon-key', {
   global: { fetch: demoFetch as typeof fetch },
   realtime: { transport: NoSocket as unknown as typeof WebSocket },
 });
+simulateLaunchSession(supabase as never);
 
 // Storage: images load through <img src>, which no fetch hook can answer, so signing returns a data
 // URL - the uploaded picture itself, or a generated placeholder for fixture paths.

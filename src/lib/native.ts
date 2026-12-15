@@ -27,6 +27,8 @@ export const isNative = (): boolean => Capacitor.isNativePlatform();
  * instead of uncovering an empty shell that then fills in.
  */
 export async function hideSplashScreen(): Promise<void> {
+  // Demo only (CP21A launch preview): the simulated native launch screen listens for this.
+  if (import.meta.env.VITE_DEMO === '1') window.dispatchEvent(new Event('afiyeat-demo-splash-hide'));
   if (!isNative()) return;
   try {
     const { SplashScreen } = await import('@capacitor/splash-screen');

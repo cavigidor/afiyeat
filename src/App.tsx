@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { configureStatusBar, hideSplashScreen } from "@/lib/native";
+import { LaunchReveal, launchRevealEnabled } from "@/components/layout/LaunchReveal";
 import { useAuth } from "@/contexts/AuthContext";
 import { claimPendingReferral, readPendingReferral, type ReferrerInfo } from "@/lib/passport";
 import { InvitedByDialog } from "@/components/passport/InvitedByDialog";
@@ -191,6 +192,12 @@ function ReferralClaimer() {
 }
 
 function NativeLaunchGate() {
+  // CP21: the opening reveal hands over from the native launch screen itself (preview only for now).
+  if (launchRevealEnabled()) return <LaunchReveal />;
+  return <SplashUntilReady />;
+}
+
+function SplashUntilReady() {
   const { loading } = useAuth();
 
   // Failsafe: a hung session check must never strand someone on the splash

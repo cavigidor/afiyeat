@@ -7,6 +7,7 @@
 //   npm run design:preview -- --guest      open signed out, on Afiyeat Picks (CP17 guest browsing)
 //   npm run design:preview -- --home       open signed out, on the public homepage (CP19)
 //   npm run design:preview -- --loading    CP20 loading states with a simulated network (Fast/Normal/Slow/Offline)
+//   npm run design:preview -- --launch     CP21A opening animation preview (cold launch, session, appearance)
 //
 // The demo runs on invented demo data with an in-browser fake backend: it never talks to Afiyeat's
 // servers and writes nothing outside your browser's local storage. Light / dark follow your Mac's
@@ -40,10 +41,12 @@ http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
   createReadStream(file).pipe(res);
 }).listen(PORT, '127.0.0.1', () => {
-  const url = flag('--loading') ? `http://127.0.0.1:${PORT}/?reset&loading#/explore`
+  const url = flag('--launch') ? `http://127.0.0.1:${PORT}/?reset&launch#/`
+    : flag('--loading') ? `http://127.0.0.1:${PORT}/?reset&loading#/explore`
     : flag('--home') ? `http://127.0.0.1:${PORT}/?reset&guest#/`
     : flag('--guest') ? `http://127.0.0.1:${PORT}/?reset&guest#/picks` : `http://127.0.0.1:${PORT}/?reset#/explore`;
   console.log(`\n✔ Afiyeat preview: ${url}`);
+  if (flag('--launch')) console.log('  Use the dark panel (bottom right): Replay cold launch, account, session check, appearance, Reduce Motion.');
   if (flag('--loading')) console.log('  Use the dark panel (bottom left) to pick a simulated network: Fast, Normal, Slow or Offline.');
   if (flag('--guest') || flag('--home')) console.log('  Signed out. Sign in with any password to continue as the demo user.');
   console.log('  Demo data only. Dark mode follows your Mac\'s appearance. Ctrl+C to stop.\n');

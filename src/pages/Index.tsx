@@ -7,6 +7,7 @@ import { Seo } from '@/components/Seo';
 import { CollectionCard } from '@/components/picks/OfficialCollections';
 import { useAuth } from '@/contexts/AuthContext';
 import { isNative } from '@/lib/native';
+import { launchRevealEnabled } from '@/components/layout/LaunchReveal';
 import { HOME_PATH } from '@/lib/navigation';
 import { fetchGuestCollections, GUEST_HOME, guestKeys } from '@/lib/guest';
 import { ALL_PRESETS } from '@/lib/listPresets';
@@ -53,7 +54,8 @@ export default function Index() {
 
   // The native app opens on "/": redirect during render (not in an effect) so a cold launch never flashes
   // this page. Signed in -> Explore; signed out -> Afiyeat Picks (CP17).
-  if (isNative()) {
+  // (In the demo's launch preview, "/" behaves as on iPhone - see LaunchReveal.)
+  if (isNative() || launchRevealEnabled()) {
     if (loading) return null; // the native splash is still covering the webview
     return <Navigate to={user ? HOME_PATH : GUEST_HOME} replace />;
   }
