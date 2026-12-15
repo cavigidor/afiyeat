@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { hideSplashScreen } from '@/lib/native';
+import { hideSplashScreen, isNative } from '@/lib/native';
 import { DARK_BACKGROUND, LIGHT_BACKGROUND } from '@/lib/appearance';
 import logo from '@/assets/logo.png';
 
 /**
- * CP21 opening experience (app-rendered part; CP21A preview).
+ * CP21 opening experience (app-rendered part; on in the iPhone app since CP21B).
  *
- * Stage 1 is the native launch screen: a plain background in the system appearance (CP21B makes the
- * native side match). Stage 2 is this overlay, in exactly the same colour, so the hand-over is invisible:
+ * Stage 1 is the native launch screen: a plain background in the system appearance (LaunchBackground in
+ * ios/App/App/Assets.xcassets). Stage 2 is this overlay, in exactly the same colour, so the hand-over is invisible:
  * the original logo and wordmark fade in (~180 ms) - only if the app isn't ready almost at once.
  * Stage 3: as soon as the session check is done the overlay goes (a ~150 ms fade if the logo was showing,
  * otherwise at once), uncovering Explore or Afiyeat Picks with their CP20 loading states.
@@ -16,7 +16,8 @@ import logo from '@/assets/logo.png';
  * Never holds the app back: there is no minimum time; ready within SKIP_LOGO_MS means no logo at all.
  * Plays once per cold launch (module scope = one JavaScript start), so tab switches, returning from the
  * background and signing in never replay it. A session check that hangs or fails can't strand anyone:
- * the overlay leaves after MAX_HOLD_MS whatever happens. Reduce Motion: no fades.
+ * the overlay leaves after MAX_HOLD_MS whatever happens, and a stalled or failed check uncovers the
+ * recovery screen (SessionGate) with Retry. Reduce Motion: no fades.
  */
 export const SKIP_LOGO_MS = 150;
 export const REVEAL_MS = 180;
@@ -30,11 +31,12 @@ let playedThisLaunch = false;
 export function __resetLaunchForTests() { playedThisLaunch = false; }
 
 /**
- * Whether the opening reveal runs. CP21A: only in the click-through demo's launch preview, so the app's
- * current launch is unchanged until the native side (CP21B) is approved. VITE_DEMO is a build-time
- * constant, so other builds compile this to `false`.
+ * Whether the opening reveal runs: in the iPhone app (CP21B), and in the click-through demo's launch
+ * preview. Not on the website. VITE_DEMO is a build-time constant, so the demo branch is compiled out
+ * of other builds.
  */
 export function launchRevealEnabled(): boolean {
+  if (isNative()) return true;
   return import.meta.env.VITE_DEMO === '1' ? demoLaunchPreviewOn() : false;
 }
 function demoLaunchPreviewOn(): boolean {
@@ -52,10 +54,12 @@ function report(stage: LaunchStage) {
 }
 
 export function LaunchReveal() {
-  const { loading } = useAuth();
+  const { sessionCheck } = useAuth();
   const [stage, setStage] = useState<LaunchStage>(() => (playedThisLaunch ? 'app' : 'blank'));
   const [shown, setShown] = useState(false); // logo opacity target
-  const ready = !loading;
+  // Ready to leave: the session is known - or the check stalled or failed, in which case what's
+  // uncovered is the recovery screen (SessionGate), never a blank page.
+  const ready = sessionCheck !== 'checking';
   const reduce = useRef(reducedMotion());
   const startedHere = useRef(false);
 
@@ -65,10 +69,12 @@ export function LaunchReveal() {
     playedThisLaunch = true;
     startedHere.current = true;
     report('blank');
-    // After this overlay has painted, the native launch screen can go: the colours match.
-    const raf = requestAnimationFrame(() => void hideSplashScreen());
+    // Once this overlay has actually been painted (two frames: rendered, then on screen), the native
+    // launch screen can go: the colours match, so nothing visible changes.
+    let raf2 = 0;
+    const raf = requestAnimationFrame(() => { raf2 = requestAnimationFrame(() => void hideSplashScreen()); });
     const failsafe = window.setTimeout(() => setStage((s) => (s === 'app' ? s : 'app')), MAX_HOLD_MS);
-    return () => { cancelAnimationFrame(raf); window.clearTimeout(failsafe); };
+    return () => { cancelAnimationFrame(raf); cancelAnimationFrame(raf2); window.clearTimeout(failsafe); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

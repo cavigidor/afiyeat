@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { configureStatusBar, hideSplashScreen } from "@/lib/native";
 import { LaunchReveal, launchRevealEnabled } from "@/components/layout/LaunchReveal";
+import { SessionGate } from "@/components/auth/SessionGate";
 import { useAuth } from "@/contexts/AuthContext";
 import { claimPendingReferral, readPendingReferral, type ReferrerInfo } from "@/lib/passport";
 import { InvitedByDialog } from "@/components/passport/InvitedByDialog";
@@ -192,7 +193,7 @@ function ReferralClaimer() {
 }
 
 function NativeLaunchGate() {
-  // CP21: the opening reveal hands over from the native launch screen itself (preview only for now).
+  // CP21: in the iPhone app the opening reveal hands over from the native launch screen itself.
   if (launchRevealEnabled()) return <LaunchReveal />;
   return <SplashUntilReady />;
 }
@@ -246,6 +247,9 @@ const App = () => {
           <NotificationTapRouter />
           {/* Drops cached data and remounts everything below when the
               signed-in account changes - see AccountBoundary.tsx. */}
+          {/* CP21B: a stalled or failed launch session check shows a recovery screen with Retry here,
+              instead of the app - never a blank page, never a sign-out. */}
+          <SessionGate>
           <AccountBoundary>
             {/* New Apple/Google accounts pick a username and accept the
                 Terms here before anything else - see AccountSetupGate. */}
@@ -262,6 +266,7 @@ const App = () => {
             <AnimatedRoutes />
             </AccountSetupGate>
           </AccountBoundary>
+          </SessionGate>
         </Router>
       </TooltipProvider>
       </AccountSetupProvider>

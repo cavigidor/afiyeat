@@ -11,6 +11,21 @@ import CryptoKit
 class AfiyeatBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(AfiyeatAuthPlugin())
+        applyLaunchBackground()
+    }
+
+    /// CP21: the web view, its scroll view (rubber-band overscroll) and the area behind them use the same
+    /// dynamic colour as the launch screen - paper #FCFAF5 in light mode, #121412 in dark. Named colours
+    /// re-resolve when the system appearance changes, so this follows light/dark while the app runs.
+    /// Runs after Capacitor has set up the web view (capacitorDidLoad), replacing its default
+    /// systemBackground. A non-opaque web view shows this colour - never white - until the page has
+    /// painted its first frame.
+    private func applyLaunchBackground() {
+        let background = UIColor(named: "LaunchBackground") ?? .systemBackground
+        view.backgroundColor = background
+        webView?.isOpaque = false
+        webView?.backgroundColor = background
+        webView?.scrollView.backgroundColor = background
     }
 }
 

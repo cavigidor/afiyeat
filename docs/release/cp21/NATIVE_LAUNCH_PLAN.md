@@ -38,3 +38,11 @@ the current system appearance, so the reveal can be switched on for the iPhone a
    - rubber-band overscroll at the top and bottom in both appearances.
 
 No other native code, plugins or project settings need to change.
+
+## CP21B — implemented
+
+Steps 1–5 are done on `cp21/native-launch`: the LaunchBackground colour asset, a plain launch storyboard (Splash.imageset removed), the window/view/web view/overscroll backgrounds, no static colours in capacitor.config.ts, and LaunchReveal on when `isNative()`. The splash is hidden after two animation frames (the reveal overlay has actually been painted).
+
+Session recovery: AuthContext reports `sessionCheck` (checking / ready / stalled / failed). A returned error, a rejection or a throw is `failed`; no answer after 4 s is `stalled`. Neither signs out or discards the stored session, and `loading` stays true. SessionGate (inside the router, after the link and notification routers) shows a recovery screen with Try again in place of the app. Late valid answers are accepted.
+
+Step 6 (`npx cap sync ios`, an Xcode build and an on-device check) is pending: there is no Xcode in the build environment. It belongs with the cumulative iPhone test.

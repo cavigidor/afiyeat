@@ -1,30 +1,35 @@
 /**
- * CP21A opening reveal: no logo when the app is ready at once, an opacity-only reveal (~180 ms) when it
+ * CP21 opening reveal: no logo when the app is ready at once, an opacity-only reveal (~180 ms) when it
  * isn't, leaving as soon as the session check is done (no minimum time), once per cold launch, Reduce
- * Motion, a failsafe for hung checks, the same background as the native launch screen, a failed session
- * check that continues signed out, and the preview staying out of production.
+ * Motion, a failsafe for hung checks, the same background as the native launch screen, on in the iPhone
+ * app (CP21B) and off on the website, and the preview controls staying out of production.
+ * Session failures and the recovery screen: tests/sessionRecovery.test.tsx.
  */
 import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ auth: { user: null as { id: string } | null, loading: true }, hide: vi.fn(), reduce: false, getSession: vi.fn() }));
+const h = vi.hoisted(() => ({
+  auth: { user: null as { id: string } | null, loading: true, sessionCheck: undefined as string | undefined },
+  hide: vi.fn(), reduce: false, native: false,
+}));
 vi.mock('@/contexts/AuthContext', async (orig) => {
   const real = await orig<typeof import('@/contexts/AuthContext')>();
-  return { ...real, useAuth: () => h.auth };
+  return { ...real, useAuth: () => ({ ...h.auth, sessionCheck: h.auth.sessionCheck ?? (h.auth.loading ? 'checking' : 'ready') }) };
 });
-vi.mock('@/lib/native', async (orig) => ({ ...(await orig<typeof import('@/lib/native')>()), hideSplashScreen: h.hide, isNative: () => false }));
+vi.mock('@/lib/native', async (orig) => ({ ...(await orig<typeof import('@/lib/native')>()), hideSplashScreen: h.hide, isNative: () => h.native }));
 
 import { EXIT_MS, LaunchReveal, launchRevealEnabled, MAX_HOLD_MS, REVEAL_MS, SKIP_LOGO_MS, __resetLaunchForTests } from '@/components/layout/LaunchReveal';
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
   __resetLaunchForTests();
-  h.auth = { user: null, loading: true };
+  h.auth = { user: null, loading: true, sessionCheck: undefined };
+  h.native = false;
   h.hide.mockReset();
   h.reduce = false;
   vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({
@@ -45,7 +50,7 @@ describe('the opening reveal', () => {
     expect(overlay()?.getAttribute('data-stage')).toBe('blank');
     expect(logoOpacity()).toBe('0');
     advance(SKIP_LOGO_MS - 50);
-    h.auth = { user: { id: 'me' }, loading: false };
+    h.auth = { user: { id: 'me' }, loading: false, sessionCheck: undefined };
     r.rerender(<LaunchReveal />);
     expect(overlay()).toBeNull(); // gone at once, no fade to wait for
   });
@@ -58,7 +63,7 @@ describe('the opening reveal', () => {
     expect(logo.style.transition).toBe(`opacity ${REVEAL_MS}ms ease-out`);
     expect(logo.style.transform).toBe('');
     expect(logoOpacity()).toBe('1');
-    h.auth = { user: { id: 'me' }, loading: false };
+    h.auth = { user: { id: 'me' }, loading: false, sessionCheck: undefined };
     r.rerender(<LaunchReveal />);
     expect(overlay()?.getAttribute('data-stage')).toBe('leaving');
     expect((overlay() as HTMLElement).style.opacity).toBe('0');
@@ -89,16 +94,33 @@ describe('the opening reveal', () => {
     advance(SKIP_LOGO_MS + 20);
     expect(screen.getByTestId('launch-logo').style.transition).toBe('none');
     expect(logoOpacity()).toBe('1');
-    h.auth = { user: null, loading: false };
+    h.auth = { user: null, loading: false, sessionCheck: undefined };
     r.rerender(<LaunchReveal />);
     expect(overlay()).toBeNull();
   });
 
-  it('hands over from the native launch screen right after its first frame, not when the app is ready', () => {
+  it('hands over from the native launch screen once its own first frame is on screen (two frames), not when the app is ready', () => {
     render(<LaunchReveal />);
     expect(h.hide).not.toHaveBeenCalled();
-    advance(20);
+    advance(17); // first frame: rendered
+    expect(h.hide).not.toHaveBeenCalled();
+    advance(17); // second frame: painted
     expect(h.hide).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stalled or failed session check uncovers the recovery screen instead of holding the logo', () => {
+    for (const check of ['stalled', 'failed']) {
+      __resetLaunchForTests();
+      const r = render(<LaunchReveal />);
+      advance(SKIP_LOGO_MS + 20);
+      expect(overlay()?.getAttribute('data-stage')).toBe('logo');
+      h.auth = { user: null, loading: true, sessionCheck: check };
+      r.rerender(<LaunchReveal />);
+      advance(EXIT_MS);
+      expect(overlay()).toBeNull();
+      r.unmount();
+      h.auth = { user: null, loading: true, sessionCheck: undefined };
+    }
   });
 
   it('a session check that never finishes can\'t strand anyone on the logo', () => {
@@ -111,11 +133,11 @@ describe('the opening reveal', () => {
 
   it('plays once per cold launch: tab switches, sign-in and remounts never replay it', () => {
     const r = render(<LaunchReveal />);
-    h.auth = { user: null, loading: false };
+    h.auth = { user: null, loading: false, sessionCheck: undefined };
     r.rerender(<LaunchReveal />);
     expect(overlay()).toBeNull();
     r.unmount();
-    h.auth = { user: { id: 'me' }, loading: true }; // e.g. signing in
+    h.auth = { user: { id: 'me' }, loading: true, sessionCheck: undefined }; // e.g. signing in
     render(<LaunchReveal />);
     expect(overlay()).toBeNull();
   });
@@ -133,11 +155,11 @@ describe('where the app opens', () => {
         <MemoryRouter initialEntries={['/']}><Routes><Route path="/" element={<Index />} /><Route path="*" element={<Where />} /></Routes></MemoryRouter>
       </QueryClientProvider></HelmetProvider>,
     );
-    h.auth = { user: { id: 'me' }, loading: false };
+    h.auth = { user: { id: 'me' }, loading: false, sessionCheck: undefined };
     let r = open();
     expect(screen.getByTestId('where').textContent).toBe('/explore');
     r.unmount();
-    h.auth = { user: null, loading: false };
+    h.auth = { user: null, loading: false, sessionCheck: undefined };
     r = open();
     expect(screen.getByTestId('where').textContent).toBe('/picks');
     r.unmount();
@@ -145,8 +167,12 @@ describe('where the app opens', () => {
   });
 });
 
-describe('the preview stays in the demo', () => {
-  it('outside the demo build the reveal is off (the current launch is unchanged until CP21B)', () => {
+describe('where the reveal runs', () => {
+  it('on in the iPhone app; off on the website; the demo only with its preview on', () => {
+    h.native = true;
+    expect(launchRevealEnabled()).toBe(true);
+    h.native = false;
+    expect(launchRevealEnabled()).toBe(false);
     localStorage.setItem('afiyeat-demo-launch-preview', '1');
     expect(launchRevealEnabled()).toBe(false);
     vi.stubEnv('VITE_DEMO', '1');
@@ -159,25 +185,5 @@ describe('the preview stays in the demo', () => {
   it('only the demo client imports the launch preview controls and simulations', () => {
     const importers = execSync("grep -rl \"demo/launchPreview\\|from './launchPreview'\" src || true").toString().trim().split('\n').filter(Boolean);
     expect(importers).toEqual(['src/demo/demoClient.ts']);
-  });
-});
-
-describe('a failed session check', () => {
-  it('ends loading and continues signed out instead of hanging', async () => {
-    vi.useRealTimers();
-    vi.resetModules();
-    vi.doUnmock('@/contexts/AuthContext');
-    vi.doMock('@/integrations/supabase/client', () => ({
-      supabase: { auth: {
-        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
-        getSession: () => Promise.reject(new Error('storage unavailable')),
-      } },
-    }));
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { AuthProvider, useAuth } = await import('@/contexts/AuthContext');
-    const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.user).toBeNull();
-    vi.doUnmock('@/integrations/supabase/client');
   });
 });

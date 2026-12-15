@@ -7,7 +7,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // CP21: the window behind everything matches the launch screen (light/dark, dynamic), so no
+        // white shows between the launch screen and the app's first frame.
+        window?.backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
         return true
     }
 

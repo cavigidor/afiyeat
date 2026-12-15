@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { releaseThisDevice } from '@/lib/pushPermission';
@@ -6,10 +6,25 @@ import { clearSocialAuthLeftovers } from '@/lib/socialAuth/socialAuth';
 import { setSignedImageAccount } from '@/lib/storage';
 import { clearApplePlaceMemory } from '@/lib/appleMaps';
 
+/**
+ * CP21B: where the launch session check stands.
+ * - checking: asking (the stored session is read and, if needed, refreshed)
+ * - ready: answered - signed in, or genuinely signed out
+ * - stalled: no answer after SESSION_STALL_MS (still listening: a late answer is accepted)
+ * - failed: the check failed (offline, server unreachable). Not the same as signed out: nothing is
+ *   signed out or discarded, and Retry asks again.
+ * `loading` stays true until `ready`, so nothing treats a failure as "signed out" and nothing private
+ * renders before the session is known.
+ */
+export type SessionCheck = 'checking' | 'ready' | 'stalled' | 'failed';
+export const SESSION_STALL_MS = 4000;
+
 interface AuthContextType {
   user: User | null;
   session: Session | null;
   loading: boolean;
+  sessionCheck: SessionCheck;
+  retrySessionCheck: () => void;
   signUp: (email: string, password: string, username: string) => Promise<{ error: Error | null }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
@@ -20,40 +35,65 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [sessionCheck, setSessionCheck] = useState<SessionCheck>('checking');
+  // An authoritative answer has been applied (from the check or a later auth event).
+  const answered = useRef(false);
+  const attempt = useRef(0);
+  const live = useRef(true);
+
+  const applySession = useCallback((next: Session | null) => {
+    if (!live.current) return;
+    answered.current = true;
+    setSignedImageAccount(next?.user.id ?? null);
+    setSession(next);
+    setUser(next?.user ?? null);
+    setSessionCheck('ready');
+  }, []);
+
+  /** Ask for the session. Handles answers, returned errors, rejections and checks that never finish. */
+  const runCheck = useCallback(() => {
+    const id = ++attempt.current;
+    if (!answered.current) setSessionCheck('checking');
+    const stall = window.setTimeout(() => {
+      if (live.current && !answered.current && attempt.current === id) setSessionCheck('stalled');
+    }, SESSION_STALL_MS);
+    let pending: ReturnType<typeof supabase.auth.getSession>;
+    try { pending = supabase.auth.getSession(); } catch (err) { pending = Promise.reject(err); }
+    pending.then(
+      ({ data, error }) => {
+        window.clearTimeout(stall);
+        if (answered.current) return; // an auth event already answered
+        if (data?.session) return applySession(data.session); // valid, even if it arrives late
+        if (error) {
+          // e.g. the stored session couldn't be refreshed while offline: not a sign-out.
+          console.error('Session check failed:', error);
+          if (live.current && attempt.current === id) setSessionCheck('failed');
+          return;
+        }
+        applySession(null); // genuinely signed out
+      },
+      (err) => {
+        window.clearTimeout(stall);
+        console.error('Session check failed:', err);
+        if (live.current && !answered.current && attempt.current === id) setSessionCheck('failed');
+      },
+    );
+  }, [applySession]);
 
   useEffect(() => {
-    let resolved = false;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        resolved = true;
-        setSignedImageAccount(session?.user.id ?? null);
-        setSession(session);
-        setUser(session?.user ?? null);
-        setLoading(false);
-      }
-    );
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (resolved) return;
-      setSignedImageAccount(session?.user.id ?? null);
-      setSession(session);
-      setUser(session?.user ?? null);
-      setLoading(false);
-    }).catch((err) => {
-      // CP21: a failed session check must not leave the app loading forever. Continue signed out
-      // (browsing still works; signing in again recovers) unless the auth listener answers first.
-      console.error('Session check failed:', err);
-      if (resolved) return;
-      resolved = true;
-      setSignedImageAccount(null);
-      setSession(null);
-      setUser(null);
-      setLoading(false);
+    live.current = true;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
+      // The initial event can carry "no session" when restoring the stored one merely failed
+      // (offline); only the check decides that. Any real session it carries is accepted.
+      if (event === 'INITIAL_SESSION' && !next) return;
+      applySession(next);
     });
+    runCheck();
+    return () => { live.current = false; subscription.unsubscribe(); };
+  }, [applySession, runCheck]);
 
-    return () => { resolved = true; subscription.unsubscribe(); };
-  }, []);
+  const loading = sessionCheck !== 'ready';
+  const retrySessionCheck = useCallback(() => { if (!answered.current) runCheck(); }, [runCheck]);
 
   const signUp = async (email: string, password: string, username: string) => {
     const redirectUrl = `${window.location.origin}/`;
@@ -93,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, sessionCheck, retrySessionCheck, signUp, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   );

@@ -5,7 +5,7 @@
 // - shows a labelled, simulated native launch screen (Stage 1) until the app hands over, as the iPhone's
 //   launch screen would;
 // - labels the app-rendered reveal (Stage 2) while it's on screen;
-// - simulates the session check (fast / normal / slow / failed), the appearance (light / dark) and
+// - simulates the session check (fast / normal / slow / failed / no answer), the appearance (light / dark) and
 //   Reduce Motion, signed in or out;
 // - replays a cold launch (a real page reload: the JavaScript starts again), and simulates returning
 //   from the background (which must not replay anything).
@@ -18,9 +18,9 @@ const K = {
   reduce: 'afiyeat-demo-launch-reduce-motion',
   signedOut: 'afiyeat-demo-signed-out',
 };
-type Session = 'fast' | 'normal' | 'slow' | 'failed';
+type Session = 'fast' | 'normal' | 'slow' | 'failed' | 'hang';
 type Look = 'light' | 'dark';
-const SESSION_MS: Record<Session, number> = { fast: 0, normal: 450, slow: 2500, failed: 900 };
+const SESSION_MS: Record<Session, number> = { fast: 0, normal: 450, slow: 2500, failed: 900, hang: 0 };
 const LIGHT = '#FCFAF5';
 const DARK = '#121412';
 
@@ -28,7 +28,7 @@ const get = (k: string) => { try { return localStorage.getItem(k); } catch { ret
 const set = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* memory only */ } };
 
 export const launchPreviewOn = () => get(K.on) === '1';
-const session = (): Session => { const v = get(K.session); return v === 'fast' || v === 'slow' || v === 'failed' ? v : 'normal'; };
+const session = (): Session => { const v = get(K.session); return v === 'fast' || v === 'slow' || v === 'failed' || v === 'hang' ? v : 'normal'; };
 const look = (): Look => (get(K.appearance) === 'dark' ? 'dark' : 'light');
 const reduceMotion = () => get(K.reduce) === '1';
 const signedIn = () => get(K.signedOut) !== '1';
@@ -81,29 +81,36 @@ export function installLaunchPreview() {
 }
 
 /**
- * The session check the app makes on launch, slowed or failed as chosen. Supabase answers it two ways -
- * getSession() and auth events from restoring the stored session - so both are held back until the
- * simulated check finishes (or dropped if it fails). Anything after launch is untouched.
+ * The session check the app makes on launch, slowed, failed or hung as chosen. Supabase answers it two
+ * ways - getSession() and auth events from restoring the stored session - so both are held back until
+ * the simulated check finishes (or dropped while it is failing). Failed: the first check fails, as when
+ * offline; Hang: the first check never answers. In both, Try again on the recovery screen asks again and
+ * that succeeds (the connection is back). Anything after launch is untouched.
  */
 export function simulateLaunchSession(client: SupabaseClient) {
   if (!launchPreviewOn()) return;
   const s = session();
   const delay = SESSION_MS[s];
+  const troubled = s === 'failed' || s === 'hang';
   const auth = client.auth;
   const getSession = auth.getSession.bind(auth);
   const onChange = auth.onAuthStateChange.bind(auth);
   const settled = new Promise<void>((r) => setTimeout(r, delay));
   let launchDone = false;
-  void settled.then(() => { launchDone = true; if (s === 'failed') stamp('sessionFailed'); });
+  let calls = 0;
+  if (!troubled) void settled.then(() => { launchDone = true; });
   auth.getSession = (async () => {
+    calls += 1;
     if (launchDone) return getSession();
+    if (troubled && calls > 1) { launchDone = true; stamp('retried'); return getSession(); } // Try again
+    if (s === 'hang') { stamp('sessionHang'); return new Promise<never>(() => {}); }
     await settled;
-    if (s === 'failed') throw new Error('Session check failed (simulated by the demo)');
+    if (s === 'failed') { stamp('sessionFailed'); throw new Error('Session check failed (simulated by the demo)'); }
     return getSession();
   }) as typeof auth.getSession;
   auth.onAuthStateChange = ((cb: Parameters<typeof auth.onAuthStateChange>[0]) => onChange((event, sess) => {
     if (launchDone) return cb(event, sess);
-    if (s === 'failed') return undefined; // during a failing launch check, nothing else answers either
+    if (troubled) return undefined; // while the launch check is failing, nothing else answers either
     void settled.then(() => cb(event, sess));
     return undefined;
   })) as typeof auth.onAuthStateChange;
@@ -118,7 +125,9 @@ function paintTimeline() {
   const lines = [
     `Native launch (simulated): 0–${marks.nativeEnd ?? '…'} ms`,
     marks.logo !== undefined ? `Logo shown at ${marks.logo} ms` : marks.app !== undefined ? 'Logo skipped (the app was ready at once)' : 'Logo: waiting…',
-    marks.sessionFailed !== undefined ? `Session check failed at ${marks.sessionFailed} ms → continues signed out` : '',
+    marks.sessionFailed !== undefined ? `Session check failed at ${marks.sessionFailed} ms → recovery screen (nothing signed out)` : '',
+    marks.sessionHang !== undefined ? 'Session check not answering → recovery screen after 4 s' : '',
+    marks.retried !== undefined ? `Try again at ${marks.retried} ms → session restored` : '',
     marks.app !== undefined ? `In the app at ${marks.app} ms` : '',
     marks.returned !== undefined ? `Returned from background at ${marks.returned} ms: no replay` : '',
   ].filter(Boolean);
@@ -191,7 +200,10 @@ function panel() {
   if (marks.app === undefined) {
     show(false);
     window.addEventListener('afiyeat-launch-stage', (e) => {
-      if ((e as CustomEvent<{ stage: string }>).detail.stage === 'app' && !userHid) show(true);
+      if ((e as CustomEvent<{ stage: string }>).detail.stage !== 'app' || userHid) return;
+      // Not over the recovery screen either: it stays folded until Try again has worked.
+      const open = () => { if (document.querySelector('[data-testid=session-recovery]')) setTimeout(open, 300); else show(true); };
+      setTimeout(open, 50);
     });
   }
   toggle.style.flex = '0';
@@ -219,7 +231,7 @@ function panel() {
         for (const k of Object.keys(localStorage)) if (/^sb-.*-auth-token$/.test(k)) set(k, null);
       } else set(K.signedOut, null);
     }),
-    segmented<Session>('Session check', [['fast', 'Fast'], ['normal', 'Normal'], ['slow', 'Slow'], ['failed', 'Failed']], session, (v) => set(K.session, v)),
+    segmented<Session>('Session check', [['fast', 'Fast'], ['normal', 'Normal'], ['slow', 'Slow'], ['failed', 'Failed'], ['hang', 'No answer']], session, (v) => set(K.session, v)),
     segmented<Look>('Appearance', [['light', 'Light'], ['dark', 'Dark']], look, (v) => set(K.appearance, v)),
     segmented<'off' | 'on'>('Reduce Motion', [['off', 'Motion'], ['on', 'Reduce Motion']], () => (reduceMotion() ? 'on' : 'off'), (v) => set(K.reduce, v === 'on' ? '1' : null)),
   );
