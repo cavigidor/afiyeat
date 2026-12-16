@@ -1,3 +1,10 @@
+import { useListSelection } from '@/hooks/useListSelection';
+import { useScreenVisible } from '@/lib/screenQuery';
+import { BulkListActions, SelectableListItems, SelectListButton } from '@/components/lists/BulkListActions';
+import { LocationFilter } from '@/components/lists/LocationFilter';
+import { matchesListLocation, normalizeLocation } from '@/lib/listLocation';
+import { confirmSelectedRows } from '@/lib/copySelectedItems';
+import { fetchListPages } from '@/lib/listPages';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useQuery } from '@/lib/screenQuery';
@@ -10,7 +17,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { withApplePlaceDetails } from '@/lib/appleMaps';
+import { withApplePlaceDetails, type AppleFilled } from '@/lib/appleMaps';
 import { Plus, Check, Clock, Search, FileDown, Pencil, ChevronLeft, Dices } from 'lucide-react';
 import { ListGlyph, MY_RESTAURANTS_GLYPH } from '@/components/lists/v2/ListGlyph';
 import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
@@ -38,7 +45,10 @@ import { NearMeButton } from '@/components/shared/NearMeButton';
 interface Restaurant {
   id: string;
   name: string;
+  updated_at?: string | null;
   address: string | null;
+  appleFilled?: AppleFilled;
+  countryCode?: string | null;
   latitude: number | null;
   longitude: number | null;
   rating: number | null;
@@ -60,18 +70,12 @@ interface Folder {
 }
 
 async function fetchMyRestaurants(userId: string): Promise<Restaurant[]> {
-  const { data, error } = await supabase
+  const rows = await fetchListPages((first, last) => supabase
     .from('restaurants')
-    .select(`
-      *,
-      images:restaurant_images(image_url, id)
-    `)
+    .select('*, images:restaurant_images(image_url, id)')
     .eq('user_id', userId)
-    .order('created_at', { ascending: false });
-
-  if (error) throw error;
-  // Apple-saved places store only their Apple ID; fill in address and pin.
-  return withApplePlaceDetails(data || []);
+    .order('created_at', { ascending: false }).order('id').range(first, last));
+  return withApplePlaceDetails(rows);
 }
 
 async function fetchMyFolders(userId: string): Promise<Folder[]> {
@@ -97,6 +101,8 @@ export default function MyList() {
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [selectedPriceLevel, setSelectedPriceLevel] = useState<number[]>([0]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [locationQuery, setLocationQuery] = useState('');
+  const screenVisible = useScreenVisible();
   const [sortBy, setSortBy] = useState<RestaurantSortBy>('name');
   const [viewMode, setViewMode] = useViewMode('mylist');
   // The open detail sheet tracks the place by id and reads it from the live
@@ -189,6 +195,7 @@ export default function MyList() {
       restaurantsWithFolders
         .filter((r) => !selectedFolder || (r.folder_ids || []).includes(selectedFolder))
         .filter((r) => priceFilter === 0 || r.price_level === priceFilter)
+        .filter((r) => matchesListLocation(r, locationQuery))
         .filter((r) => {
           if (!searchQuery.trim()) return true;
           const q = searchQuery.toLowerCase();
@@ -206,7 +213,7 @@ export default function MyList() {
               return a.name.localeCompare(b.name);
           }
         }),
-    [restaurantsWithFolders, selectedFolder, priceFilter, searchQuery, sortBy],
+    [restaurantsWithFolders, selectedFolder, priceFilter, searchQuery, sortBy, locationQuery],
   );
   const toGoList = useMemo(
     () => filteredRestaurants.filter((r) => r.status === 'to_go'),
@@ -217,6 +224,11 @@ export default function MyList() {
     [filteredRestaurants],
   );
   const currentList = activeTab === 'to_go' ? toGoList : wentToList;
+  const selectionScope = JSON.stringify([user?.id, activeTab, selectedFolder, priceFilter, searchQuery, normalizeLocation(locationQuery)]);
+  const selection = useListSelection({
+    scope: selectionScope, available: !!user && phase === 'ready' && !refreshFailed && !modifyMode && screenVisible,
+    active: currentList, all: filteredRestaurants,
+  });
 
   const visit = useRef(0);
   useEffect(() => () => { ++visit.current; }, [user?.id]);
@@ -287,7 +299,7 @@ export default function MyList() {
     <div className="min-h-screen bg-background">
       <Navbar />
 
-      <main className="container pt-4 sm:pt-8 pb-24 md:pb-8 px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
+      <main className={`container pt-4 sm:pt-8 px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-6 ${selection.enabled ? "pb-48 md:pb-28" : "pb-24 md:pb-8"}`}>
         {/* CP16: the same header as every other list - back to Lists, the list's glyph, its name and a
             summary line, with icon actions (44 pt) on the right. */}
         <div className="space-y-1">
@@ -297,7 +309,9 @@ export default function MyList() {
               Lists
             </Button>
             <div className="flex shrink-0 items-center">
-              <Button variant="ghost" size="icon" aria-label="Surprise me from My Restaurants" onClick={() => setSurpriseOpen(true)}>
+              <SelectListButton active={selection.enabled} disabled={!selection.enabled && (phase !== "ready" || refreshFailed || modifyMode)}
+                onClick={() => selection.enabled ? selection.stop() : selection.start()} />
+              {!selection.enabled && <><Button variant="ghost" size="icon" aria-label="Surprise me from My Restaurants" onClick={() => setSurpriseOpen(true)}>
                 <Dices className="h-5 w-5" />
               </Button>
               <Button
@@ -317,7 +331,7 @@ export default function MyList() {
               <Button onClick={() => setAddDialogOpen(true)} className="ml-2 hidden md:inline-flex">
                 <Plus className="h-4 w-4 mr-2" />
                 Add place
-              </Button>
+              </Button></>}
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -407,6 +421,9 @@ export default function MyList() {
                   />
                 </div>
 
+                <div className="mb-3"><LocationFilter value={locationQuery} onChange={setLocationQuery}
+                  count={phase === 'ready' ? filteredRestaurants.length : null}
+                  usesApple={restaurants.some((item) => item.appleFilled?.address)} /></div>
                 {refreshFailed && <div className="mb-3"><StaleNotice onRetry={() => void restaurantsQuery.refetch()} /></div>}
                 <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'to_go' | 'went_to')}>
                   <TabsList className="mb-3 grid w-full grid-cols-2">
@@ -418,6 +435,7 @@ export default function MyList() {
                     </TabsTrigger>
                   </TabsList>
 
+                  {selection.enabled ? <SelectableListItems selection={selection} showLocation grid={viewMode !== 'list'} status={activeTab === 'to_go' ? 'To Go' : 'Been There'} /> : <>
                   <TabsContent value="to_go">
                     {loading ? (
                       viewMode === 'list' ? <RowsSkeleton rows={4} /> : <CardGridSkeleton count={3} />
@@ -426,7 +444,7 @@ export default function MyList() {
                     ) : toGoList.length === 0 ? (
                       <div className="text-center py-10 text-muted-foreground">
                         <Clock className="h-7 w-7 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
-                        <p className="type-body">No restaurants on your to-go list yet</p>
+                        <p className="type-body">{locationQuery ? 'No restaurants match this location' : 'No restaurants on your to-go list yet'}</p>
                         <Button className="mt-4" onClick={() => setAddDialogOpen(true)}>
                           <Plus className="h-4 w-4 mr-2" />
                           Add a place to try
@@ -480,7 +498,7 @@ export default function MyList() {
                     ) : wentToList.length === 0 ? (
                       <div className="text-center py-10 text-muted-foreground">
                         <Check className="h-7 w-7 mx-auto mb-2" strokeWidth={1.5} aria-hidden />
-                        <p className="type-body">You haven't been to any restaurants yet</p>
+                        <p className="type-body">{locationQuery ? 'No restaurants match this location' : "You haven't been to any restaurants yet"}</p>
                         <Button className="mt-4" onClick={() => setAddDialogOpen(true)}>
                           <Plus className="h-4 w-4 mr-2" />
                           Add a place you've been
@@ -518,7 +536,7 @@ export default function MyList() {
                         ))}
                       </div>
                     )}
-                  </TabsContent>
+                  </TabsContent></>}
                 </Tabs>
             </div>
 
@@ -528,7 +546,7 @@ export default function MyList() {
                 <div className="h-[250px] sm:h-[400px] lg:h-[500px] relative">
                   <>
                       <MapComponent
-                        restaurants={currentList}
+                        restaurants={selection.enabled ? selection.visible : currentList}
                         focusedRestaurantId={focusedRestaurantId}
                         onFocusRestaurant={setFocusedRestaurantId}
                         flyToRef={mapFlyToRef}
@@ -553,14 +571,17 @@ export default function MyList() {
 
       {/* Phones: one obvious, thumb-reachable way to add a place, sitting
           just above the tab bar. */}
-      <Button
+      {!selection.enabled && <Button
         onClick={() => setAddDialogOpen(true)}
         className="md:hidden fixed right-4 z-40 h-12 rounded-full px-5 shadow-lg active-press bottom-[calc(56px+env(safe-area-inset-bottom,0px)+16px)]"
         aria-label="Add place"
       >
         <Plus className="h-5 w-5 mr-1.5" />
         Add place
-      </Button>
+      </Button>}
+      {user && <BulkListActions key={selectionScope} selection={selection} viewer={user.id}
+        source={{ kind: 'restaurants', id: null, name: 'My Restaurants', icon: '🍽️', showNotes: true, showRating: true, showLocation: true }}
+        recheck={async (ids) => confirmSelectedRows(await fetchMyRestaurants(user.id), ids)} />}
 
       <AddRestaurantDialog
         defaultStatus={activeTab}

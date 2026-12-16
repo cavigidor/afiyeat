@@ -9,6 +9,7 @@
 //     ('to_go' / 'went_to'), no categories, photos or customization. Nothing breaks; customization says
 //     it needs the database update.
 import { supabase } from '@/integrations/supabase/client';
+import { fetchListPages } from '@/lib/listPages';
 import { withApplePlaceDetails } from '@/lib/appleMaps';
 import type { CustomList } from '@/components/lists/CreateListDialog';
 import type { CustomListItem } from '@/components/lists/AddCustomListItemDialog';
@@ -105,15 +106,19 @@ export async function fetchSharedList(listId: string): Promise<SharedListData | 
 
 /** Every item, with photos (V2), shaped for the list screens. */
 export async function fetchSharedItems(list: SharedList): Promise<SharedItem[]> {
-  const res: Res<Record<string, unknown>[]> = await db().from('shared_list_items').select('*').eq('list_id', list.id).order('created_at', { ascending: false });
-  if (res.error) throw res.error;
-  const rows = res.data ?? [];
+  const rows = await fetchListPages<Record<string, unknown> & { id: string }>((first, last) => db()
+    .from('shared_list_items').select('*').eq('list_id', list.id)
+    .order('created_at', { ascending: false }).order('id').range(first, last));
   let images: Record<string, { id: string; image_url: string }[]> = {};
   if (list.v2 && rows.length) {
-    const im: Res<{ id: string; item_id: string; image_url: string }[]> = await db().from('shared_list_item_images')
-      .select('id, item_id, image_url').eq('list_id', list.id).order('created_at', { ascending: true });
-    if (im.error && !missing(im.error)) throw im.error;
-    images = (im.data ?? []).reduce<typeof images>((m, r) => { (m[r.item_id] ||= []).push({ id: r.id, image_url: r.image_url }); return m; }, {});
+    try {
+      const photos = await fetchListPages<{ id: string; item_id: string; image_url: string }>((first, last) => db()
+        .from('shared_list_item_images').select('id, item_id, image_url').eq('list_id', list.id)
+        .order('created_at', { ascending: true }).order('id').range(first, last));
+      images = photos.reduce<typeof images>((m, r) => { (m[r.item_id] ||= []).push({ id: r.id, image_url: r.image_url }); return m; }, {});
+    } catch (error) {
+      if (!missing(error as Parameters<typeof missing>[0])) throw error;
+    }
   }
   const items: SharedItem[] = rows.map((r) => {
     const legacy = r.status === 'went_to' ? 'went_to' : 'to_go';
