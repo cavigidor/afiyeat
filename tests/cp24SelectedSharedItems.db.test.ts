@@ -72,6 +72,23 @@ describe('CP24 copy on the isolated database', () => {
     expect(await q("SELECT id FROM public.restaurants WHERE user_id=$1 AND notes='private note'", [A])).toHaveLength(25);
   });
 
+  it('reviews and copies owned folders on fresh grants without exposing another owner’s folder', async () => {
+    const ownFolder = id(280), foreignFolder = id(281);
+    await q("INSERT INTO public.folders(id,user_id,name,color) VALUES ($1,$3,'Owned category','#123456'),($2,$4,'Foreign category','#234567')", [ownFolder, foreignFolder, A, B]);
+    await q("UPDATE public.restaurants SET folder_ids=ARRAY[$1::uuid,$2::uuid] WHERE id=$3", [ownFolder, foreignFolder, restaurants[0]]);
+    await db.exec("REVOKE SELECT, UPDATE ON public.folders FROM authenticated; REVOKE UPDATE ON public.restaurants FROM authenticated;");
+    const options = { items: [restaurants[0]], request: id(282), name: 'Owned categories only' };
+    const plan = await review(options);
+    expect(plan.items[0].category_map).toEqual([{ name: 'Owned category', targetName: 'Owned category', targetId: null }]);
+    expect(await as(B, () => q('SELECT afiyeat_bulk.owned_restaurant_folder_names($1) AS names', [restaurants[0]]))).toEqual([{ names: [] }]);
+    const [privileges] = await q(`SELECT has_table_privilege('authenticated','public.folders','SELECT') AS folders,
+      has_table_privilege('authenticated','public.restaurants','UPDATE') AS restaurant_update,
+      has_function_privilege('anon','afiyeat_bulk.lock_owned_restaurants(uuid[])','EXECUTE') AS anon_lock`);
+    expect(privileges).toEqual({ folders: false, restaurant_update: false, anon_lock: false });
+    const result = await copy({ ...options, version: plan.version });
+    expect(await q("SELECT name FROM public.shared_list_types WHERE list_id=$1", [result.listId])).toEqual([{ name: 'Owned category' }]);
+  });
+
   it('reuses a lost-response receipt only for the exact submission, including after a new request ID', async () => {
     const first = await copy();
     expect(await copy({ request: id(251), items: restaurants.slice(3).reverse() })).toMatchObject({ listId: first.listId, reused: true });

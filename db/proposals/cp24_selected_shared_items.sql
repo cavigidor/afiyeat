@@ -94,6 +94,36 @@ BEGIN
 END;
 $$;
 
+-- Older projects inherit folder reads and restaurant writes implicitly.
+-- A fresh Data API does not. Keep these scoped read/lock helpers outside
+-- the exposed schema instead of granting table access to the API roles.
+CREATE OR REPLACE FUNCTION afiyeat_bulk.owned_restaurant_folder_names(p_item uuid)
+RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT ARRAY(
+    SELECT f.name FROM public.restaurants i
+    JOIN public.folders f ON f.id = ANY(i.folder_ids) AND f.user_id = i.user_id
+    WHERE i.id = p_item AND i.user_id = auth.uid()
+    ORDER BY f.id
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION afiyeat_bulk.lock_owned_restaurants(p_items uuid[])
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_actor uuid := auth.uid();
+BEGIN
+  IF v_actor IS NULL OR cardinality(p_items) IS NULL OR cardinality(p_items) NOT BETWEEN 1 AND 20000 THEN
+    RAISE EXCEPTION 'This share request is unavailable.' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM public.restaurants WHERE id = ANY(p_items) AND user_id = v_actor ORDER BY id FOR SHARE;
+  PERFORM 1 FROM public.folders WHERE user_id = v_actor AND id IN (
+    SELECT unnest(folder_ids) FROM public.restaurants WHERE id = ANY(p_items) AND user_id = v_actor
+  ) ORDER BY id FOR SHARE;
+END;
+$$;
+
 -- The same frozen plan drives the review and the write. No private notes,
 -- addresses, prices, ratings, visit dates or photos are read into this plan.
 CREATE OR REPLACE FUNCTION afiyeat_bulk.copy_plan(
@@ -134,7 +164,7 @@ BEGIN
       NULL::uuid AS source_status, NULL::integer AS source_order,
       CASE i.status WHEN 'went_to' THEN 'done' ELSE 'wish' END AS meaning,
       CASE i.status WHEN 'went_to' THEN 'Been There' ELSE 'To Go' END AS label,
-      ARRAY(SELECT f.name FROM public.folders f WHERE f.id = ANY(i.folder_ids) AND f.user_id = p_viewer ORDER BY f.id) AS categories
+      afiyeat_bulk.owned_restaurant_folder_names(i.id) AS categories
     FROM public.restaurants i
     WHERE p_kind = 'restaurants' AND i.id = ANY(p_items) AND i.user_id = p_viewer
       AND NOT public.is_moderation_hidden('restaurant', i.id, i.user_id)
@@ -270,10 +300,7 @@ BEGIN
   PERFORM 1 FROM public.shared_list_statuses WHERE list_id = p_target OR (p_kind = 'shared' AND list_id = p_source) ORDER BY id FOR SHARE;
   PERFORM 1 FROM public.shared_list_types WHERE list_id = p_target OR (p_kind = 'shared' AND list_id = p_source) ORDER BY id FOR SHARE;
   IF p_kind = 'restaurants' THEN
-    PERFORM 1 FROM public.restaurants WHERE id = ANY(p_items) AND user_id = p_viewer ORDER BY id FOR SHARE;
-    PERFORM 1 FROM public.folders WHERE user_id = p_viewer AND id IN (
-      SELECT unnest(folder_ids) FROM public.restaurants WHERE id = ANY(p_items) AND user_id = p_viewer
-    ) ORDER BY id FOR SHARE;
+    PERFORM afiyeat_bulk.lock_owned_restaurants(p_items);
   ELSIF p_kind = 'personal' THEN
     PERFORM 1 FROM public.custom_lists WHERE id = p_source AND user_id = p_viewer FOR SHARE;
     PERFORM 1 FROM public.custom_list_statuses WHERE list_id = p_source ORDER BY id FOR SHARE;
@@ -377,7 +404,8 @@ $$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA afiyeat_bulk FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION afiyeat_bulk.status_name(text), afiyeat_bulk.personal_meaning(text),
   afiyeat_bulk.check_copy_access(uuid,text,uuid,uuid[],uuid,uuid,text),
-  afiyeat_bulk.copy_plan(uuid,text,uuid,uuid[],uuid,uuid,text), afiyeat_bulk.plan_version(jsonb) TO authenticated;
+  afiyeat_bulk.copy_plan(uuid,text,uuid,uuid[],uuid,uuid,text), afiyeat_bulk.plan_version(jsonb),
+  afiyeat_bulk.owned_restaurant_folder_names(uuid), afiyeat_bulk.lock_owned_restaurants(uuid[]) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.review_selected_shared_items(uuid,text,uuid,uuid[],uuid,uuid,text),
   public.copy_selected_shared_items(uuid,text,uuid,uuid[],uuid,uuid,uuid,text,text) FROM PUBLIC, anon, authenticated;
