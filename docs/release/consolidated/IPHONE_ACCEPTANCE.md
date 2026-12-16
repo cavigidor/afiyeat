@@ -1,6 +1,6 @@
 # Afiyeat 1.1 • Cumulative iPhone acceptance
 
-**Pending physical testing.** CP1–17 and CP19–23, including CP15.1. CP18 remains deferred. Use one results copy per device and build outside any release checkout. Follow [release gates and build instructions](RELEASE_READINESS.md) first. This sheet grants no permissions.
+**Pending physical testing.** CP1–17 and CP19–24, including CP15.1. CP18 remains deferred. Use one results copy per device and build outside any release checkout. Follow [release gates and build instructions](RELEASE_READINESS.md) first. This sheet grants no permissions.
 
 | Record before testing | Value |
 |---|---|
@@ -8,7 +8,7 @@
 | Bundle ID, team, entitlements, signing and install channel | |
 | iPhone model, iOS, free storage, battery and thermal state | |
 | Tester, date, network, old client build, prior install vs clean | |
-| Confirmed backend ref and approved SQL, functions and provider stages | |
+| Confirmed backend ref and approved SQL, including 3a, 9c and 9e, functions and provider stages | |
 | Synthetic account aliases and baseline counts | |
 | Xcode memory and GPU capture, Safari Timelines and redacted evidence folder | |
 
@@ -219,6 +219,17 @@ In **each** preset create a list, add a wish, edit a preset field, filter, chang
 
 - [ ] Interrupt a push via Control Centre with the document still visible. No animation keeps running. Resume and navigate immediately. Dismiss via Escape on a hardware keyboard. Focus returns to the opener or selected status when the row moved.
 - [ ] During a delayed save close and reopen the same item, change account, delete it or reject the request. Retry after failure. Check zero-row responses in an isolated fixture. No false or late success. Undo or select another status before feedback ends and check it clears.
+
+## Bulk list actions • CP24
+
+Run [CP24 physical acceptance](../cp24/ACCEPTANCE.md#physical-iphone-acceptance) on an approved device and backend. Use only synthetic saved places and consenting test accounts.
+
+- [ ] **Location and layout**. With device location denied, filter on a personal and a shared list. Check borough, neighborhood, city, qualified region alias, country and address searches. Combine search, category and status, clear the filter, and compare list, cards and map counts. Check VoiceOver, large text, focus, light and dark appearance, Reduce Motion and bottom-bar safe areas.
+- [ ] **Exact selection**. On My Restaurants, find the 25 Manhattan fixture matches across pages, select all and deselect three. Count updates immediately. Confirm changing the scope clears the old selection and no filtered-out item enters the document or shared list.
+- [ ] **Native share**. Preview and share the same 22 via the iOS share sheet. Check cancel, saved PDF, copy/paste, non-Latin names and consent for optional details. Private fields and Apple-resolved addresses stay out of the default document.
+- [ ] **(DB 9c + 9e) Collaboration**. Create an exact 22-item shared list, then add the same selection to a compatible existing list. Repeat the add and verify duplicate reporting. Check partner edits, status meaning and categories, source-list preservation, and that no new visit or achievement is recorded.
+- [ ] **(DB 9c + 9e) Review integrity**. Change an item, mapping or destination during review, and block the collaborator before a second confirmation. Require fresh review or deny access before any copy. Retry an interrupted response and check one committed copy. Test sign-out and account switching with a preview open.
+- [ ] **(DB 9c + 9e) Older-device compatibility**. On the approved older client, read and edit both an existing shared list and a CP24 copy. Verify prior visit dates, hidden values, and existing notes and photos. Confirm the current client still sees the right status.
 
 ## 14. Privacy and destructive checks • run last with D
 - [ ] **(DB 9c + 11f + 11b)** Use an email-only test account with a personal upload and shared lists with photos uploaded by both members. Delete the test account, then check that the lists, photo objects and Auth account are gone. Keep an unrelated shared list as a control and confirm both of its members can still see its photos.

@@ -207,7 +207,7 @@ export interface AppleFilled {
 
 export async function withApplePlaceDetails<T extends PlaceFields>(
   rows: T[],
-): Promise<(T & { appleFilled?: AppleFilled })[]> {
+): Promise<(T & { appleFilled?: AppleFilled; countryCode?: string | null })[]> {
   const ids = rows.map((r) => r.apple_place_id).filter((id): id is string => !!id);
   if (ids.length === 0) return rows;
   const places = await resolveApplePlaces(ids);
@@ -223,6 +223,7 @@ export async function withApplePlaceDetails<T extends PlaceFields>(
       latitude: fillPin ? place.latitude : row.latitude,
       longitude: fillPin ? place.longitude : row.longitude,
       appleFilled: { address: fillAddress, pin: fillPin },
+      countryCode: place.countryCode,
     };
   });
 }

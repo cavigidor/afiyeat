@@ -1,6 +1,7 @@
 // Demo build only (vite --mode demo): vite.config.ts points "@/integrations/supabase/client" here.
 // Same export as the real client, but every request is answered in the browser by demo/backend.ts
 // from fixture data kept in this browser's storage. Nothing is sent to Supabase or any server.
+import { demoCopySelection, demoReviewSelection, seedBulkLists } from './bulkLists';
 import { demoOfficialCollection, demoOfficialCollections } from './officialCollections';
 import { demoGuestRpc, demoGuestSettings } from './guest';
 import { createClient } from '@supabase/supabase-js';
@@ -39,6 +40,18 @@ import { queryClient } from '@/lib/queryClient';
 const db: DemoDb = load(DB_KEY, demoFixtures);
 // CP17: guest switches (older saved demo data gets the starting ones too).
 if (!db.guest_profile_settings) demoGuestSettings(db);
+if (new URLSearchParams(location.search).has('cp24')) {
+  seedBulkLists(db, DEMO_USER.id);
+  Object.assign(window, {
+    __qaCp24Rename: (oldName: string, newName: string) => {
+      const item = db.restaurants.find((row) => row.name === oldName && String(row.id).startsWith('cp24-restaurant-'));
+      if (!item) throw new Error('CP24 fixture item missing.');
+      item.name = newName;
+      item.updated_at = new Date().toISOString();
+      save(DB_KEY, db);
+    },
+  });
+}
 save(DB_KEY, db); // so a fresh preview's data is readable (and survives reloads) before the first change
 // Browser QA only. Change fixture visibility, then request the same revalidation as foreground.
 const originalLists = db.shared_lists;
@@ -59,6 +72,12 @@ const demoFetch = createDemoFetch({
   onChange: (d) => save(DB_KEY, d),
   rpc: {
     get_shared_preview: () => null,
+    review_selected_shared_items: (args, data) => demoReviewSelection(args, data, DEMO_USER.id),
+    copy_selected_shared_items: async (args, data) => {
+      const result = await demoCopySelection(args, data, DEMO_USER.id);
+      save(DB_KEY, data);
+      return result;
+    },
     claim_device_token: () => null,
     get_passport_summary: () => ({ countries: 0, cities: 0, places: 0 }),
     // Explore (CP3): what other people on Afiyeat made visible - invented, like everything here.

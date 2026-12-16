@@ -1,3 +1,9 @@
+import { useListSelection } from '@/hooks/useListSelection';
+import { useScreenVisible } from '@/lib/screenQuery';
+import { BulkListActions, SelectableListItems, SelectListButton } from '@/components/lists/BulkListActions';
+import { LocationFilter } from '@/components/lists/LocationFilter';
+import { matchesListLocation, normalizeLocation } from '@/lib/listLocation';
+import { confirmSelectedRows } from '@/lib/copySelectedItems';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useQueryClient } from '@tanstack/react-query';
@@ -71,6 +77,8 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [locationQuery, setLocationQuery] = useState('');
+  const screenVisible = useScreenVisible();
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
   const mapFlyToRef = useRef<((lat: number, lng: number, itemId: string) => void) | null>(null);
   const mapFlyToMeRef = useRef<(() => void) | null>(null);
@@ -180,6 +188,7 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const result = items
+      .filter((item) => !list?.show_location || matchesListLocation(item, locationQuery))
       .filter((i) => {
         if (!categoryId) return true;
         const cats = categoriesOf(i, types);
@@ -197,9 +206,13 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
         default: return byName(a, b);
       }
     });
-  }, [items, types, categoryId, searchQuery, sortBy, list]);
+  }, [items, types, categoryId, searchQuery, sortBy, list, locationQuery]);
 
   const currentItems = useMemo(() => filteredItems.filter((i) => i.status_id === activeStatusId), [filteredItems, activeStatusId]);
+  const selectionScope = JSON.stringify([user?.id, listId, activeStatusId, categoryId, searchQuery, normalizeLocation(locationQuery)]);
+  const selection = useListSelection({ scope: selectionScope, available: !!user && itemAccess && screenVisible,
+    active: currentItems, all: filteredItems,
+  });
   const statusCounts = useMemo(
     () => Object.fromEntries(statuses.map((s) => [s.id, items.filter((i) => i.status_id === s.id).length])),
     [statuses, items],
@@ -311,6 +324,8 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
       <div className="flex items-center justify-between">
         {backButton}
         <div className="flex items-center">
+          <SelectListButton active={selection.enabled} disabled={!itemAccess}
+            onClick={() => { if (selection.enabled) selection.stop(); else { setSheetItemId(null); setFocusedItemId(null); selection.start(); } }} />
           <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={searchOpen ? 'Close search' : `Search ${list.name}`} aria-pressed={searchOpen}
             onClick={() => { setSearchOpen((o) => !o); if (searchOpen) setSearchQuery(''); }}>
             {searchOpen ? <X className="h-5 w-5" /> : <Search className="h-5 w-5" />}
@@ -358,6 +373,8 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
       )}
 
       <div className="mt-4 space-y-3">
+        {list.show_location && <LocationFilter value={locationQuery} onChange={setLocationQuery}
+          count={itemAccess ? filteredItems.length : null} usesApple={items.some((item) => item.appleFilled?.address)} />}
         <StatusSegments segments={segments} value={activeStatusId} onChange={setActiveStatusId} />
         {chips.length > 0 ? (
           <CategoryChips chips={chips} value={categoryId} onChange={setCategoryId}
@@ -372,6 +389,8 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
           view === 'cards' ? <CardGridSkeleton count={4} /> : <RowsSkeleton />
         ) : itemsError ? (
           <LoadFailure what="the items" onRetry={() => void refetchItems()} />
+        ) : selection.enabled ? (
+          <SelectableListItems selection={selection} showLocation={list.show_location} grid={view === 'cards'} status={activeStatus?.name ?? 'Current status'} />
         ) : view === 'map' ? (
           <div className="space-y-3">
             <div className="relative h-[52vh] min-h-[280px] overflow-hidden rounded-2xl border">
@@ -386,7 +405,7 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
         ) : currentItems.length === 0 ? (
           <div className="flex flex-col items-center py-14 text-center text-muted-foreground animate-in fade-in-0 duration-300">
             <ListGlyph icon={list.icon} color={list.color} size="lg" className="mb-3 opacity-80" />
-            <p>{emptyText}</p>
+            <p>{locationQuery ? 'No items match this location' : emptyText}</p>
           </div>
         ) : view === 'cards' ? (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 animate-in fade-in-0 duration-200">
@@ -408,10 +427,23 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
         )}
       </div>
 
+      {itemAccess && user && <BulkListActions key={selectionScope} selection={selection} viewer={user.id}
+        source={{ kind: 'shared', id: listId, name: list.name, icon: list.icon, showNotes: list.show_notes,
+          showRating: list.show_rating, showLocation: list.show_location }}
+        recheck={async (ids) => {
+          const fresh = (await fetchSharedList(listId))?.list;
+          if (!fresh || fresh.name !== list.name || fresh.show_location !== list.show_location ||
+            fresh.show_notes !== list.show_notes || fresh.show_rating !== list.show_rating) throw new Error('The list changed or is no longer available.');
+          const verified = confirmSelectedRows(await fetchSharedItems(fresh), ids);
+          const current = (await fetchSharedList(listId))?.list;
+          if (!current || current.name !== fresh.name || current.show_location !== fresh.show_location ||
+            current.show_notes !== fresh.show_notes || current.show_rating !== fresh.show_rating) throw new Error('The list changed or is no longer available.');
+          return verified;
+        }} />}
       {itemAccess && <>
-      <QuickAddBar list={list} onOpen={() => setQuickAddOpen(true)}>
+      {!selection.enabled && <QuickAddBar list={list} onOpen={() => setQuickAddOpen(true)}>
         <ViewMenu options={viewOptions} value={view} onChange={setView} />
-      </QuickAddBar>
+      </QuickAddBar>}
 
       <QuickAddSheet
         open={quickAddOpen}

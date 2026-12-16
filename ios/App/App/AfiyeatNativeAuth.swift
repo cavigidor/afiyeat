@@ -5,12 +5,13 @@ import AuthenticationServices
 import CryptoKit
 
 /// The app's own bridge view controller (set in Main.storyboard). It is
-/// Capacitor's standard one plus a single line that registers the app's
-/// in-target plugin below - Capacitor's documented way to ship custom
+/// Capacitor's standard controller with the app's in-target plugins.
+/// These registrations are Capacitor's documented way to ship custom
 /// native code without a separate npm package.
 class AfiyeatBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(AfiyeatAuthPlugin())
+        bridge?.registerPluginInstance(AfiyeatDocumentSharePlugin())
         applyLaunchBackground()
     }
 
@@ -251,5 +252,53 @@ public class AfiyeatAuthPlugin: CAPPlugin, CAPBridgedPlugin,
     private static func sha256Hex(_ input: String) -> String {
         let digest = SHA256.hash(data: Data(input.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+@objc(AfiyeatDocumentSharePlugin)
+public class AfiyeatDocumentSharePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "AfiyeatDocumentSharePlugin"
+    public let jsName = "AfiyeatDocumentShare"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "sharePdf", returnType: CAPPluginReturnPromise),
+    ]
+    private var presenting = false
+
+    @objc func sharePdf(_ call: CAPPluginCall) {
+        guard let name = call.getString("name"), name.hasSuffix(".pdf"),
+              (name as NSString).lastPathComponent == name,
+              let base64 = call.getString("base64"), base64.count <= 32_000_000,
+              let data = Data(base64Encoded: base64), data.starts(with: Data("%PDF-".utf8)) else {
+            call.reject("The PDF could not be read.")
+            return
+        }
+        DispatchQueue.main.async {
+            guard !self.presenting, let host = self.bridge?.viewController, host.presentedViewController == nil else {
+                call.reject("The share sheet is not available.")
+                return
+            }
+            let manager = FileManager.default
+            let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let file = directory.appendingPathComponent(name)
+            do {
+                try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+                try data.write(to: file, options: [.atomic, .completeFileProtection])
+            } catch {
+                try? manager.removeItem(at: directory)
+                call.reject("The PDF could not be prepared.")
+                return
+            }
+            self.presenting = true
+            let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+            share.popoverPresentationController?.sourceView = host.view
+            share.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)
+            share.completionWithItemsHandler = { _, completed, _, error in
+                try? manager.removeItem(at: directory)
+                self.presenting = false
+                if let error { call.reject("The PDF could not be shared.", nil, error) }
+                else { call.resolve(["shared": completed]) }
+            }
+            host.present(share, animated: true)
+        }
     }
 }

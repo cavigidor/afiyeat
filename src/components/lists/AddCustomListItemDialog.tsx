@@ -30,7 +30,10 @@ import { PRICE_LABELS, notesSummary, photoSummary, snapshot } from '@/components
 export interface CustomListItem {
   id: string;
   list_id: string;
+  user_id?: string;
+  countryCode?: string | null;
   name: string;
+  updated_at?: string | null;
   address: string | null;
   latitude: number | null;
   longitude: number | null;

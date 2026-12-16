@@ -1,20 +1,22 @@
 # Afiyeat 1.1 • Consolidated release readiness
 
-**15 December 2026 · PM review only.** Local verification covers CP1–17 and CP19–23. CP18 stays deferred. No hosted connection, migration, deployment, notification, publication, native preparation, installation, TestFlight upload or submission took place. A green local run cannot approve any of these steps.
+**16 December 2026 · CP24 integration.** The cumulative candidate includes CP1–17 and CP19–24. CP18 stays deferred. This handoff covers the isolated staging checks and an unsigned local Xcode build. Production rollout and distribution require their own approvals.
 
 | Gate | Current evidence | Next decision |
 |---|---|---|
-| Candidate code | Reconstructed and verified locally on `release/consolidated-qa` | PM reviews the pinned diff and test scope |
-| Hosted readiness | Unknown for Lovable Cloud `dmlkjpjubneqhbqoxlct` | Owner authorizes read-only preflight only |
-| Rollout | Proposed SQL and function source only | Prove restore, compare deployed versions, approve each change separately |
-| Device | Xcode and dependency inventory only | Authorize isolated preparation and later installation separately, complete [iPhone acceptance](IPHONE_ACCEPTANCE.md) |
+| Candidate code | Original cumulative candidate `7fdd4cc` and CP24 integration through [PR #28](https://github.com/cavigidor/afiyeat/pull/28) | Pin the resulting `release/consolidated-qa` SHA for each build |
+| Hosted readiness | 15 December read-only preflight of Lovable Cloud `dmlkjpjubneqhbqoxlct` identified missing protections and legacy dependencies | Repeat read-only preflight against the integration candidate before any hosted changes |
+| Rollout | Proposal sources reviewed in isolation. Database restore matched its baseline and 99 of 200 Storage objects were verified | Resolve recovery coverage, compare deployed versions, and approve each production change separately |
+| Device | Unsigned local preparation authorized. Physical acceptance remains open | Confirm 3a protection and CP24 backend compatibility, then authorize installation separately and run [iPhone acceptance](IPHONE_ACCEPTANCE.md) |
 | Distribution | On hold | Resolve policy, provider, privacy and asset issues, approve TestFlight and submission separately |
 
 ## Provenance
 
+[PR #28](https://github.com/cavigidor/afiyeat/pull/28) integrates the verified CP24 feature commit [`9ec8146`](https://github.com/cavigidor/afiyeat/commit/9ec814634c454c1077b8997ee377950e0a6de6dc) over `7fdd4cceed7bb2c799492a79c82eb0a0178b4e01`. This preserves the earlier checkpoints. The next paragraph records the original consolidated verification.
+
 No inspectable Claude QA branch, commit, worktree, patch or staged, untracked or unstaged implementation surfaced in the local Afiyeat checkouts, reflogs, saved reports or GitHub heads. Cloud-only work could not be inspected. Earlier candidate directories were left intact. The interim 1,625 figure has no verified correspondence to this checkout.
 
-A separate clone starts at [CP23B b706c3f](https://github.com/cavigidor/afiyeat/commit/b706c3fa8628460b5caffa4a9bda5e227ff53991), directly above CP23A `ee9b10e`, with [CP15.1 safety](https://github.com/cavigidor/afiyeat/commit/efbe7ea4e5cb33acaefdebac1e75ab75ff353f7a) in its ancestry. At inspection `origin/main` was `94e8099`. All 16 paths touched by the eight main-only commits matched the cumulative tree byte for byte. No merge, migration rewrite or native project changes. Server changes are confined to unapplied proposals.
+A separate clone starts at [CP23B b706c3f](https://github.com/cavigidor/afiyeat/commit/b706c3fa8628460b5caffa4a9bda5e227ff53991), directly above CP23A `ee9b10e`, with [CP15.1 safety](https://github.com/cavigidor/afiyeat/commit/efbe7ea4e5cb33acaefdebac1e75ab75ff353f7a) in its ancestry. At inspection `origin/main` was `94e8099`. All 16 paths touched by the eight main-only commits matched the cumulative tree byte for byte. The original consolidation left migration history untouched. Server changes in the cumulative source are proposals for the hosted rollout.
 
 ## What changed and what the evidence means
 
@@ -22,9 +24,10 @@ A separate clone starts at [CP23B b706c3f](https://github.com/cavigidor/afiyeat/
 - **CP21**. A session attempt owns its answer until superseded, unmounted or replaced by an authoritative auth event. Old successes and nulls cannot replace the newer result. Errors, expiry and stalls offer retry without clearing credentials. Route tests mount the app router with controlled auth, leaf screens and platform adapters for cold links, setup, expiry, retry and recipient-bound taps. Native splash and reveal assets and timing are unchanged.
 - **CP22**. Geographic links use the duplicate that supplied each country value. Tests cover missing and conflicting data, completion and deletion. Achievement and Passport rules remain intact. Account changes clear the camera even if the incoming account skips My World. Device appearance survives. A superseding terrain choice cancels stale work and tracks the loaded tier. Initialization, swaps and context recovery honor activity and visibility. Two recovery attempts precede the accessible list.
 - **CP23**. Personal and shared moves require a returned matching ID and status. A confirmed shared write updates the visible item with the returned revision and visit data. Operation ownership prevents feedback crossing dismissal, reopening, deletion, account change or another status. Rejection frees pending state. Undo clears feedback. Closing surfaces become inert, drop unsafe snapshots, and the item sheet restores focus to the row or active status. Native inactivity settles CSS and Web Animations. No change to which statuses count as done.
+- **CP24**. Location filtering is independent of device location permission. Selection spans matching pages and clears when the filter scope changes. Previewed PDF and formatted text exclude provider-resolved addresses and private fields by default. Creating or adding to a shared list uses a server-reviewed exact selection, current status meanings and explicit category mappings. A changed review must be reviewed again. Exact retries recover the committed receipt. See the [CP24 checklist](../cp24/ACCEPTANCE.md) for the test fixture and export provenance.
 - **Server proposals**. 9b and 9d exclude historical mismatched editorial ownership and moderated records from eligible items, counts and detail. 9c restricts blocked pairs and grants authenticated execution of a self-only membership check required by row policies. The legacy rollback intentionally retains these privacy protections. If an older variant already exists, review an incremental change against the live definition.
 
-## Verification record
+## Original cumulative verification record
 
 Apple silicon Mac, Node 24.18, npm 11.16, clean `npm ci`, local Chrome and Vitest 3.2.7. Use the committed lockfile. Browser acceptance serves `dist-demo` on loopback. Revalidation and native events there use controlled fixtures with real Chrome, React, Radix and WebGL. Live access control is tested separately below.
 
@@ -51,6 +54,7 @@ Representative suites below are in [tests](../../../tests/). Physical cases are 
 | CP11–15.1 | officialCollections.db, notesImport parser, plan and sheet, myPassport, surpriseViewItem, statusMeaning, visitDate, listingPhotos, compactEditor, sharedListsV2.db and sharedListParity | Upgrade continuity, legacy edits, interrupted conversion and photo cleanup on two devices |
 | CP16, 17 and 19 | designSystem, guestBrowsing.db, guestFlows, homepage and live local HTTP | Dynamic Type, actual hosted schema exposure, public preview and VoiceOver |
 | CP20–23 | nativeLoading, refreshCorrections, sessionRecovery, consolidatedRoutes, launchReveal, myWorld, globeCanvas, movePersonalItem and motionCorrections | Real iOS lifecycle timing, battery, peak memory, hardware haptics, gestures and focus |
+| CP24 | cp24LocationSelection, cp24CopyReview, cp24SelectedSharedItems.db, Manhattan browser walkthrough and isolated PostgREST staging | Real native share sheet, VoiceOver, hard-to-reproduce changes across devices, older-client installation and update continuity |
 
 Earlier passes exposed a test-only navigation typing issue, worker contention and timeouts, a test that assumed immediate cached Picks, a mock reset between cases and a focus check that allowed the document body. Fixed the tests and focus behavior, then repeated the suite with bounded workers. The added cold-load browser interruption initially fired again on every recovery. The harness now interrupts only the initial load and waits for each new context before triggering the next loss. Vitest also logged React Router future flags and a jsdom limitation for window.scrollTo in the guest cache test. Browser scroll checks passed. Screenshot generation and interactive design tools are outside the verification commands. External services, push delivery, device speed and OS behavior remain unverified.
 
@@ -58,7 +62,7 @@ Production bundle checks after building both modes must show the intended ref an
 
 ```sh
 rg -l 'dmlkjpjubneqhbqoxlct' dist/assets
-markers='__qaActivity|__qaMembership|__afiyeatGlobe|afiyeat-demo-fail|afiyeat-demo-db-v1|demo-anon-key|Rooftop at The Vista|Little Goat Diner|cp23-motion-preview|cp22-globe-preview'
+markers='__qaActivity|__qaMembership|__afiyeatGlobe|afiyeat-demo-fail|afiyeat-demo-db-v1|demo-anon-key|Rooftop at The Vista|Little Goat Diner|cp23-motion-preview|cp22-globe-preview|__qaCp24Rename|cp24-restaurant-'
 rg -l "$markers" dist-demo
 if rg -l "$markers" dist; then exit 1; fi
 ```
@@ -120,6 +124,14 @@ node supabase/tests/guest-browsing/http-verify.mjs
 
 The bootstrap checks emptiness. The runner checks a project marker. For additional synthetic checks on this exact completed stack use `http-verify.mjs --verify-only`. Never replay the entire sequence over its final state. If setup stopped halfway, investigate and use a new disposable instance. From the temporary directory, after confirming ownership and matching project ID again, discard only this new stack with `supabase stop --project-id "$QA_PROJECT" --no-backup`. Verify containers and volumes are gone and close the dedicated shell.
 
+### CP24 isolated staging replay
+
+The 16 December integration replay used a fresh local Supabase CLI 2.114.0 stack with synthetic data. The cumulative HTTP suite passed 77/77 and CP24 passed 12/12 on PostgreSQL 17.6 and PostgREST v16.1 with GoTrue sessions. Both concurrent clients were observed waiting inside PostgreSQL before the destination lock was released. The lost-response test drops the HTTP response after the create commits, then verifies a retry returns the same list. The legacy checks use the prior client's read projection and minimal-response writes. They preserve hidden values and existing visit history on old edits. Physical testing with the older app remains open.
+
+The first run exposed an inherited privilege dependency on folders and restaurant row locks. The corrected proposal uses owner-scoped helpers in the private schema. The public RPCs still use caller permissions. The fresh replay verified the fix without new table grants, anonymous execution or REST exposure of the private schema.
+
+After the cumulative HTTP suite succeeds on a fresh disposable stack, run `node supabase/tests/cp24/http-verify.mjs` in the same verified local environment. It requires the synthetic project marker and the cumulative schema before CP24. It applies the CP24 proposal once, checks access and older API requests through real PostgREST, and verifies concurrent adds and a dropped create response. Use `--verify-only` for another synthetic run on the same verified stack after the proposal is applied. Use a fresh disposable stack to repeat the migration path. See the [CP24 acceptance checklist](../cp24/ACCEPTANCE.md).
+
 ## Hosted sequence
 
 **Future owner actions only.** The release order here supersedes the CP9 and CP10 plans. Use the [CP15 checklist](../cp15/PRODUCTION_CHECKLIST.md) for object-specific checks, rollback considerations and secret names. Use CP17 section 16 at its dependency point. Record approver, target, file hash, backup, before/after evidence and stop decision for each step. Never run the local bootstrap, HTTP fixtures, migration replay, `db push` or a reset on hosted data.
@@ -169,6 +181,7 @@ Approve each missing step separately, in order. Use the pinned files in [db/prop
 | 9c | `shared_lists_v2.sql` | Verify legacy status mapping, undated edits, fixed membership, block rules, self-only helper, private photo policies and cleanup queue |
 | 16 before 9d | [CP17 preflight](../cp17/PREFLIGHT_READONLY.sql) only after 9b and 9c | Check all dependencies and prior state. Confirm `afiyeat_guest` excluded from the Data API in 16c and dashboard |
 | 9d | `guest_browsing.sql` | Run [CP17 postcheck](../cp17/POSTCHECK_READONLY.sql) immediately. Expect 11 public functions, 3 columns, six guest readers, protected settings, opt-ins and approvals initially zero and restricted share previews |
+| 9e | `cp24_selected_shared_items.sql` | After 9c and the cumulative baseline. Confirm the private receipt schema is outside the Data API, RPCs are member-scoped, stale reviews are rejected, and old list reads and edits still work |
 
 **Compatibility**. Before 9d the previous preview RPC can still answer. After 9d signed-out list links require both owner switches and eligibility. Place links need sign-in. Public recipes remain readable. Communicate this change. Keep existing shared lists usable by old clients, including legacy visit dates and hidden values. Verify the current website independently. Do not retire `search-events` or its Ticketmaster key while older clients depend on it.
 
@@ -188,16 +201,16 @@ Approve each missing step separately, in order. Use the pinned files in [db/prop
 - **Public preview**. The Open Graph and Twitter tags in `index.html` reference the same externally hosted 1024×538 WebP. Visual inspection showed tea, simit and a ferry illustration without an app identifier. Confirm artwork rights, branding, long-term host control and actual social crawler previews before publishing. No public asset was replaced.
 - **Listing**. [App Store metadata](../../APP_STORE_METADATA.md) mixes 1.0 headings with 1.1 and a previous build. Reconcile the actual version and unique build, supported features, age rating, privacy labels, support and deletion URLs, review credentials, permissions and SDK privacy manifests. Use current device screenshots and authorized content. Omit Picks claims until real content exists. Replace the provisional Apple sign-in mark with approved artwork or the system button. Review the [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/). No distribution readiness is implied.
 
-## Later isolated native preparation
+## Isolated native preparation
 
-**Do not run yet.** Inventory only. Xcode 26.6 (17F113), Capacitor iOS 8.4.1 with Swift Package Manager, deployment target 15.0, team A7V4PN4DWK, bundle `com.afiyeat.app`, marketing version 1.1. The repository build 2026121001 is already used. Reserve a unique integer higher than App Store Connect and all local candidates. Do not reuse the CP15.1 preparation script defaults or checkout.
+**Unsigned local build.** Xcode 26.6 (17F113), Capacitor iOS 8.4.1 with Swift Package Manager, deployment target 15.0, team A7V4PN4DWK, bundle `com.afiyeat.app`, marketing version 1.1. The repository build 2026121001 and local build 2026121501 are already used. Use a higher, locally unused integer for this unsigned build. Before signing for distribution, confirm the number is also available in App Store Connect. Do not reuse the CP15.1 preparation script defaults or checkout.
 
-After separate approval use a fresh Terminal session with the exact 40-character SHA from the PM-reviewed handoff in `APPROVED_SHA` and the reserved integer in `NEW_BUILD`. The handoff SHA pins this document and its code together. Fail closed if either value is missing. These commands are for Bash on the Mac.
+For the authorized local build use a fresh Terminal session with the exact 40-character integrated SHA in `APPROVED_SHA` and the reserved integer in `NEW_BUILD`. The handoff SHA pins this document and its code together. Fail closed if either value is missing. These commands are for Bash on the Mac.
 
 ```bash
 set -euo pipefail
 [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
-[[ "$NEW_BUILD" =~ ^[1-9][0-9]*$ ]] && (( NEW_BUILD > 2026121001 )) || exit 1
+[[ "$NEW_BUILD" =~ ^[1-9][0-9]*$ ]] && (( NEW_BUILD > 2026121501 )) || exit 1
 dest="$HOME/AfiyeatTrial/cumulative-${APPROVED_SHA:0:12}-$NEW_BUILD"
 [[ ! -e "$dest" ]] || exit 1
 git clone --single-branch --branch release/consolidated-qa --no-checkout https://github.com/cavigidor/afiyeat.git "$dest"
@@ -211,7 +224,7 @@ node -v
 npm ci
 npm run build
 grep -rq 'dmlkjpjubneqhbqoxlct' dist
-if grep -rEq 'demo\.afiyeat\.invalid|__qaMembership|__qaActivity|afiyeat-demo-fail|__afiyeatGlobe|afiyeat-demo-db-v1' dist; then exit 1; fi
+if grep -rEq 'demo\.afiyeat\.invalid|__qaMembership|__qaActivity|afiyeat-demo-fail|__afiyeatGlobe|afiyeat-demo-db-v1|__qaCp24Rename|cp24-restaurant-' dist; then exit 1; fi
 ./node_modules/.bin/cap sync ios
 pbx=ios/App/App.xcodeproj/project.pbxproj
 [[ "$(grep -c 'CURRENT_PROJECT_VERSION = 2026121001;' "$pbx")" -eq 2 ]]
@@ -224,4 +237,4 @@ open "$PWD/ios/App/App.xcodeproj"
 
 The verification script checks the copied production assets and invokes `xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build`. Inspect the build log, signing and both version fields. Keep the build number change in this isolated checkout and record its diff. Opening the project ends preparation. **Do not press Run or Archive.**
 
-Installation needs separate approval and confirmed 3a protection. Complete [physical iPhone acceptance](IPHONE_ACCEPTANCE.md), including real provider and MapKit flows, revalidation, device memory, accessibility and upgrade continuity. Require PM review before a distribution archive or upload. TestFlight requires a unique signed archive, validated entitlements, consent and production APNs checks under specific authorization. Resolve defects, distribution-only tests, policy and listing gates before requesting separate submission approval.
+Installation needs separate approval, confirmed 3a protection, and verified CP24 compatibility on the intended backend. The CP24 collaboration actions require 9c and 9e. Complete [physical iPhone acceptance](IPHONE_ACCEPTANCE.md), including real provider and MapKit flows, revalidation, device memory, accessibility and upgrade continuity. Require PM review before a distribution archive or upload. TestFlight requires a unique signed archive, validated entitlements, consent and production APNs checks under specific authorization. Resolve defects, distribution-only tests, policy and listing gates before requesting separate submission approval.
