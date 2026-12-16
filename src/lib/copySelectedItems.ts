@@ -40,26 +40,79 @@ export async function fetchBulkDestinations(user: string, source: BulkSource): P
   });
 }
 
-export async function copySelectedItems(input: {
-  viewer: string; source: BulkSource; ids: string[]; revisions: Record<string, string | null>; requestId: string;
-  destination: string | null; partner: string; name: string | null;
-}): Promise<CopySelectionResult> {
-  const client = supabase as unknown as { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{
-    data: CopySelectionResult | null; error: { code?: string } | null;
+export type CopySelection = {
+  viewer: string;
+  source: Pick<BulkSource, 'kind' | 'id'>;
+  ids: string[];
+  destination: string | null;
+  partner: string;
+  name: string | null;
+};
+
+export interface CopyReviewItem {
+  id: string;
+  name: string;
+  revision: string | null;
+  meaning: 'wish' | 'done' | 'other';
+  label: string;
+  target_label: string | null;
+  category_map: { name: string; targetName: string | null }[];
+}
+
+export interface CopyReview {
+  version: string;
+  sourceName: string;
+  icon: string;
+  destinationName: string;
+  items: CopyReviewItem[];
+}
+
+export class CopyReviewChanged extends Error {}
+export class CopyAccessLost extends Error {}
+
+function copyArgs(input: CopySelection) {
+  return {
+    p_viewer: input.viewer, p_kind: input.source.kind, p_source: input.source.id,
+    p_items: input.ids, p_target: input.destination, p_partner: input.partner, p_name: input.name,
+  };
+}
+
+function callCopyRpc<T>(fn: string, args: Record<string, unknown>) {
+  const client = supabase as unknown as { rpc(name: string, args: Record<string, unknown>): PromiseLike<{
+    data: T | null; error: { code?: string } | null;
   }> };
-  const { data, error } = await client.rpc('copy_selected_shared_items', {
-    p_viewer: input.viewer, p_kind: input.source.kind, p_source: input.source.id, p_items: input.ids,
-    p_request: input.requestId, p_revisions: input.revisions, p_target: input.destination, p_partner: input.partner, p_name: input.name,
+  return client.rpc(fn, args);
+}
+
+function throwCopyError(error: { code?: string } | null) {
+  if (error?.code === 'PGRST202' || error?.code === '42883') throw new Error('Copying selected items needs the shared-list update.');
+  if (error?.code === '42501') throw new CopyAccessLost('A list or collaborator is no longer available.');
+  if (error?.code === '23514') throw new CopyReviewChanged('The selection or list settings changed. Review the items again.');
+}
+
+export async function reviewSelectedItems(input: CopySelection): Promise<CopyReview> {
+  const { data, error } = await callCopyRpc<CopyReview>('review_selected_shared_items', copyArgs(input));
+  throwCopyError(error);
+  if (error || !data?.version || !Array.isArray(data.items)) throw new Error('Couldn’t load the review. Try again.');
+  const byId = new Map(data.items.map((item) => [item.id, item]));
+  return { ...data, items: input.ids.flatMap((id) => byId.get(id) ?? []) };
+}
+
+export async function copySelectedItems(input: CopySelection & { requestId: string; version: string }): Promise<CopySelectionResult> {
+  const { data, error } = await callCopyRpc<CopySelectionResult>('copy_selected_shared_items', {
+    ...copyArgs(input), p_request: input.requestId, p_review: input.version,
   });
-  if (error?.code === 'PGRST202' || error?.code === '42883') {
-    throw new Error('Copying selected items needs the shared-list update.');
-  }
-  if (error?.code === '42501') throw new Error('A list or collaborator is no longer available.');
-  if (error?.code === '23514') throw new Error('The selection changed. Review it and try again.');
+  throwCopyError(error);
   if (error || !data?.listId || data.added + data.alreadyPresent + data.unavailable !== input.ids.length) {
     throw new Error('Couldn’t confirm the copy. Retry to check the same request.');
   }
   return data;
+}
+
+// The server's review is authoritative. This stamp also spots changes in
+// the visible selection while the dialog is open, before a confirm request.
+export function visibleCopyStamp(source: BulkSource, items: readonly { id: string; name: string; updated_at?: string | null }[]) {
+  return JSON.stringify([source, items.map(({ id, name, updated_at }) => [id, name, updated_at ?? null])]);
 }
 
 // Keep the preview order even though the database uses a stable fetch order.

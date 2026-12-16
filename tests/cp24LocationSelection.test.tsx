@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { matchesListLocation } from '@/lib/listLocation';
+import { eligibleDocumentLocation, matchesListLocation } from '@/lib/listLocation';
 import { fetchListPages } from '@/lib/listPages';
 import { useListSelection } from '@/hooks/useListSelection';
 import { privateDetailsOff, selectedDocument, selectedDocumentPdf, selectedDocumentText } from '@/lib/selectedListDocument';
@@ -18,6 +18,36 @@ describe('CP24 location and selection', () => {
     expect(matchesListLocation({ address: 'Brooklyn, NY 11204' }, 'Manhattan')).toBe(false);
     expect(matchesListLocation({ address: 'Québec, Canada' }, 'quebec')).toBe(true);
     expect(matchesListLocation({ countryCode: 'JP' }, 'Japan')).toBe(true);
+  });
+
+  it.each([
+    ['123 Main St, Apt 5, Wicker Park, Chicago IL 60622, USA', 'Wicker Park, Chicago, Illinois, United States', 'Illinois'],
+    ['123 Main St, Chicago, Illinois', 'Chicago, Illinois', 'IL'],
+    ['10 Rue Exemple, 75001 Paris, France', 'Paris, France', 'Paris'],
+    ['Private entrance, Toronto, ON M5V 2T6, Canada', 'Toronto, Ontario, Canada', 'ON'],
+    ['Unit 3, Sydney NSW 2000, Australia', 'Sydney, New South Wales, Australia', 'NSW'],
+    ['Suite B, Shibuya, Tokyo, Japan', 'Shibuya, Tokyo, Japan', 'Shibuya'],
+    ['Private house, Île-de-France, France', 'Île-de-France, France', 'ile-de-france'],
+    ['Private entrance, Atlanta, Georgia', 'Atlanta, Georgia', 'GA'],
+    ['Portugal', 'Portugal', 'Portugal'],
+  ])('exports only the qualified broad labels in %s', (address, expected, query) => {
+    expect(eligibleDocumentLocation({ address })).toBe(expected);
+    expect(matchesListLocation({ address }, query)).toBe(true);
+  });
+
+  it('leaves out unknown labels, provider-derived geography and unqualified abbreviations', () => {
+    expect(eligibleDocumentLocation({ address: 'Private home, Our Building, France' })).toBe('France');
+    expect(eligibleDocumentLocation({ address: 'Rear unit, Example House' })).toBeNull();
+    expect(eligibleDocumentLocation({ address: 'Paris, France', appleFilled: { address: true, pin: true } })).toBeNull();
+    expect(eligibleDocumentLocation({ address: '5 Example Avenue', countryCode: 'FR' })).toBeNull();
+    expect(matchesListLocation({ address: 'Unit IL, Toronto, ON, Canada' }, 'IL')).toBe(false);
+    expect(matchesListLocation({ address: '1 Main, Chicago, IL 60622' }, 'Illinois')).toBe(true);
+    const exported = selectedDocumentText(selectedDocument('Places', [
+      { id: 'a', name: 'Coffee', user_id: 'me', address: '2 Private House, Unit 5, Chicago, IL, USA' },
+      { id: 'b', name: 'Tea', user_id: 'me', address: '17 Apple Lane, Tokyo, Japan', appleFilled: { address: true, pin: true } },
+    ], 'me', privateDetailsOff));
+    expect(exported).toContain('Chicago, Illinois, United States');
+    expect(exported).not.toMatch(/Private House|Unit 5|Apple Lane|Tokyo|Japan/);
   });
 
   it('selects every matching page, supports exceptions, and clears on scope or access changes', async () => {

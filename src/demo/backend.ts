@@ -367,7 +367,8 @@ export function createDemoFetch(opts: DemoBackendOptions): (input: RequestInfo |
       }
       return json({ error: 'Not available in the demo.' }, 404);
     } catch (e) {
-      return pgError(400, 'DEMO', e instanceof Error ? e.message : String(e));
+      const code = e instanceof Error && 'code' in e && typeof e.code === 'string' ? e.code : 'DEMO';
+      return pgError(400, code, e instanceof Error ? e.message : String(e));
     }
   };
 }

@@ -10,7 +10,10 @@ import { useFollowing } from '@/hooks/useFollowing';
 import { useQuery } from '@/lib/screenQuery';
 import { PERMISSION_GATE } from '@/lib/queryClient';
 import { blockedByContentFilter } from '@/lib/contentFilter';
-import { copySelectedItems, fetchBulkDestinations, type BulkSource } from '@/lib/copySelectedItems';
+import {
+  CopyAccessLost, CopyReviewChanged, copySelectedItems, fetchBulkDestinations, reviewSelectedItems, visibleCopyStamp,
+  type BulkSource, type CopyReview, type CopySelection,
+} from '@/lib/copySelectedItems';
 import { privateDetailsOff, selectedDocument, selectedDocumentPdf, selectedDocumentText, selectedPdfName, shareSelectedPdf, usesNativePdfShare, type DocumentItem } from '@/lib/selectedListDocument';
 import { presetForIcon } from '@/lib/listPresets';
 import { cardAddress } from '@/lib/appleMaps';
@@ -123,7 +126,14 @@ function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, item
   const [name, setName] = useState('');
   const [friendId, setFriend] = useState('');
   const [destinationId, setDestination] = useState('');
-  const [review, setReview] = useState(false);
+  const [review, setReview] = useState<{
+    plan: CopyReview;
+    selection: CopySelection;
+    stamp: string;
+    partnerName: string;
+    destinationChoiceName?: string;
+  } | null>(null);
+  const [reviewRequired, setReviewRequired] = useState(false);
   const [options, setOptions] = useState(privateDetailsOff);
   const [copied, setCopied] = useState(false);
   const [manualCopy, setManualCopy] = useState<string | null>(null);
@@ -142,6 +152,15 @@ function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, item
   const friendName = friend?.display_name || friend?.username;
   const chosen = destinations.data?.find((list) => list.id === destinationId);
   const partner = action === 'create' ? friend?.user_id : chosen?.partnerId;
+  const stamp = visibleCopyStamp(source, items);
+  const checkingDestination = action === 'add' && destinations.isLoading;
+  const destinationAvailable = action !== 'add' || !!chosen;
+  const localChange = !!review && (review.stamp !== stamp ||
+    (action === 'add' && chosen?.name !== review.plan.destinationName && chosen?.name !== review.destinationChoiceName) ||
+    (action === 'create' && !friend));
+  const needsReview = reviewRequired || (localChange && !request.current);
+  const missingItems = review ? review.selection.ids.length - review.plan.items.length : 0;
+  const missingStatuses = review && action === 'add' ? review.plan.items.filter((item) => !item.target_label).length : 0;
   const hasOwned = items.some((item) => (item.added_by ?? item.user_id) === viewer);
   const title = action === 'share' ? 'Share selected items' : action === 'create' ? 'Create shared list' : 'Add to shared list';
 
@@ -153,6 +172,14 @@ function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, item
     try { await work(); }
     catch (failure) {
       if (live.current && (failure as { name?: string }).name !== 'AbortError') {
+        if (failure instanceof CopyReviewChanged) setReviewRequired(true);
+        if (failure instanceof CopyAccessLost) {
+          backToSelection();
+          setDestination('');
+          setFriend('');
+          if (source.kind === 'shared') void client.invalidateQueries({ queryKey: ['shared_list', source.id] });
+          if (action === 'add') void client.invalidateQueries({ queryKey: ['cp24_destinations', viewer] });
+        }
         setError(failure instanceof Error ? failure.message : 'Couldn’t complete this action. Try again.');
       }
     } finally {
@@ -196,16 +223,40 @@ function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, item
     });
   }
 
+  function startReview() {
+    const partnerName = action === 'create' ? friendName : chosen?.partnerName;
+    if (!partner || !partnerName || (action === 'create' && (!name.trim() || blockedByContentFilter(name)))) return;
+    const selection = {
+      viewer, source: { kind: source.kind, id: source.id }, ids: items.map(({ id }) => id),
+      destination: chosen?.id ?? null, partner, name: action === 'create' ? name.trim() : null,
+    };
+    void execute(async () => {
+      const plan = await reviewSelectedItems(selection);
+      if (!live.current) return;
+      request.current = null;
+      setReviewRequired(false);
+      setReview({ plan, selection, stamp, partnerName, destinationChoiceName: chosen?.name });
+    });
+  }
+
   function submitCopy() {
-    if (!partner || (action === 'create' && (!name.trim() || blockedByContentFilter(name)))) return;
+    if (!review || needsReview || !destinationAvailable || (action === 'create' && missingItems > 0)) return;
     void execute(async () => {
       request.current ??= crypto.randomUUID();
-      const result = await copySelectedItems({ viewer, source, ids: items.map(({ id }) => id), revisions: Object.fromEntries(items.map((item) => [item.id, item.updated_at ?? null])), requestId: request.current,
-        destination: chosen?.id ?? null, partner, name: action === 'create' ? name : null });
+      // Never read changing query props here. After a dropped response we
+      // resubmit the exact reviewed plan and let the server find its receipt.
+      const result = await copySelectedItems({ ...review.selection, version: review.plan.version, requestId: request.current });
       void client.invalidateQueries({ queryKey: ['shared_lists_preview'] });
       void client.invalidateQueries({ queryKey: ['shared_list_items', result.listId] });
       if (live.current) setReceipt(result);
     });
+  }
+
+  function backToSelection() {
+    request.current = null;
+    setReview(null);
+    setReviewRequired(false);
+    setError('');
   }
 
   return (
@@ -213,7 +264,9 @@ function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, item
       <DialogContent className="max-h-[86dvh] w-[calc(100%-24px)] overflow-y-auto rounded-2xl p-4 sm:p-6" onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{items.length} selected from {source.name}</DialogDescription>
+          <DialogDescription>{review && destinationAvailable
+            ? `${review.selection.ids.length} selected from ${review.plan.sourceName}`
+            : `${items.length} selected from ${source.name}`}</DialogDescription>
         </DialogHeader>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {receipt ? <>
@@ -250,16 +303,36 @@ function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, item
             <Button disabled={busy} onClick={() => exportItems('pdf')}><FileDown className="mr-2 h-4 w-4" />{usesNativePdfShare() ? 'Share as PDF' : 'Download PDF'}</Button>
             <Button variant="outline" disabled={busy} onClick={() => exportItems('text')}><Copy className="mr-2 h-4 w-4" />Copy as formatted text</Button>
           </div>
+        </> : review && !destinationAvailable ? <>
+          <p role="status" className="type-meta">{checkingDestination ? 'Checking destination access…' : 'This shared list is no longer available.'}</p>
+          <Button variant="outline" disabled={busy || checkingDestination} onClick={backToSelection}>Choose another list</Button>
         </> : review ? <>
-          <p className="text-sm"><strong>{action === 'create' ? name : chosen?.name}</strong> · with {action === 'create' ? friendName : chosen?.partnerName}</p>
-          <p className="type-meta">{items.length} items · {presetForIcon(source.icon)?.label ?? 'Same list type'}. Completion status is carried over without recording a new visit.</p>
+          <p className="text-sm"><strong>{review.plan.destinationName}</strong> · with {review.partnerName}</p>
+          <p className="type-meta">{review.selection.ids.length} items · {presetForIcon(review.plan.icon)?.label ?? 'Same list type'}. Existing completion status is preserved without recording a new visit.</p>
+          {!!missingItems && <p className="text-sm">{missingItems} selected items are unavailable. {action === 'create' ? 'Update your selection before creating this list.' : 'Only the available items can be added.'}</p>}
+          {!!missingStatuses && <p className="text-sm">{missingStatuses} items have no compatible status and will be skipped unless they are already present.</p>}
           <ol className="max-h-52 list-decimal overflow-y-auto rounded-xl border py-2 pl-8 pr-3 text-sm">
-            {items.map((item) => <li key={item.id} className="break-words">{item.name}</li>)}
+            {review.plan.items.map((item) => <li key={item.id} className="break-words py-0.5">
+              {item.name}
+              <p className="type-meta">
+                {item.target_label && item.target_label !== item.label ? `${item.label} → ${item.target_label}` : item.label}
+                {item.meaning === 'other' ? ' · Neither wishlist nor completed' : ''}
+                {action === 'add' && !item.target_label ? ' · No compatible status' : ''}
+              </p>
+              {item.category_map.map((category) => <p key={category.name} className="type-meta">
+                {category.targetName ? (category.targetName === category.name ? category.name : `${category.name} → ${category.targetName}`) : `${category.name} · No matching category`}
+              </p>)}
+            </li>)}
           </ol>
-          <div className="flex justify-end gap-2">
-            {!request.current && <Button variant="ghost" disabled={busy} onClick={() => setReview(false)}>Back</Button>}
-            <Button disabled={busy || !partner} onClick={submitCopy}>{busy ? 'Saving…' : request.current ? 'Retry copy' : action === 'create' ? 'Confirm and create' : 'Confirm and add'}</Button>
-          </div>
+          {needsReview ? <>
+            {!error && <p role="alert" className="text-sm">The selection or list settings changed. Review the items again.</p>}
+            <Button variant="outline" disabled={busy} onClick={backToSelection}>Review updated selection</Button>
+          </> : <div className="flex justify-end gap-2">
+            {!request.current && <Button variant="ghost" disabled={busy} onClick={backToSelection}>Back</Button>}
+            <Button disabled={busy || (action === 'create' && missingItems > 0)} onClick={submitCopy}>
+              {busy ? 'Saving…' : request.current ? 'Retry copy' : action === 'create' ? 'Confirm and create' : 'Confirm and add'}
+            </Button>
+          </div>}
         </> : <>
           {action === 'create' ? <>
             <label className="space-y-1 text-sm">New list name
@@ -284,7 +357,9 @@ function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, item
             {destinations.isError ? <Button variant="outline" onClick={() => void destinations.refetch()}>Retry loading lists</Button> :
               destinations.data?.length === 0 && <p className="type-meta">No compatible shared lists are available.</p>}
           </>}
-          <Button disabled={!partner || (action === 'create' && !name.trim())} onClick={() => setReview(true)}>Review {items.length} items</Button>
+          <Button disabled={busy || !partner || (action === 'create' && !name.trim())} onClick={startReview}>
+            {busy ? 'Checking selection…' : `Review ${items.length} ${items.length === 1 ? 'item' : 'items'}`}
+          </Button>
         </>}
       </DialogContent>
     </Dialog>

@@ -121,6 +121,25 @@ try {
   await settled('0 added · 22 already present · 0 unavailable');
   await page.locator('[role="dialog"] ::-p-aria(Done[role="button"])').click();
   await dialogClosed();
+  await button('Create shared list').click();
+  await page.locator('[role="dialog"] input[placeholder="NYC Food Trip"]').fill('Changed after review');
+  await page.waitForFunction(() => [...document.querySelectorAll('[role="dialog"] option')].some((option) => option.textContent === 'Alex'));
+  await page.select('[role="dialog"] select', friend);
+  await button('Review 22 items').click();
+  await settled('Changed after review · with Alex');
+  await page.evaluate((name) => window.__qaCp24Rename(name, 'New unreviewed name'), names[0]);
+  assert.equal(await page.$eval('[role="dialog"] ol li', (row) => row.firstChild.textContent), names[0]);
+  await button('Confirm and create').click();
+  await settled('The selection or list settings changed.');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('afiyeat-demo-db-v1')).shared_lists.some((list) => list.name === 'Changed after review')), false);
+  await shot('07-review-required');
+  await button('Review updated selection').click();
+  await button('Review 22 items').click();
+  await settled('New unreviewed name');
+  await button('Close').click();
+  await dialogClosed();
+  console.log('PASS: changed items require an updated review before copying');
+
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await page.setViewport({ width: 320, height: 750, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await shot('06-narrow-dark');

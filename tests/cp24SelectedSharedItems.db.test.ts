@@ -17,17 +17,27 @@ async function as<T>(who: string | null, run: () => Promise<T>) {
 }
 
 type Receipt = { listId: string; added: number; alreadyPresent: number; unavailable: number; reused?: boolean };
-async function copy({
-  who = A, viewer = who, kind = 'restaurants', source = null, items = restaurants.slice(3),
-  request = id(250), target = null, partner = B, name = target ? null : 'NYC Food Trip', revisions,
-}: { who?: string | null; viewer?: string | null; kind?: string; source?: string | null; items?: string[];
-  request?: string; target?: string | null; partner?: string; name?: string | null; revisions?: Record<string, string | null> } = {}) {
-  const table = kind === 'restaurants' ? 'restaurants' : kind === 'personal' ? 'custom_list_items' : 'shared_list_items';
-  const timestamps = await q<{ id: string; updated_at: string | null }>(`SELECT id, updated_at FROM public.${table} WHERE id=ANY($1)`, [items]);
-  const expected = revisions ?? Object.fromEntries(items.map((item) => [item, timestamps.find((row) => row.id === item)?.updated_at ?? null]));
+type Options = {
+  who?: string | null; viewer?: string | null; kind?: string; source?: string | null; items?: string[];
+  request?: string; target?: string | null; partner?: string; name?: string | null; version?: string;
+};
+function inputs({ who = A, viewer = who, kind = 'restaurants', source = null, items = restaurants.slice(3),
+  target = null, partner = B, name = target ? null : 'NYC Food Trip' }: Options) {
+  return { who, viewer, kind, source, items, target, partner, name };
+}
+async function review(options: Options = {}) {
+  const { who, viewer, kind, source, items, target, partner, name } = inputs(options);
+  return as(who, async () => (await q<{ result: import('../src/lib/copySelectedItems').CopyReview }>(
+    'SELECT public.review_selected_shared_items($1,$2,$3,$4,$5,$6,$7) result',
+    [viewer, kind, source, items, target, partner, name],
+  ))[0].result);
+}
+async function copy(options: Options = {}) {
+  const { who, viewer, kind, source, items, target, partner, name } = inputs(options);
+  const version = options.version ?? (await review(options)).version;
   return as(who, async () => (await q<{ result: Receipt }>(
-    'SELECT public.copy_selected_shared_items($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) result',
-    [viewer, kind, source, items, request, target, partner, name, JSON.stringify(expected)],
+    'SELECT public.copy_selected_shared_items($1,$2,$3,$4,$5,$6,$7,$8,$9::text) result',
+    [viewer, kind, source, items, options.request ?? id(250), target, partner, name, version],
   ))[0].result);
 }
 
@@ -91,11 +101,84 @@ describe('CP24 copy on the isolated database', () => {
     expect(await q("SELECT notes FROM public.shared_list_items WHERE list_id=$1 AND name='Partner label'", [TARGET])).toEqual([{ notes: 'Keep me' }]);
   });
 
-  it('counts rows edited after review as unavailable without copying newer content', async () => {
+  it('rejects edited rows in both create and add until the user reviews again', async () => {
     const stale = restaurants[1];
-    const review = { items: [stale], revisions: { [stale]: '2000-01-01T00:00:00Z' }, request: id(256) };
-    expect(await copy({ ...review, target: TARGET })).toMatchObject({ added: 0, alreadyPresent: 0, unavailable: 1 });
-    await expect(copy({ ...review, request: id(266) })).rejects.toThrow(/No shared list/);
+    const create = { items: [stale], request: id(256) };
+    const add = { ...create, target: TARGET, request: id(266) };
+    const originalCreate = await review(create);
+    const originalAdd = await review(add);
+    await q("UPDATE public.restaurants SET name='Changed after review' WHERE id=$1", [stale]);
+    for (const [options, plan] of [[create, originalCreate], [add, originalAdd]] as const) {
+      await expect(copy({ ...options, version: plan.version })).rejects.toThrow(/reviewed selection/);
+    }
+    expect(await q("SELECT id FROM public.shared_list_items WHERE name='Changed after review'")).toEqual([]);
+    expect((await review(add)).items[0].name).toBe('Changed after review');
+    const updated = await review(add);
+    expect(await copy({ ...add, version: updated.version })).toMatchObject({ added: 1 });
+    await q("UPDATE public.restaurants SET name='Changed again' WHERE id=$1", [stale]);
+    // A lost response can still be recovered by resubmitting the original snapshot.
+    expect(await copy({ ...add, version: updated.version })).toMatchObject({ added: 1, reused: true });
+  });
+
+  it('uses current CP23 personal meanings after moves, despite legacy values and reordered statuses', async () => {
+    await q(`INSERT INTO public.custom_list_statuses (id,list_id,user_id,name,sort_order)
+      VALUES ($1,$4,$5,'  WaNt   To Read  ',20),($2,$4,$5,' Finished ',0),($3,$4,$5,'Loved it',1)`, [id(33), id(34), id(35), PERSONAL, A]);
+    await q(`INSERT INTO public.custom_list_items (id,list_id,user_id,name,status,status_id)
+      VALUES ($1,$5,$6,'Wishlist moved back','done',$7),($2,$5,$6,'Finished after move','todo',$7),
+             ($3,$5,$6,'Ambiguous edited status','done',$8),($4,$5,$6,'Legacy without status','done',NULL)`,
+      [id(36), id(37), id(38), id(39), PERSONAL, A, id(33), id(35)]);
+    await as(A, () => q('UPDATE public.custom_list_items SET status_id=$1 WHERE id=$2', [id(34), id(37)]));
+    const options = { kind: 'personal', source: PERSONAL, items: [id(36), id(37), id(38), id(39)], request: id(265), name: 'Status copies' };
+    const plan = await review(options);
+    expect(plan.items.map(({ meaning }) => meaning)).toEqual(['wish', 'done', 'other', 'done']);
+    const result = await copy({ ...options, version: plan.version });
+    const rows = await q(`SELECT i.name, s.meaning, i.status, i.visited_at FROM public.shared_list_items i
+      JOIN public.shared_list_statuses s ON s.id=i.status_id WHERE i.list_id=$1 ORDER BY i.name`, [result.listId]);
+    expect(rows).toEqual([
+      { name: 'Ambiguous edited status', meaning: 'other', status: 'to_go', visited_at: null },
+      { name: 'Finished after move', meaning: 'done', status: 'went_to', visited_at: null },
+      { name: 'Legacy without status', meaning: 'done', status: 'went_to', visited_at: null },
+      { name: 'Wishlist moved back', meaning: 'wish', status: 'to_go', visited_at: null },
+    ]);
+  });
+
+  it('shows missing status and category mappings and does not silently fall back to a wishlist', async () => {
+    const books = id(51);
+    await q("INSERT INTO public.shared_lists (id,name,user_a,user_b,icon) VALUES ($1,'Shared books',$2,$3,'📚')", [books, A, B]);
+    const options = { kind: 'personal', source: PERSONAL, target: books, items: [id(30)], request: id(267) };
+    const missing = await review(options);
+    expect(missing.items).toEqual([expect.objectContaining({ meaning: 'other', target_label: null,
+      category_map: [expect.objectContaining({ name: 'Food books', targetName: null })] })]);
+    expect(await copy({ ...options, version: missing.version })).toMatchObject({ added: 0, unavailable: 1 });
+    await q("INSERT INTO public.shared_list_statuses (id,list_id,user_id,name,meaning) VALUES ($1,$2,$3,'In progress','other')", [id(52), books, A]);
+    const available = await review(options);
+    expect(available.items[0].target_label).toBe('In progress');
+    expect(await copy({ ...options, version: available.version, request: id(268) })).toMatchObject({ added: 1, unavailable: 0 });
+    expect(await q("SELECT status_id,type_ids,visited_at FROM public.shared_list_items WHERE list_id=$1", [books]))
+      .toEqual([{ status_id: id(52), type_ids: [], visited_at: null }]);
+  });
+
+  it('invalidates confirmation when status mappings, category labels or list identity change without editing selected items', async () => {
+    const books = id(61);
+    await q("INSERT INTO public.shared_lists (id,name,user_a,user_b,icon) VALUES ($1,'Book reviews',$2,$3,'📚')", [books, A, B]);
+    await q("INSERT INTO public.shared_list_statuses (id,list_id,user_id,name,meaning) VALUES ($1,$2,$3,'Reading','other')", [id(62), books, A]);
+    await q("INSERT INTO public.shared_list_types (id,list_id,user_id,name,color) VALUES ($1,$2,$3,'Food books','#123456')", [id(63), books, A]);
+    const options = { kind: 'personal', source: PERSONAL, target: books, items: [id(30)], request: id(269) };
+    const before = await review(options);
+    expect(before.items[0].category_map[0].targetName).toBe('Food books');
+    await q("UPDATE public.shared_list_statuses SET name='In progress' WHERE id=$1", [id(62)]);
+    await expect(copy({ ...options, version: before.version })).rejects.toThrow(/reviewed selection/);
+    const renamedStatus = await review(options);
+    await q("UPDATE public.custom_list_types SET name='Cookbooks' WHERE id=$1", [id(31)]);
+    await expect(copy({ ...options, version: renamedStatus.version })).rejects.toThrow(/reviewed selection/);
+    const renamedCategory = await review(options);
+    await q("UPDATE public.shared_lists SET name='Different book list', show_location=false WHERE id=$1", [books]);
+    await expect(copy({ ...options, version: renamedCategory.version })).rejects.toThrow(/reviewed selection/);
+    const renamedList = await review(options);
+    await q("UPDATE public.custom_lists SET show_location=false WHERE id=$1", [PERSONAL]);
+    await expect(copy({ ...options, version: renamedList.version })).rejects.toThrow(/reviewed selection/);
+    expect(await q('SELECT id FROM public.shared_list_items WHERE list_id=$1', [books])).toEqual([]);
+    expect(await copy(options)).toMatchObject({ added: 1 });
   });
 
   it('fails atomically for stale create selections and denies wrong viewers, destinations, and blocked membership', async () => {
