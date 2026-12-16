@@ -9,8 +9,8 @@ async function sha256Hex(text: string) {
 }
 
 describe('Sign in with Apple JS (website, deletion only)', () => {
-  let init: ReturnType<typeof vi.fn>;
-  let signIn: ReturnType<typeof vi.fn>;
+  let init: ReturnType<typeof vi.fn<(config: Record<string, unknown>) => void>>;
+  let signIn: ReturnType<typeof vi.fn<() => Promise<{ authorization?: { code?: string; state?: string } }>>>;
   beforeEach(() => {
     init = vi.fn();
     signIn = vi.fn();
@@ -18,7 +18,7 @@ describe('Sign in with Apple JS (website, deletion only)', () => {
   });
 
   it('asks for a popup code for the Services ID, with the hashed nonce and a state it checks', async () => {
-    signIn.mockImplementation(async () => ({ authorization: { code: 'web-code', state: init.mock.calls[0][0].state } }));
+    signIn.mockImplementation(async () => ({ authorization: { code: 'web-code', state: init.mock.calls[0][0].state as string } }));
     const result = await appleWebReauthorize('raw-nonce-'.repeat(4));
     expect(init).toHaveBeenCalledWith(expect.objectContaining({
       clientId: 'com.afiyeat.web',

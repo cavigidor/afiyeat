@@ -53,7 +53,8 @@ function preloadAppFont(): Plugin {
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   server: {
-    host: "::",
+    // An externally reachable dev server requires an explicit trusted --host override.
+    host: "127.0.0.1",
     port: 8080,
   },
   plugins: [react(), preloadAppFont(), mode === "development" && componentTagger()].filter(Boolean),

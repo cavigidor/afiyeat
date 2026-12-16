@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as z from 'zod';
+import { signInSchema, signUpSchema, resetPasswordSchema, type SignInValues, type SignUpValues, type ResetPasswordValues } from '@/lib/formValidation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -33,39 +33,6 @@ import { SocialSignInButtons } from '@/components/auth/SocialSignInButtons';
 import { useSocialProviders } from '@/lib/socialAuth/providers';
 import { signInWithProvider } from '@/lib/socialAuth/socialAuth';
 import { useAuthTypography } from '@/design/useAuthTypography';
-
-const signInSchema = z.object({
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-});
-
-const resetPasswordSchema = z.object({
-  code: z.string().length(6, 'Enter the 6-digit code'),
-  newPassword: z.string().min(6, 'Password must be at least 6 characters'),
-  confirmNewPassword: z.string(),
-}).refine((data) => data.newPassword === data.confirmNewPassword, {
-  message: "Passwords don't match",
-  path: ['confirmNewPassword'],
-});
-type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;
-
-const signUpSchema = z.object({
-  username: z.string().min(3, 'Username must be at least 3 characters').max(20),
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-  confirmPassword: z.string(),
-  // App Store guideline 1.2: users of an app with user-generated content
-  // must agree to terms that rule out objectionable content and abuse.
-  acceptTerms: z.boolean().refine((v) => v, {
-    message: 'Please agree to the Terms and Privacy Policy to continue',
-  }),
-}).refine((data) => data.password === data.confirmPassword, {
-  message: "Passwords don't match",
-  path: ['confirmPassword'],
-});
-
-type SignInValues = z.infer<typeof signInSchema>;
-type SignUpValues = z.infer<typeof signUpSchema>;
 
 interface PendingSignUp {
   email: string;

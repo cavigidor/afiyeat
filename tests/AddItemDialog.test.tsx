@@ -45,7 +45,7 @@ function deferred<T>() {
 
 function showDialog(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const onOpenChange = vi.fn();
-  render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><QueryClientProvider client={client}>
+  render(<MemoryRouter><QueryClientProvider client={client}>
     <AddItemDialog open onOpenChange={onOpenChange} />
   </QueryClientProvider></MemoryRouter>);
   return { onOpenChange, client };
