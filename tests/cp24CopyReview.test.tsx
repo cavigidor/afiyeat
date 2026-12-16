@@ -35,7 +35,7 @@ function Harness({ items = original, list = source }: { items?: typeof original;
 function mount() {
   const user = userEvent.setup();
   const client = new QueryClient();
-  const show = (items = original, list = source) => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  const show = (items = original, list = source) => <MemoryRouter>
     <QueryClientProvider client={client}><Harness items={items} list={list} /></QueryClientProvider>
   </MemoryRouter>;
   const rendered = render(show());

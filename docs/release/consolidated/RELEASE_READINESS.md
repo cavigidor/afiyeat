@@ -5,6 +5,7 @@
 | Gate | Current evidence | Next decision |
 |---|---|---|
 | Candidate code | Original cumulative candidate `7fdd4cc` and CP24 integration through [PR #28](https://github.com/cavigidor/afiyeat/pull/28) | Pin the resulting `release/consolidated-qa` SHA for each build |
+| Dependency security | See [dependency security gate](DEPENDENCY_SECURITY.md). Do not install the previous 8.4.1 native candidate. | Resolve native packages and compile a replacement; verify residual tool findings and acceptance |
 | Hosted readiness | 15 December read-only preflight of Lovable Cloud `dmlkjpjubneqhbqoxlct` identified missing protections and legacy dependencies | Repeat read-only preflight against the integration candidate before any hosted changes |
 | Rollout | Proposal sources reviewed in isolation. Database restore matched its baseline and 99 of 200 Storage objects were verified | Resolve recovery coverage, compare deployed versions, and approve each production change separately |
 | Device | Unsigned local preparation authorized. Physical acceptance remains open | Confirm 3a protection and CP24 backend compatibility, then authorize installation separately and run [iPhone acceptance](IPHONE_ACCEPTANCE.md) |

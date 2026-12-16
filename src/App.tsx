@@ -243,7 +243,8 @@ const App = () => {
       <AppleCredentialWatcher />
       <TooltipProvider>
         <Sonner />
-        <Router>
+        {/* Preserve the synchronous route commits used by CP23 motion and persistent tabs. */}
+        <Router useTransitions={false}>
           <ReferralCapture />
           {/* CP17: forgets a guest's pending action once it's stale or done with. */}
           <GuestIntentJanitor />

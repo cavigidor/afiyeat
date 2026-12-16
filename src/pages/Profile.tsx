@@ -4,7 +4,7 @@ import { useQuery } from '@/lib/screenQuery';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as z from 'zod';
+import { profileSchema, type ProfileValues } from '@/lib/formValidation';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -56,15 +56,6 @@ import { toast } from 'sonner';
 import { blockedByContentFilter } from '@/lib/contentFilter';
 import { Spinner } from '@/components/ui/spinner';
 import { usePendingRequests } from '@/lib/followRequests';
-
-const profileSchema = z.object({
-  username: z.string().min(3, 'Username must be at least 3 characters').max(20),
-  display_name: z.string().max(50).optional(),
-  bio: z.string().max(160).optional(),
-  is_private: z.boolean(),
-});
-
-type ProfileValues = z.infer<typeof profileSchema>;
 
 interface ProfileData {
   id: string;

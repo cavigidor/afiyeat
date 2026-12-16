@@ -122,7 +122,7 @@ beforeEach(() => {
 
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const wrap = (ui: React.ReactNode) => (
-  <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  <MemoryRouter>
     <QueryClientProvider client={client()}>{ui}</QueryClientProvider>
   </MemoryRouter>
 );
