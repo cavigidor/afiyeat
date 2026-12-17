@@ -1,5 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
-import { toStoredImageUrl, type ImageBucket } from '@/lib/storage';
+import { SHARED_PHOTO_CACHE_SECONDS, toStoredImageUrl, type ImageBucket } from '@/lib/storage';
 
 /**
  * The one implementation of "attach photos to an item that already exists",
@@ -252,7 +252,11 @@ async function uploadObject(bucket: ImageBucket, path: string, file: File, ms: n
   const attempt = async () => {
     try {
       const { error } = await withTimeout(
-        supabase.storage.from(bucket).upload(path, file, { contentType: file.type || undefined, upsert: false }),
+        supabase.storage.from(bucket).upload(path, file, {
+          contentType: file.type || undefined,
+          upsert: false,
+          ...(bucket === 'shared-list-images' ? { cacheControl: SHARED_PHOTO_CACHE_SECONDS } : {}),
+        }),
         ms,
         'Uploading the photo',
       );
