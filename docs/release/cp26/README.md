@@ -209,7 +209,11 @@ Each item opens its list. Saved-only (wishlist) items are listed separately unde
 ## Evidence
 
 **Tests**
-- `npm test`: 114 files, 1782 tests passed, 5 skipped (the real-Postgres cases, run separately below). CP26.1 adds 49 tests.
+- `npm test`: 116 files, 1810 tests passed, 5 skipped (the real-Postgres cases, run separately below). CP26.1 added 49 tests, and the final CP25/CP26 corrections 28 more:
+  - `tests/cp26ApplyGeo.test.ts`: concurrent saves, other fields edited, a field hidden while writing.
+  - `tests/cp26BackfillConfirm.test.ts`.
+  - Unresolved subregions in `tests/cp26GeoClassify.test.ts` and `tests/cp26GeoWorld.test.ts`.
+  - PlaceLookup, stale taps and location lifecycle in `tests/exploreMapFirst.test.tsx`, `tests/cp25Location.test.tsx` and `tests/cp25PlaceMap.test.tsx`.
 - Real Postgres 16 (`PG_BIN=/usr/lib/postgresql/16/bin supabase/tests/geo-backfill/run.sh`): 4 of 4 races and 5 of 5 owner dry-run checks pass, and the backup workflow passes end to end (owner only).
 - `npm run typecheck`, lint (0 errors; no warnings in changed files), `npm run build` and `npm run build:demo` pass.
 - `npm run globe:check`: 59 of 59 checks passed.
@@ -262,6 +266,8 @@ Each item opens its list. Saved-only (wishlist) items are listed separately unde
 - **Real touch:** gestures were exercised by script in Chromium. Real WebKit touch needs the iPhone check below.
 
 ## iPhone acceptance checklist (next approved build)
+The cumulative checklist now carries the CP25 and CP26 steps, including the corrections: `docs/release/consolidated/IPHONE_ACCEPTANCE.md` (sections "Explore map • CP25" and "My World by place and geographic fields • CP26"). The list below is the CP26 detail.
+
 1. **Restaurants:**
    - My Restaurants: add "Anatolia Turkish Grill" and see "Suggested: Türkiye". Tap Use, then Change, then Clear.
    - A restaurant whose name names no cuisine ("Chez Luigi", in Paris) suggests nothing; its address is never used.
