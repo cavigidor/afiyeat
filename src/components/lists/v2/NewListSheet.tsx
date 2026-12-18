@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useQuery } from '@/lib/screenQuery';
-import { ChevronDown, ChevronRight, ChevronLeft, FileDown, Lock, Users } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronLeft, FileDown, Lock, MapPinned, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -31,7 +31,8 @@ interface NewListSheetProps {
   /** Open straight on this preset's create step (e.g. from Explore's "Add a wine"). */
   initialPresetKey?: string | null;
   /** CP12: bring a list in from Apple Notes (or a .md/.txt file). */
-  onImport?: () => void;
+  /** CP12/CP27: "Import a list" (Apple Notes) and "Import from Google Maps". */
+  onImport?: (source?: 'notes' | 'google') => void;
 }
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(16)}-0000-4000-8000-000000000000`;
@@ -204,11 +205,21 @@ export function NewListSheet({ open, onOpenChange, existingNames, onSharedList, 
                 </div>
               )}
               {onImport && (
-                <button type="button" className="flex w-full items-center gap-3 px-4 py-3.5 text-left active-press" onClick={() => { onOpenChange(false); onImport(); }}>
+                <button type="button" className="flex w-full items-center gap-3 px-4 py-3.5 text-left active-press" onClick={() => { onOpenChange(false); onImport('notes'); }}>
                   <FileDown className="h-4 w-4 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium">Import a list</span>
                     <span className="block text-xs text-muted-foreground">Already have a list in Apple Notes? Bring it into Afiyeat.</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </button>
+              )}
+              {onImport && (
+                <button type="button" className="flex w-full items-center gap-3 px-4 py-3.5 text-left active-press" onClick={() => { onOpenChange(false); onImport('google'); }}>
+                  <MapPinned className="h-4 w-4 text-muted-foreground" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">Import from Google Maps</span>
+                    <span className="block text-xs text-muted-foreground">Your saved places and lists, from a Google Takeout export.</span>
                   </span>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </button>

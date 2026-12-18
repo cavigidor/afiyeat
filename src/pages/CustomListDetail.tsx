@@ -34,7 +34,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { movePersonalItem } from '@/lib/movePersonalItem';
 import { supabase } from '@/integrations/supabase/client';
 import { withApplePlaceDetails } from '@/lib/appleMaps';
-import { ChevronLeft, Search, MoreHorizontal, Link2, Users, Lock, Globe, EyeOff, SlidersHorizontal, Trash2, X, Trophy, Dices } from 'lucide-react';
+import { ChevronLeft, Search, MoreHorizontal, Link2, Users, Lock, Globe, EyeOff, SlidersHorizontal, Trash2, X, Trophy, Dices, Map as MapIcon } from 'lucide-react';
 import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
 import { BADGES } from '@/lib/achievements/definitions';
 import { sharedListPath } from '@/lib/navigation';
@@ -463,6 +463,13 @@ export default function CustomListDetail() {
                 <DropdownMenuItem onClick={() => setConvertOpen(true)}>
                   <Users className="mr-2 h-4 w-4" />Make a shared list with a friend
                 </DropdownMenuItem>
+                {/* CP27: selects the whole (filtered) list for review; "Open in Google Maps" is then in the selection bar. */}
+                {list.show_location && (
+                  <DropdownMenuItem disabled={loadingItems || itemsFailed || !filteredItems.length}
+                    onClick={() => { setSheetItemId(null); setFocusedItemId(null); selection.startWithAll(); }}>
+                    <MapIcon className="mr-2 h-4 w-4" />Export to Google Maps
+                  </DropdownMenuItem>
+                )}
                 {/* CP6: this list type's badge progress, tucked away here rather than on the list. */}
                 {listBadge && (
                   <DropdownMenuItem onClick={() => navigate(`/achievements?badge=${listBadge.id}`)}>

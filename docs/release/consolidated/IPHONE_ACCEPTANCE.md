@@ -271,6 +271,29 @@ Details are in [CP26 README](../cp26/README.md). Use synthetic items.
 - [ ] **[corr] Import geography.** Import Apple Notes with suggestions ticked. Hide the Region field on the Wines list mid-import: the hidden field gets no value.
 - [ ] **Globe gestures.** One finger turns, pinch zooms and taps pick the place. The page scrolls beside the globe. Expand and close fullscreen.
 
+## Google Maps import and export • CP27
+
+Details are in [CP27 README](../cp27/README.md). Use a test Google account with a few saved lists of real, public places (no personal addresses), and a test Afiyeat account.
+
+- [ ] **Takeout export.** In Safari, open takeout.google.com from the sheet's link. Deselect all, tick only **Saved**, export one .zip and download it to Files.
+- [ ] **Choose the file.** Lists › New list › **Import from Google Maps** › Choose the Takeout file. The iPhone file picker opens; the .zip is read without delay and your saved lists appear with their place counts.
+- [ ] **Unrelated or broken files.** Choosing a PDF, a photo or a full Takeout archive with no "Saved" shows a plain message and imports nothing.
+- [ ] **Choose and review.** Deselect all lists, pick two, then review. Search, filter by list, Select all / Deselect all (they act on what's shown), untick single places.
+- [ ] **Same place in two lists.** A place saved in two Google lists is shown once and its repeat is skipped by default.
+- [ ] **Same-name branches.** Two saved places with one name but different Google links are both kept and flagged; adding an address or "Find on Apple Maps" lets both import.
+- [ ] **Find on Apple Maps.** Match one place by hand. The row shows the Apple place; after import it opens on Apple Maps like any searched place.
+- [ ] **Place types only.** Wines, Coffee Beans, Books and other non-place types are not offered.
+- [ ] **Status.** By default every place imports as Want to Go (or the list's wish status). Ticking "I've been to the selected places" and choosing Been is the only way they import as done; no visit date appears, and visit-based badges (Explorer, Foodie, Café Hopper, Globetrotter…) don't move unless done was chosen. Collector, which counts saved items, does count them, as for any saved place.
+- [ ] **Notes.** Notes are off by default. With "Bring my notes along", your Google notes appear in Notes. My Restaurants and lists with notes shown both work.
+- [ ] **Links kept.** After import, a place's details show a "Google Maps" link. Importing the same Takeout again skips every place as already there, even if you renamed one in Afiyeat.
+- [ ] **Stop and retry.** Start a large import and tap Stop. The result counts are exact. Retry imports only the rest, with no duplicates and no link written twice.
+- [ ] **Export a list.** Open the imported list › ••• › **Export to Google Maps**. All items are selected for review; untick one, then tap Open in Google Maps.
+- [ ] **Shortlist.** "Places Google can identify" opens the **Google Maps app** (or Safari if it's not installed) showing those places; save them to a Google list with Google's own Save button. Afiyeat shows "Opened", never "Saved".
+- [ ] **Over 20 places.** With 21+ places that have Google links, numbered batches appear and each opens no more than 20.
+- [ ] **Places to check.** On My Restaurants (places added in Afiyeat), every place appears under "Check these in Google Maps" and each opens a Google search for its name and the address you typed. A place picked from Apple Maps is searched by name only.
+- [ ] **No other lists.** A Wines or Books list has no "Export to Google Maps" in its menu and no "Open in Google Maps" in its selection bar.
+- [ ] **Nothing else connected.** No Google sign-in or permission prompt appears anywhere in Afiyeat.
+
 ## 14. Privacy and destructive checks • run last with D
 - [ ] **(DB 9c + 11f + 11b)** Use an email-only test account with a personal upload and shared lists with photos uploaded by both members. Delete the test account, then check that the lists, photo objects and Auth account are gone. Keep an unrelated shared list as a control and confirm both of its members can still see its photos.
 - [ ] **(Isolated Auth + Storage)** Simulate a failed list deletion and verify the surviving list keeps its photos. Simulate a Storage cleanup failure after a committed list deletion. Check the pending message, then retry and verify that Auth deletion finishes.

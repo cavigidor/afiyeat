@@ -171,19 +171,19 @@ describe('running the import', () => {
     const res = await runImport(state(Array.from({ length: 20 }, (_, i) => job(i))), { userId: 'me', dest, newListId: 'n', concurrency: 3, onProgress: (d) => progress.push(d) });
     expect(max).toBeLessThanOrEqual(3);
     expect(progress.at(-1)).toBe(20);
-    expect(summarize(res.state.jobs)).toEqual({ imported: 20, duplicates: 0, failed: 0, pending: 0 });
+    expect(summarize(res.state.jobs)).toEqual({ imported: 20, duplicates: 0, failed: 0, pending: 0, linkFailed: 0, geoFailed: 0 });
   });
 
   it('partial failure is reported exactly; retry runs only the failed rows', async () => {
     h.saveCustom.mockImplementation(async (_u: string, _l: unknown, b: { name: string }) =>
       b.name === 'Item 2' || b.name === 'Item 4' ? { status: 'error', error: new Error('offline') } : { status: 'saved', id: b.name, photos: { uploaded: 0, failed: 0 } });
     const first = await runImport(state([job(1), job(2), job(3), job(4)]), { userId: 'me', dest, newListId: 'n' });
-    expect(summarize(first.state.jobs)).toEqual({ imported: 2, duplicates: 0, failed: 2, pending: 0 });
+    expect(summarize(first.state.jobs)).toEqual({ imported: 2, duplicates: 0, failed: 2, pending: 0, linkFailed: 0, geoFailed: 0 });
     h.saveCustom.mockClear();
     h.saveCustom.mockResolvedValue({ status: 'saved', id: 'y', photos: { uploaded: 0, failed: 0 } });
     const second = await runImport(first.state, { userId: 'me', dest, newListId: 'n' });
     expect(h.saveCustom.mock.calls.map((c) => c[2].name).sort()).toEqual(['Item 2', 'Item 4']);
-    expect(summarize(second.state.jobs)).toEqual({ imported: 4, duplicates: 0, failed: 0, pending: 0 });
+    expect(summarize(second.state.jobs)).toEqual({ imported: 4, duplicates: 0, failed: 0, pending: 0, linkFailed: 0, geoFailed: 0 });
   });
 
   it('a lost answer: on retry, finding the row\'s own id confirms it was imported - nothing is written again', async () => {

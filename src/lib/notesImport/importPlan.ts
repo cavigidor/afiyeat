@@ -14,7 +14,9 @@ import { normalizeName, type ParsedRow } from './parse';
 import { isDoneStatus } from '@/lib/statusMeaning';
 import { readAllPages } from '@/lib/pagedRead';
 import { sameAddress } from '@/lib/duplicateRestaurant';
-import { applyGeo, geoTargetFor } from '@/lib/geo/applyGeo';
+import { applyGeo, ensureGoogleMapsField, geoTargetFor, GOOGLE_MAPS_FIELD, writeEmptyOwnerText } from '@/lib/geo/applyGeo';
+import type { PickedPlace } from '@/lib/appleMaps';
+import { fetchListValues, type ItemValues } from '@/lib/itemDetails';
 
 // ---------------------------------------------------------------------------
 // Destinations
@@ -70,9 +72,33 @@ export interface ReviewRow extends ParsedRow {
   duplicate: DuplicateKind;
   /** The person ticked or unticked this row themselves: their choice is never changed for them. */
   touched?: boolean;
+  /** CP27 (Google Maps import): the place's own Google Maps link, its source list and the person's note. */
+  link?: string | null;
+  sourceList?: string;
+  sourceNote?: string | null;
+  /** CP27: the Apple Maps place the person picked for this row (only its Place ID is ever stored). */
+  picked?: (PickedPlace & { name: string }) | null;
 }
 
-export interface ExistingItem { id?: string; name: string; address: string | null }
+export interface ExistingItem {
+  id?: string;
+  name: string;
+  address: string | null;
+  /** CP27: the item's own Google Maps link (its "Google Maps" detail), when it has one. */
+  googleLink?: string | null;
+}
+
+/** CP27: one spelling per Google Maps link, so the same saved place is recognised across lists and imports. */
+export function linkIdentity(link: string | null | undefined): string | null {
+  if (!link) return null;
+  try {
+    const u = new URL(link);
+    u.hash = '';
+    return `${u.hostname.replace(/^www\./, '').toLowerCase()}${u.pathname.replace(/\/+$/, '')}?${[...u.searchParams].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('&')}`;
+  } catch {
+    return null;
+  }
+}
 
 // Same rule as the save-time check (duplicateRestaurant.sameAddress): case and repeated spaces ignored.
 const sameAddr = (a: string | null, b: string | null) => !a?.trim() || !b?.trim() || sameAddress(a, b);
@@ -94,20 +120,26 @@ export function reviewRows(rows: ParsedRow[], existing: ExistingItem[]): ReviewR
  * unticked keeps their choice.
  */
 export function markDuplicates(rows: ReviewRow[], existing: ExistingItem[]): ReviewRow[] {
-  const seen: { name: string; address: string | null }[] = [];
+  const seen: { name: string; address: string | null; link: string | null }[] = [];
+  const existingLinks = new Set(existing.map((e) => linkIdentity(e.googleLink)).filter(Boolean));
   return rows.map((r) => {
     if (r.kind === 'heading') return { ...r, duplicate: null };
     const name = normalizeName(r.name);
     if (!name) return { ...r, duplicate: null };
+    const link = linkIdentity(r.link);
+    // CP27: two different Google Maps links are two places, even with one name (two branches of a chain).
+    const otherPlace = (other: string | null | undefined) => !!link && !!other && other !== link;
     const inDest = existing.filter((e) => normalizeName(e.name) === name);
     const inPaste = seen.filter((e) => e.name === name);
     let duplicate: DuplicateKind = null;
     const wanted = r.touched ? r.selected : r.kind === 'item';
-    if (inDest.some((e) => sameAddr(e.address, r.address))) duplicate = 'existing';
-    else if (wanted && inPaste.some((e) => sameAddr(e.address, r.address))) duplicate = 'pasted';
+    if (link && existingLinks.has(link)) duplicate = 'existing';
+    else if (wanted && link && seen.some((e) => e.link === link)) duplicate = 'pasted';
+    else if (inDest.some((e) => !otherPlace(linkIdentity(e.googleLink)) && sameAddr(e.address, r.address))) duplicate = 'existing';
+    else if (wanted && inPaste.some((e) => !otherPlace(e.link) && sameAddr(e.address, r.address))) duplicate = 'pasted';
     else if (inDest.length || inPaste.length) duplicate = 'similar';
     const selected = r.touched ? r.selected : wanted && duplicate !== 'existing' && duplicate !== 'pasted';
-    if (selected) seen.push({ name, address: r.address });
+    if (selected) seen.push({ name, address: r.address, link });
     return { ...r, duplicate, selected };
   });
 }
@@ -116,12 +148,20 @@ export function markDuplicates(rows: ReviewRow[], existing: ExistingItem[]): Rev
  * What's in the destination already (ids, names and typed addresses), read only. CP15: every row, in
  * deterministic pages (lists past 1,000 items, or a backend with a smaller response limit, are read whole).
  */
-export async function fetchExistingItems(dest: ImportDestination, userId: string, listId?: string | null): Promise<ExistingItem[]> {
+export async function fetchExistingItems(dest: ImportDestination, userId: string, listId?: string | null, opts?: { withLinks?: boolean }): Promise<ExistingItem[]> {
   const id = dest.kind === 'custom' ? dest.list.id : listId ?? null;
   if (dest.kind === 'new' && !id) return [];
-  return readAllPages<ExistingItem>(() => (dest.kind === 'restaurants'
+  const items = await readAllPages<ExistingItem>(() => (dest.kind === 'restaurants'
     ? supabase.from('restaurants').select('id, name, address').eq('user_id', userId).order('id')
     : supabase.from('custom_list_items').select('id, name, address').eq('list_id', id!).order('id')));
+  if (dest.kind === 'restaurants' || !opts?.withLinks) return items;
+  // CP27: each item's own Google Maps link (its "Google Maps" detail), so the same saved place is
+  // recognised again. Unreadable details just mean "no links known": names and addresses still apply.
+  const values = await fetchListValues(id!).catch(() => ({} as Record<string, ItemValues>));
+  return items.map((e) => {
+    const link = e.id ? values[e.id]?.[GOOGLE_MAPS_FIELD.key] : undefined;
+    return typeof link === 'string' && link ? { ...e, googleLink: link } : e;
+  });
 }
 
 export async function fetchDestinationStatuses(dest: ImportDestination): Promise<StatusOption[]> {
@@ -157,6 +197,14 @@ export interface ImportJob {
   geo?: string;
   /** CP26: the row was imported but its accepted place couldn't be added. */
   geoFailed?: boolean;
+  /** CP27: the person's own note, only when they chose to bring notes along. */
+  notes?: string;
+  /** CP27: the place's own Google Maps link, kept in the list's "Google Maps" detail. */
+  googleLink?: string;
+  /** CP27: the row was imported but its Google Maps link couldn't be kept. */
+  linkFailed?: boolean;
+  /** CP27: the Apple Maps place the person picked (only its Place ID is stored, by the usual save rules). */
+  picked?: PickedPlace | null;
 }
 
 export interface ImportRunState {
@@ -247,7 +295,7 @@ export async function runImport(state: ImportRunState, opts: RunOptions): Promis
   // Reconcile against what's really there now.
   let existing: ExistingItem[];
   try {
-    existing = await fetchExistingItems(dest, userId, custom?.list.id ?? null);
+    existing = await fetchExistingItems(dest, userId, custom?.list.id ?? null, { withLinks: state.jobs.some((j) => j.googleLink) });
   } catch {
     return { status: 'check-failed', state };
   }
@@ -256,23 +304,37 @@ export async function runImport(state: ImportRunState, opts: RunOptions): Promis
     if (job.outcome !== 'pending' && job.outcome !== 'failed') continue;
     if (ids.has(job.rowId)) { job.outcome = 'imported'; job.uncertain = false; continue; }
     const name = normalizeName(job.name);
-    if (existing.some((e) => normalizeName(e.name) === name && sameAddr(e.address, job.address))) { job.outcome = 'duplicate'; job.uncertain = false; }
+    const link = linkIdentity(job.googleLink);
+    // CP27: the same Google Maps link is the same place; a different link is a different place.
+    const same = (e: ExistingItem) => {
+      const theirs = linkIdentity(e.googleLink);
+      if (link && theirs) return link === theirs;
+      return normalizeName(e.name) === name && sameAddr(e.address, job.address);
+    };
+    if (existing.some(same)) { job.outcome = 'duplicate'; job.uncertain = false; }
   }
 
   const todo = state.jobs.filter((j) => j.outcome === 'pending' || j.outcome === 'failed');
   const total = todo.length;
   let done = 0;
 
+  // CP27: Google Maps links are kept in the list's own "Google Maps" detail (added once, if allowed).
+  const linksWanted = dest.kind !== 'restaurants' && todo.some((j) => j.googleLink);
+  const linksReady = linksWanted ? await ensureGoogleMapsField(userId, custom!.list.id).catch(() => false) : false;
+
   const saveOne = async (job: ImportJob): Promise<SaveResult> => {
-    const basics = { name: job.name, address: job.address, id: job.rowId };
+    const basics = job.picked?.applePlaceId
+      ? { name: job.name, address: null, id: job.rowId, picked: job.picked }
+      : { name: job.name, address: job.address, id: job.rowId };
+    const notes = job.notes?.trim() ? job.notes.trim() : null;
     if (dest.kind === 'restaurants') {
       const status = job.statusId === 'went_to' ? 'went_to' : 'to_go';
       // A confirmed "Been There" from a note has no real visit date: none is invented.
-      return saveRestaurant(userId, basics, { status, folderIds: [], visitedAt: null });
+      return saveRestaurant(userId, basics, { status, folderIds: [], visitedAt: null, ...(notes ? { notes } : {}) });
     }
     const statusId = custom!.statusIdFor(job.statusId);
     if (!statusId) return { status: 'error', error: Object.assign(new Error('status-missing'), { code: 'status-missing' }) };
-    return saveCustomListItem(userId, custom!.list, basics, { statusId, typeIds: [] });
+    return saveCustomListItem(userId, custom!.list, basics, { statusId, typeIds: [], ...(notes ? { notes } : {}) });
   };
   const rowIsOurs = async (job: ImportJob): Promise<boolean | null> => {
     const table = dest.kind === 'restaurants' ? 'restaurants' : 'custom_list_items';
@@ -310,6 +372,9 @@ export async function runImport(state: ImportRunState, opts: RunOptions): Promis
               : await geoTargetFor({ kind: 'custom', listId: custom!.list.id, listIcon: custom!.list.icon }, job.rowId);
             job.geoFailed = !(target && (await applyGeo(userId, target, job.geo).catch(() => false)));
           }
+          if (job.googleLink && dest.kind !== 'restaurants') {
+            job.linkFailed = !(linksReady && (await writeEmptyOwnerText(userId, { kind: 'item', listId: custom!.list.id, itemId: job.rowId, key: GOOGLE_MAPS_FIELD.key }, job.googleLink).catch(() => false)));
+          }
         }
         else if (result.status === 'duplicate') {
           // A match might be our own earlier write that landed after the check above: ask by id.
@@ -340,5 +405,8 @@ export function summarize(jobs: ImportJob[]) {
     duplicates: jobs.filter((j) => j.outcome === 'duplicate').length,
     failed: jobs.filter((j) => j.outcome === 'failed').length,
     pending: jobs.filter((j) => j.outcome === 'pending').length,
+    /** CP27: imported, but the Google Maps link or the accepted place couldn't be added. */
+    linkFailed: jobs.filter((j) => j.outcome === 'imported' && j.linkFailed).length,
+    geoFailed: jobs.filter((j) => j.outcome === 'imported' && j.geoFailed).length,
   };
 }

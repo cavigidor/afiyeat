@@ -85,6 +85,19 @@ export async function applyGeo(userId: string, target: GeoTarget, label: string)
         { restaurant_id: target.restaurantId, user_id: userId, values: { ...values, c_cuisine: value } }));
     }
 
+    return await writeEmptyOwnerText(userId, target, value);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * CP27: the same overwrite-safe write for any text detail of a list item (here: a place's own Google Maps
+ * link, key c_google_maps). Only into a defined, visible, empty field; insert-only or updated_at-guarded;
+ * taken back if the field's settings change while writing. False whenever that can't be guaranteed.
+ */
+export async function writeEmptyOwnerText(userId: string, target: Extract<GeoTarget, { kind: 'item' }>, value: string): Promise<boolean> {
+  try {
     const settings = await readSettings(target.listId);
     if (!settings || !fieldOpen(settings.fields, target.key)) return false;
     const cur: Res<{ values?: ItemValues; updated_at?: string } | null> = await db()
@@ -110,6 +123,41 @@ export async function applyGeo(userId: string, target: GeoTarget, label: string)
       await db().from('custom_list_item_owner_values').update({ values: undo }).eq('item_id', target.itemId).eq('updated_at', written);
     }
     return false;
+  } catch {
+    return false;
+  }
+}
+
+export const GOOGLE_MAPS_FIELD: FieldDef = { key: 'c_google_maps', label: 'Google Maps', type: 'text' };
+
+/**
+ * CP27: makes sure a list has a visible "Google Maps" text detail, to keep each imported place's own Google
+ * Maps link. Uses the list's existing details settings (no new table or column):
+ *  - settings already there: appends the field with an update guarded by the settings' updated_at;
+ *  - no settings yet (a list without details - no fields at all): inserts settings holding only this field
+ *    (insert-only, so a settings row saved meanwhile is never replaced).
+ * Never un-hides a field the person hid, never exceeds the 30-field limit. True when the field is ready.
+ */
+export async function ensureGoogleMapsField(userId: string, listId: string): Promise<boolean> {
+  try {
+    const res: Res<{ fields?: FieldDef[]; updated_at?: string } | null> = await db()
+      .from('custom_list_owner_settings').select('fields, updated_at').eq('list_id', listId).maybeSingle();
+    if (res.error) return false;
+    if (!res.data) {
+      const ins: Res<{ updated_at: string } | null> = await db().from('custom_list_owner_settings')
+        .insert({ list_id: listId, user_id: userId, fields: [GOOGLE_MAPS_FIELD] }).select('updated_at').maybeSingle();
+      if (!ins.error && ins.data) return true;
+    } else if (res.data.updated_at) {
+      const fields = res.data.fields ?? [];
+      if (fields.some((f) => f.key === GOOGLE_MAPS_FIELD.key)) return fieldOpen(fields, GOOGLE_MAPS_FIELD.key);
+      if (fields.length >= 30) return false;
+      const up: Res<{ updated_at: string }[] | null> = await db().from('custom_list_owner_settings')
+        .update({ fields: [...fields, GOOGLE_MAPS_FIELD] }).eq('list_id', listId).eq('updated_at', res.data.updated_at).select('updated_at');
+      if (!up.error && up.data?.length === 1) return true;
+    }
+    // Someone changed the settings meanwhile: look again (the field may now exist).
+    const again = await readSettings(listId);
+    return !!again && fieldOpen(again.fields, GOOGLE_MAPS_FIELD.key);
   } catch {
     return false;
   }
