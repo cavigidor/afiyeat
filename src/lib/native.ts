@@ -211,3 +211,33 @@ export async function getCurrentPosition(): Promise<Coords> {
   const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true });
   return { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
 }
+
+/**
+ * Follows the device's location while a map shows it (CP25 Explore), but only when location is already
+ * allowed: it never asks. Returns a stop function, or null when location isn't allowed (or can't be
+ * watched). Low accuracy is enough for a "you are here" dot and is lighter on the battery.
+ */
+export async function watchPositionIfGranted(onCoords: (coords: Coords) => void): Promise<(() => void) | null> {
+  try {
+    if (!isNative()) {
+      if (!navigator.permissions?.query || !navigator.geolocation?.watchPosition) return null;
+      const status = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+      if (status.state !== 'granted') return null;
+      const id = navigator.geolocation.watchPosition(
+        (pos) => onCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+        () => { /* keep the last known dot */ },
+        { enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 },
+      );
+      return () => navigator.geolocation.clearWatch(id);
+    }
+    const { Geolocation } = await import('@capacitor/geolocation');
+    const perm = await Geolocation.checkPermissions();
+    if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') return null;
+    const id = await Geolocation.watchPosition({ enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 }, (pos) => {
+      if (pos) onCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+    });
+    return () => void Geolocation.clearWatch({ id });
+  } catch {
+    return null;
+  }
+}

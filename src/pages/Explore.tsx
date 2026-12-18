@@ -22,8 +22,10 @@ import { LocationDeniedDialog } from '@/components/shared/LocationDeniedDialog';
 import { useGrantedLocation } from '@/hooks/useGrantedLocation';
 import { useLocationPermission } from '@/hooks/useLocationPermission';
 import { exploreKeys, fetchDiscoveryPlaces, type DiscoveryPlace } from '@/lib/discovery';
-import { ALL_PLACES, explorePath, filterById, filterFromSearch, type ExploreFilter, type ExploreFilterId } from '@/lib/exploreFilters';
-import { areaName, inRegion, movedEnough, regionKey, searchMap, searchPoisInRegion, type MapPlace, type MapRegion } from '@/lib/mapSearch';
+import { ALL_PLACES, explorePath, filterById, filterFromSearch, matchesFilter, type ExploreFilter, type ExploreFilterId } from '@/lib/exploreFilters';
+import { areaName, inRegion, lookupApplePlace, movedEnough, regionKey, searchMap, searchPoisInRegion, type MapFeature, type MapPlace, type MapRegion } from '@/lib/mapSearch';
+import { featureSaveNote } from '@/lib/mapFeatures';
+import { useLiveLocation } from '@/hooks/useLiveLocation';
 import { fetchMySaved, savedForFilter, type SavedEntry } from '@/lib/mySaved';
 import { cn } from '@/lib/utils';
 import { ExploreSkeleton } from '@/components/loading/LoadStates';
@@ -134,6 +136,15 @@ export default function Explore() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [addTarget, setAddTarget] = useState<ExplorePlace | null>(null);
   const [quickItem, setQuickItem] = useState<QuickSaveItem | null>(null);
+  // The chip the save form starts from: the current chip, or All Places for a tapped point of interest
+  // that isn't in the current chip's categories (its own category picks the list type).
+  const [quickFilterId, setQuickFilterId] = useState<ExploreFilterId>('all');
+  // CP25: an Apple point of interest tapped on the map itself (not one of our pins). Memory only.
+  const [feature, setFeature] = useState<MapFeature | null>(null);
+  // CP25: the last position from the recenter button, and a key that (re)starts following the device
+  // once the person has allowed location there.
+  const [lastFix, setLastFix] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [watchKey, setWatchKey] = useState(0);
   // Every map search gets a number; a response for an older one (after a chip change, a clear or a newer
   // search) is dropped, so it can never overwrite what's on screen now.
   const searchSeq = useRef(0);
@@ -143,6 +154,12 @@ export default function Explore() {
   const [mapReady, setMapReady] = useState(false);
   const started = useRef(false);
   const mapRef = useRef<MapController | null>(null);
+  // Nothing selected: neither one of our pins nor a tapped Apple point of interest.
+  const deselect = useCallback(() => {
+    setSelectedId(null);
+    setFeature(null);
+    mapRef.current?.clearSelection?.();
+  }, []);
   const { requestLocation } = useLocationPermission();
   const queryClient = useQueryClient();
 
@@ -170,7 +187,7 @@ export default function Explore() {
 
   const chooseFilter = (id: ExploreFilterId) => {
     searchSeq.current += 1;
-    setSelectedId(null);
+    deselect();
     setTextResults(null);
     setSearchState({ busy: false, message: null });
     setQuery('');
@@ -187,6 +204,21 @@ export default function Explore() {
     queryFn: () => fetchDiscoveryPlaces('all'),
     enabled: !!user && isMap,
     staleTime: 5 * 60_000,
+  });
+
+  // CP25: the "you are here" dot follows the device while Explore is on screen, only once location is
+  // allowed (never prompts); the recenter button's own fix is used until the first update arrives.
+  const live = useLiveLocation(!!user && location.pathname === '/explore', watchKey);
+  const userLocation = live ?? lastFix ?? (granted ? { latitude: granted.lat, longitude: granted.lng } : null);
+
+  // CP25: a tapped point of interest's address and category, from its Apple Place ID (memory only).
+  const featureDetails = useQuery({
+    queryKey: ['explore-feature', feature?.appleId ?? null],
+    queryFn: () => lookupApplePlace(feature!.appleId!),
+    enabled: !!user && !!feature?.appleId,
+    staleTime: 10 * 60_000,
+    gcTime: 15 * 60_000,
+    retry: 0,
   });
 
   const poi = useQuery({
@@ -214,8 +246,8 @@ export default function Explore() {
     setViewport(region);
     setAreaLabel(label);
     setTextResults(null);
-    setSelectedId(null);
-  }, []);
+    deselect();
+  }, [deselect]);
 
   // Where the map first looks: the person's location if they've already allowed it (no prompt on
   // launch), else around what they've saved, else around places on Afiyeat, else the whole country with
@@ -284,7 +316,48 @@ export default function Explore() {
     return out;
   }, [isMap, savedOnly, savedEntries, filter, textResults, poi.data, searched, community.data, savedLookup]);
 
-  const selected = items.find((i) => i.id === selectedId) ?? null;
+  // CP25: a tapped Apple point of interest, shown like a pin: Apple's details, what you saved there, and
+  // anything Afiyeat members shared about it.
+  const featureItem = useMemo<ExploreMapItem | null>(() => {
+    if (!feature) return null;
+    const d = featureDetails.data ?? null;
+    const c = feature.appleId ? (community.data ?? []).find((p) => p.apple_place_id === feature.appleId) ?? null : null;
+    return {
+      id: `feature:${feature.appleId ?? `${feature.latitude},${feature.longitude}`}`,
+      name: feature.name,
+      category: feature.category ?? d?.category ?? null,
+      address: d?.address ?? null,
+      latitude: feature.latitude,
+      longitude: feature.longitude,
+      appleId: feature.appleId,
+      fromApple: true,
+      community: c,
+      saved: savedLookup(feature.appleId, feature.name, feature.latitude, feature.longitude),
+    };
+  }, [feature, featureDetails.data, community.data, savedLookup]);
+
+  const selected = items.find((i) => i.id === selectedId) ?? featureItem;
+  const saveNote = !selectedId && feature ? featureSaveNote({ appleId: feature.appleId, category: featureItem?.category ?? null }) : null;
+
+  // A tapped point of interest that is already one of our pins opens that pin (same place, one preview).
+  const selectFeature = (f: MapFeature) => {
+    const pin = f.appleId ? items.find((i) => i.appleId === f.appleId) : undefined;
+    if (pin) {
+      setFeature(null);
+      setSelectedId(pin.id);
+      return;
+    }
+    setSelectedId(null);
+    setFeature(f);
+  };
+
+  const openQuickSave = (item: ExploreMapItem) => {
+    // A point of interest outside this chip's categories starts from its own category (All Places).
+    // Our own pins were found under this chip, so they keep it.
+    const tapped = item === featureItem;
+    setQuickFilterId(tapped && filter.id !== 'all' && !matchesFilter(filter, item.category) ? 'all' : filter.id);
+    setQuickItem(quickItemFrom(item));
+  };
 
   const points = useMemo<MapPoint[]>(
     () =>
@@ -328,7 +401,7 @@ export default function Explore() {
     setSearched(r);
     setAreaLabel(null);
     setTextResults(null);
-    setSelectedId(null);
+    deselect();
     setSearchState({ busy: false, message: null });
   };
 
@@ -337,7 +410,11 @@ export default function Explore() {
     setLocating(true);
     const { coords, wasDenied } = await requestLocation();
     setLocating(false);
-    if (coords) goTo({ lat: coords.latitude, lng: coords.longitude, latDelta: NEAR_SPAN, lngDelta: NEAR_SPAN }, null);
+    if (coords) {
+      setLastFix({ latitude: coords.latitude, longitude: coords.longitude });
+      setWatchKey((k) => k + 1);
+      goTo({ lat: coords.latitude, lng: coords.longitude, latDelta: NEAR_SPAN, lngDelta: NEAR_SPAN }, null);
+    }
     else if (wasDenied) setLocationDeniedOpen(true);
     else setSearchState({ busy: false, message: "Couldn't find your location. Search for a place or area instead." });
   };
@@ -347,7 +424,7 @@ export default function Explore() {
     const q = query.trim();
     if (!isMap || q.length < 2) return;
     setSavedOnly(false);
-    setSelectedId(null);
+    deselect();
     setSearchState({ busy: true, message: null });
     const seq = ++searchSeq.current;
     const forFilter = filter.id;
@@ -463,7 +540,10 @@ export default function Explore() {
               showCallouts={false}
               controllerRef={mapRef}
               onReady={() => setMapReady(true)}
-              onSelect={setSelectedId}
+              onSelect={(id) => { setFeature(null); setSelectedId(id); }}
+              onFeatureSelect={selectFeature}
+              rotatable
+              userLocation={userLocation}
               onViewportChange={onViewportChange}
             >
               <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col items-center gap-2 px-3">
@@ -497,7 +577,7 @@ export default function Explore() {
                       variant={savedOnly ? 'default' : 'secondary'}
                       aria-pressed={savedOnly}
                       className="h-11 rounded-full shadow-lg"
-                      onClick={() => { setSavedOnly((v) => !v); setSelectedId(null); }}
+                      onClick={() => { setSavedOnly((v) => !v); deselect(); }}
                     >
                       <Bookmark className={cn('mr-1.5 h-3.5 w-3.5', savedOnly && 'fill-current')} />
                       Saved
@@ -513,6 +593,7 @@ export default function Explore() {
                     size="icon"
                     variant="secondary"
                     aria-label="Go to my location"
+                    title="Recenter on my location"
                     className="pointer-events-auto h-11 w-11 rounded-full shadow-lg"
                     onClick={() => void locateMe()}
                     disabled={locating}
@@ -523,9 +604,11 @@ export default function Explore() {
                 {selected && (
                   <PlacePreview
                     item={selected}
-                    onClose={() => setSelectedId(null)}
-                    onSave={() => setQuickItem(quickItemFrom(selected))}
+                    onClose={() => deselect()}
+                    onSave={() => openQuickSave(selected)}
                     onMore={() => selected.community && setCommunityTarget(selected.community)}
+                    saveNote={saveNote}
+                    detailsLoading={!selectedId && featureDetails.isLoading}
                   />
                 )}
               </div>
@@ -566,7 +649,7 @@ export default function Explore() {
                         type="button"
                         aria-label={`Save ${i.name}`}
                         className="mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-primary active-press"
-                        onClick={() => setQuickItem(quickItemFrom(i))}
+                        onClick={() => openQuickSave(i)}
                       >
                         <BookmarkPlus className="h-5 w-5" />
                       </button>
@@ -581,7 +664,7 @@ export default function Explore() {
             <div className="absolute inset-0 overflow-y-auto">
               <div className="container px-4 pt-1 sm:px-6 lg:px-8">
                 <ListDiscovery filter={filter} query={query} saved={savedEntries} savedLoading={saved.isLoading}
-                  savedFailed={savedFailed} onRetrySaved={() => void saved.refetch()} onQuickSave={setQuickItem} />
+                  savedFailed={savedFailed} onRetrySaved={() => void saved.refetch()} onQuickSave={(q) => { setQuickFilterId(filter.id); setQuickItem(q); }} />
               </div>
             </div>
           )}
@@ -609,7 +692,7 @@ export default function Explore() {
       />
       <QuickSaveSheet
         item={quickItem}
-        filterId={filter.id}
+        filterId={quickFilterId}
         savedKeys={quickItem ? savedKeysFor(savedEntries, quickItem) : []}
         onClose={() => setQuickItem(null)}
         onDetails={(q) => setAddTarget(detailsPlace(q))}

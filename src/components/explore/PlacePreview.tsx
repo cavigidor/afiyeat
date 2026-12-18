@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import { X, Star, Bookmark, Plus, ChevronRight } from 'lucide-react';
+import { X, Star, Bookmark, Plus, ChevronRight, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
 import { categoryWords, savedPath, type ExploreMapItem } from '@/lib/exploreItems';
@@ -12,13 +12,17 @@ interface PlacePreviewProps {
   onSave: () => void;
   /** Opens the community sheet (who's been, their notes) for an Afiyeat place. */
   onMore: () => void;
+  /** CP25: shown instead of Add to list when this place can't be saved from the map (and why). */
+  saveNote?: string | null;
+  /** CP25: the place's details are still loading (an Apple point of interest that was just tapped). */
+  detailsLoading?: boolean;
 }
 
 /**
  * The compact card over the map when a pin is tapped: what it is, where, any rating with its source,
  * and Save. Saving goes through the existing Add to a list form (CP4 makes it one tap).
  */
-export function PlacePreview({ item, onClose, onSave, onMore }: PlacePreviewProps) {
+export function PlacePreview({ item, onClose, onSave, onMore, saveNote = null, detailsLoading = false }: PlacePreviewProps) {
   const rating = item.community ? toNumber(item.community.avg_rating) : null;
   const ratingCount = item.community ? toNumber(item.community.rating_count) ?? 0 : 0;
   const mine = item.saved[0] ?? null;
@@ -33,7 +37,7 @@ export function PlacePreview({ item, onClose, onSave, onMore }: PlacePreviewProp
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-base font-semibold leading-tight">{item.name}</h2>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {[category, item.address].filter(Boolean).join(' · ')}
+            {[category, item.address ?? (detailsLoading ? 'Loading address…' : null)].filter(Boolean).join(' · ')}
           </p>
         </div>
         <button type="button" aria-label="Close preview" onClick={onClose} className="-m-2.5 inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground active-press">
@@ -64,11 +68,21 @@ export function PlacePreview({ item, onClose, onSave, onMore }: PlacePreviewProp
         {item.fromApple && <p className="text-muted-foreground">Place details from Apple Maps</p>}
       </div>
 
+      {saveNote && (
+        <p className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="save-note">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{saveNote}</span>
+        </p>
+      )}
+
       <div className="mt-3 flex items-center gap-2">
-        <Button size="sm" className={cn("h-11", "min-w-0 flex-1 rounded-full")} onClick={onSave} aria-label={mine ? 'Add to another list' : 'Save to a list'}>
-          <Plus className="mr-1 h-4 w-4 shrink-0" />
-          <span className="truncate">{mine ? 'Add to list' : 'Save'}</span>
-        </Button>
+        {/* CP25: Add to list is the main action, full width and first. */}
+        {!saveNote && (
+          <Button size="sm" className={cn("h-11", "min-w-0 flex-1 rounded-full font-semibold")} onClick={onSave} aria-label={mine ? 'Add to another list' : 'Add to a list'}>
+            <Plus className="mr-1 h-4 w-4 shrink-0" />
+            <span className="truncate">{mine ? 'Add to another list' : 'Add to list'}</span>
+          </Button>
+        )}
         <GetDirectionsButton
           latitude={item.latitude}
           longitude={item.longitude}
