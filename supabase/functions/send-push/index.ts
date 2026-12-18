@@ -1,6 +1,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SignJWT, importPKCS8 } from "https://esm.sh/jose@5";
+import { requiredConsent } from "./policy.ts";
+import { deliver, loadRecipients, type ApnsEnv } from "./deliver.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -13,20 +15,28 @@ const corsHeaders = {
 // APNS_KEY_ID        the Key ID shown when you created the key
 // APNS_TEAM_ID       your Apple Developer Team ID (A7V4PN4DWK for this project)
 // APNS_BUNDLE_ID     app bundle id (com.afiyeat.app)
-// APNS_ENV           "sandbox" while testing via Xcode/TestFlight-internal,
-//                    "production" once shipped through App Store review
+// APNS_ENV           which environment to try first: "production" for TestFlight
+//                    and App Store builds, "sandbox" (or unset) for Xcode
+//                    development builds. The other one is tried on BadDeviceToken.
 const APNS_KEY_ID = Deno.env.get("APNS_KEY_ID") ?? "";
 const APNS_TEAM_ID = Deno.env.get("APNS_TEAM_ID") ?? "";
 const APNS_BUNDLE_ID = Deno.env.get("APNS_BUNDLE_ID") ?? "com.afiyeat.app";
-const APNS_HOST =
-  Deno.env.get("APNS_ENV") === "production"
-    ? "https://api.push.apple.com"
-    : "https://api.sandbox.push.apple.com";
+// The environment tried first. Tokens from the other environment still work
+// (deliver.ts tries it once on BadDeviceToken), so this setting can't strand
+// existing users either way. Unset keeps today's behaviour (sandbox first);
+// set "production" for TestFlight/App Store builds (CP9).
+const APNS_PRIMARY_ENV: ApnsEnv = Deno.env.get("APNS_ENV") === "production" ? "production" : "sandbox";
+const APNS_HOSTS: Record<ApnsEnv, string> = {
+  production: "https://api.push.apple.com",
+  sandbox: "https://api.sandbox.push.apple.com",
+};
 
 interface SendPushRequest {
   user_id?: string;
   user_ids?: string[];
   broadcast?: boolean;
+  /** Admin sends only: which daily consent the recipients must have given. */
+  consent_kind?: string;
   title: string;
   body: string;
   data?: Record<string, unknown>;
@@ -55,23 +65,17 @@ async function getApnsJwt(): Promise<string> {
 async function sendToDevice(
   deviceToken: string,
   apnsJwt: string,
-  payload: SendPushRequest,
+  request: { headers: Record<string, string>; body: Record<string, unknown> },
+  env: ApnsEnv,
 ): Promise<{ ok: boolean; status: number; reason?: string }> {
-  const res = await fetch(`${APNS_HOST}/3/device/${deviceToken}`, {
+  const res = await fetch(`${APNS_HOSTS[env]}/3/device/${deviceToken}`, {
     method: "POST",
     headers: {
       authorization: `bearer ${apnsJwt}`,
       "apns-topic": APNS_BUNDLE_ID,
-      "apns-push-type": "alert",
-      "apns-priority": "10",
+      ...request.headers,
     },
-    body: JSON.stringify({
-      aps: {
-        alert: { title: payload.title, body: payload.body },
-        sound: "default",
-      },
-      ...payload.data,
-    }),
+    body: JSON.stringify(request.body),
   });
 
   if (res.ok) return { ok: true, status: res.status };
@@ -96,10 +100,11 @@ const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 //   - "multi": an explicit list of user_ids (admin-triggered, targeted).
 //   - "broadcast": every row in device_tokens, regardless of user (admin-
 //     triggered, everyone).
+type Caller = "internal" | "admin" | "self";
 type AuthResult =
-  | { ok: true; mode: "single"; targetUserId: string }
-  | { ok: true; mode: "multi"; targetUserIds: string[] }
-  | { ok: true; mode: "broadcast" }
+  | { ok: true; caller: Caller; mode: "single"; targetUserId: string }
+  | { ok: true; caller: Caller; mode: "multi"; targetUserIds: string[] }
+  | { ok: true; caller: Caller; mode: "broadcast" }
   | { ok: false; status: number; error: string };
 
 // This function has `verify_jwt = false` in config.toml, so it does its own
@@ -109,7 +114,8 @@ type AuthResult =
 //      *any single* user_id. Deliberately a narrow, single-purpose secret
 //      rather than the service-role key, so a leak of it can only ever be
 //      used to send push notifications, not read/write the whole database.
-//   2. x-admin-secret header matching ADMIN_PUSH_SECRET - a separate,
+//   2. x-admin-secret header matching ADMIN_PUSH_SECRET (CP8: must name a
+//      consent_kind and only reaches accounts that gave that consent) - a separate,
 //      Cem-only secret (never used by any DB trigger/cron) for manually
 //      pushing a message from a terminal or from Claude, to either every
 //      device (broadcast: true) or a specific list of user_ids. Kept
@@ -125,7 +131,7 @@ async function authorizeRequest(req: Request): Promise<AuthResult> {
     if (!body.user_id) {
       return { ok: false, status: 400, error: "user_id is required" };
     }
-    return { ok: true, mode: "single", targetUserId: body.user_id };
+    return { ok: true, caller: "internal", mode: "single", targetUserId: body.user_id };
   }
 
   const adminSecret = req.headers.get("x-admin-secret");
@@ -133,13 +139,13 @@ async function authorizeRequest(req: Request): Promise<AuthResult> {
   if (expectedAdminSecret && adminSecret === expectedAdminSecret) {
     const body: SendPushRequest = await req.json().catch(() => ({} as SendPushRequest));
     if (body.broadcast) {
-      return { ok: true, mode: "broadcast" };
+      return { ok: true, caller: "admin", mode: "broadcast" };
     }
     if (Array.isArray(body.user_ids) && body.user_ids.length > 0) {
-      return { ok: true, mode: "multi", targetUserIds: body.user_ids };
+      return { ok: true, caller: "admin", mode: "multi", targetUserIds: body.user_ids };
     }
     if (body.user_id) {
-      return { ok: true, mode: "single", targetUserId: body.user_id };
+      return { ok: true, caller: "admin", mode: "single", targetUserId: body.user_id };
     }
     return {
       ok: false,
@@ -160,7 +166,7 @@ async function authorizeRequest(req: Request): Promise<AuthResult> {
     return { ok: false, status: 401, error: "Invalid authorization" };
   }
 
-  return { ok: true, mode: "single", targetUserId: data.user.id };
+  return { ok: true, caller: "self", mode: "single", targetUserId: data.user.id };
 }
 
 const handler = async (req: Request): Promise<Response> => {
@@ -188,55 +194,47 @@ const handler = async (req: Request): Promise<Response> => {
       });
     }
 
-    const supabase = createClient(supabaseUrl, supabaseServiceKey);
-
-    let tokensQuery = supabase.from("device_tokens").select("id, token");
-    if (auth.mode === "single") {
-      tokensQuery = tokensQuery.eq("user_id", auth.targetUserId);
-    } else if (auth.mode === "multi") {
-      tokensQuery = tokensQuery.in("user_id", auth.targetUserIds);
+    // CP8: consent and the account-wide switch, enforced here for every caller.
+    const consent = requiredConsent(auth.caller, body.data, body.consent_kind);
+    if (consent === "invalid") {
+      // Engagement content without a consent to check (manual sends without
+      // consent_kind, retired legacy jobs, unknown types): refused, not sent.
+      console.warn(`send-push: refused ${auth.caller} push of type ${String(body.data?.type ?? "(none)")}`);
+      return new Response(
+        JSON.stringify({ error: auth.caller === "admin"
+          ? "Manual sends must name consent_kind: good_morning_fun_fact, morning_explore or evening_explore"
+          : "This notification type needs consent and is not sent" }),
+        { status: auth.caller === "admin" ? 400 : 200, headers: { "Content-Type": "application/json", ...corsHeaders } },
+      );
     }
-    // mode === "broadcast": no filter, every registered device.
 
-    const { data: tokens, error: tokensError } = await tokensQuery;
-
-    if (tokensError) {
-      console.error("Failed to load device tokens:", tokensError);
+    const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    const target = auth.mode === "single"
+      ? { mode: "single" as const, userIds: [auth.targetUserId] }
+      : auth.mode === "multi"
+        ? { mode: "multi" as const, userIds: auth.targetUserIds }
+        : { mode: "broadcast" as const, userIds: [] };
+    const loaded = await loadRecipients(supabase, target, consent);
+    if ("error" in loaded) {
+      console.error("send-push: could not load recipients:", loaded.error);
       return new Response(JSON.stringify({ error: "Failed to load device tokens" }), {
         status: 500,
         headers: { "Content-Type": "application/json", ...corsHeaders },
       });
     }
 
-    if (!tokens || tokens.length === 0) {
-      return new Response(JSON.stringify({ success: true, sent: 0, message: "No registered devices" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json", ...corsHeaders },
-      });
-    }
-
-    const apnsJwt = await getApnsJwt();
-    let sent = 0;
-    const staleIds: string[] = [];
-
-    for (const row of tokens) {
-      const result = await sendToDevice(row.token, apnsJwt, body);
-      if (result.ok) {
-        sent++;
-      } else {
-        console.error(`APNs send failed for token ${row.token}:`, result.status, result.reason);
-        if (result.reason === "Unregistered" || result.reason === "BadDeviceToken") {
-          staleIds.push(row.id);
-        }
-      }
-    }
-
-    if (staleIds.length > 0) {
-      await supabase.from("device_tokens").delete().in("id", staleIds);
+    const apnsJwt = loaded.rows.length ? await getApnsJwt() : "";
+    const result = await deliver(
+      loaded, consent, body,
+      (token, request, env) => sendToDevice(token, apnsJwt, request, env),
+      console.error, Math.floor(Date.now() / 1000), APNS_PRIMARY_ENV,
+    );
+    if (result.staleIds.length > 0) {
+      await supabase.from("device_tokens").delete().in("id", result.staleIds);
     }
 
     return new Response(
-      JSON.stringify({ success: true, sent, total: tokens.length, removed_stale: staleIds.length }),
+      JSON.stringify({ success: true, sent: result.sent, total: result.eligible, skipped: result.skipped, other_env: result.otherEnv, removed_stale: result.staleIds.length }),
       { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } },
     );
   } catch (error) {
