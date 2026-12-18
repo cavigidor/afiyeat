@@ -7,6 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { uiOf, type FieldDef } from '@/lib/presetFields';
 import type { FieldValue, ItemValues } from '@/lib/itemDetails';
 import { cn } from '@/lib/utils';
+import { GeoSelect } from '@/components/geo/GeoSelect';
+import { GEO_FIELD_BY_KEY, GEO_KEY_BY_PRESET } from '@/lib/geo/classify';
 
 interface DetailsFieldsProps {
   /** Already filtered to what this item should offer (see visibleFields). */
@@ -14,6 +16,8 @@ interface DetailsFieldsProps {
   values: ItemValues;
   onChange: (key: string, value: FieldValue | undefined) => void;
   errors?: Record<string, string>;
+  /** CP26: the item's preset and name, so its geographic field can suggest a place. */
+  geoContext?: { preset: string | null; name: string };
 }
 
 const CHIP_LIMIT = 8;
@@ -23,7 +27,7 @@ const CHIP_LIMIT = 8;
  * Every field is optional. Opens by itself only when a "more" field already has a value, so nothing saved
  * is ever out of sight.
  */
-export function DetailsFields({ fields, values, onChange, errors = {} }: DetailsFieldsProps) {
+export function DetailsFields({ fields, values, onChange, errors = {}, geoContext }: DetailsFieldsProps) {
   const main = fields.filter((f) => uiOf(f).tier === 'main');
   const more = fields.filter((f) => uiOf(f).tier !== 'main');
   const moreFilled = more.filter((f) => hasValue(values[f.key])).length;
@@ -36,7 +40,7 @@ export function DetailsFields({ fields, values, onChange, errors = {} }: Details
 
   return (
     <div className="space-y-4" data-testid="details-fields">
-      {main.map((f) => <Field key={f.key} def={f} value={values[f.key]} onChange={onChange} error={errors[f.key]} />)}
+      {main.map((f) => <Field key={f.key} def={f} value={values[f.key]} onChange={onChange} error={errors[f.key]} geo={geoFor(f, geoContext, values)} />)}
       {more.length > 0 && (
         <div className="rounded-xl border">
           <button type="button" onClick={() => setChosen(!open)} aria-expanded={open}
@@ -51,7 +55,7 @@ export function DetailsFields({ fields, values, onChange, errors = {} }: Details
           </button>
           {open && (
             <div ref={reveal} className="space-y-4 border-t px-3 py-3">
-              {more.map((f) => <Field key={f.key} def={f} value={values[f.key]} onChange={onChange} error={errors[f.key]} />)}
+              {more.map((f) => <Field key={f.key} def={f} value={values[f.key]} onChange={onChange} error={errors[f.key]} geo={geoFor(f, geoContext, values)} />)}
             </div>
           )}
         </div>
@@ -60,16 +64,33 @@ export function DetailsFields({ fields, values, onChange, errors = {} }: Details
   );
 }
 
+/** CP26: Cuisine, Origin, Region and Country are geographic: chosen with the selector, with a suggestion. */
+function geoFor(def: FieldDef, ctx: DetailsFieldsProps['geoContext'], values: ItemValues) {
+  const field = def.type === 'text' ? GEO_FIELD_BY_KEY[def.key] : undefined;
+  if (!field) return undefined;
+  const preset = ctx?.preset ?? null;
+  // Suggestions only where the field is the preset's own (a Drinks list's Region is left alone).
+  const suggestFor = preset && GEO_KEY_BY_PRESET[preset] === def.key ? { preset, name: ctx?.name ?? '', values } : null;
+  return { field, suggestFor };
+}
+
 const hasValue = (v: FieldValue | undefined) => v != null && !(Array.isArray(v) && v.length === 0) && String(v).trim() !== '';
 
-function Field({ def, value, onChange, error }: { def: FieldDef; value: FieldValue | undefined; onChange: DetailsFieldsProps['onChange']; error?: string }) {
+function Field({ def, value, onChange, error, geo }: {
+  def: FieldDef; value: FieldValue | undefined; onChange: DetailsFieldsProps['onChange']; error?: string;
+  geo?: ReturnType<typeof geoFor>;
+}) {
   const ui = uiOf(def);
   const id = `field-${def.key}`;
   const label = ui.unit && def.type === 'number' ? `${def.label} (${ui.unit})` : def.label;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={def.type === 'choice' || def.type === 'multi' || def.type === 'tags' ? undefined : id} id={`${id}-label`}>{label}</Label>
-      {def.type === 'text' && (
+      {def.type === 'text' && geo && (
+        <GeoSelect id={id} label={def.label} field={geo.field} value={(value as string) ?? ''} suggestFor={geo.suggestFor}
+          onChange={(v) => onChange(def.key, v || undefined)} />
+      )}
+      {def.type === 'text' && !geo && (
         <Input id={id} value={(value as string) ?? ''} placeholder={ui.placeholder} maxLength={2000} autoComplete="off"
           onChange={(e) => onChange(def.key, e.target.value)} />
       )}

@@ -7,7 +7,7 @@ import { StaleNotice, StatsSkeleton } from '@/components/loading/LoadStates';
 import { BadgeArt } from '@/components/achievements/BadgeArt';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGoBack } from '@/hooks/useGoBack';
-import { useMyWorld, usePassport } from '@/hooks/useAchievements';
+import { useMyGeoWorld, useMyWorld, usePassport } from '@/hooks/useAchievements';
 import { Bone } from '@/components/loading/LoadStates';
 import { previewForcesFallback, previewOpenEntry } from '@/lib/globe/previewHooks';
 import { TIER_NAMES } from '@/lib/achievements/definitions';
@@ -84,6 +84,8 @@ export default function MyPassport() {
   const { data, isLoading, isError, refetch, isFetching } = usePassport();
   // The same query (one request, shared cache entry), seen as the globe's countries.
   const { data: world } = useMyWorld();
+  // CP26: the same records by place (regions, multi-country regions, four categories, per list).
+  const { data: geoWorld } = useMyGeoWorld();
 
   useEffect(() => {
     if (!authLoading && !user) navigate('/auth');
@@ -138,7 +140,7 @@ export default function MyPassport() {
 
             {world && (
               <Suspense fallback={<div className="space-y-3" data-testid="my-world-loading"><Bone className="h-6 w-28" /><Bone className="h-11 w-full rounded-xl" /><Bone className="mx-auto aspect-square w-[78%] max-w-[360px] rounded-full" /></div>}>
-                <MyWorld key={user?.id ?? 'signed-out'} world={world} account={user?.id ?? null} onOpenEntry={previewOpenEntry()} forceFallback={previewForcesFallback()} />
+                <MyWorld key={user?.id ?? 'signed-out'} world={world} geo={geoWorld ?? null} account={user?.id ?? null} onOpenEntry={previewOpenEntry()} forceFallback={previewForcesFallback()} />
               </Suspense>
             )}
 

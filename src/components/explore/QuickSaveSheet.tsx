@@ -19,6 +19,10 @@ import { presetForIcon } from '@/lib/listPresets';
 import type { SavedEntry } from '@/lib/mySaved';
 import { hapticSuccess } from '@/lib/haptics';
 import { cn } from '@/lib/utils';
+import { restaurantPreset } from '@/lib/achievements/compute';
+import { loadGeoCatalog } from '@/lib/geo/catalog';
+import { GEO_KEY_BY_PRESET, suggestPlace } from '@/lib/geo/classify';
+import { applyGeo, geoTargetFor } from '@/lib/geo/applyGeo';
 import {
   compatibleDestinations, createListAndSave, defaultStatusId, otherDestinations, presetByKey, presetForItem, quickSave, relatedDestinations, undoQuickSave,
   type QuickSaveItem,
@@ -118,6 +122,36 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
   const choices = EXPLORE_FILTERS.filter((f) => f.preset && (!isPlace || f.view === 'map'));
 
   // ------------------------------------------------------------------ after a save
+  /**
+   * CP26: after a save into a list with a geographic field (Cuisine, Origin, Region, Country), offer the
+   * place the item's own name points to. Nothing is written unless the person taps Add.
+   */
+  const offerGeo = async (dest: AddDestination, id: string) => {
+    if (!uid || !item || dest.kind === 'shared') return;
+    const preset = dest.kind === 'restaurants' ? restaurantPreset(item.category) : presetForIcon(dest.list.icon)?.key ?? null;
+    if (!preset || !GEO_KEY_BY_PRESET[preset]) return;
+    const cat = await loadGeoCatalog().catch(() => null);
+    const suggestion = cat ? suggestPlace(cat, { preset, name: item.name, values: {} }) : null;
+    if (!suggestion) return;
+    const target = await geoTargetFor(dest.kind === 'restaurants' ? { kind: 'restaurants' } : { kind: 'custom', listId: dest.list.id, listIcon: dest.list.icon }, id, preset);
+    if (!target) return;
+    const field = { restaurants: 'Cuisine', coffee_beans: 'Origin', wines: 'Region', travel: 'Country or region' }[preset] ?? 'Place';
+    toast(`${field}: ${suggestion.place.label}?`, {
+      description: `${suggestion.reason}. Add it to “${item.name.trim()}”?`,
+      duration: 10000,
+      action: {
+        label: 'Add',
+        onClick: async () => {
+          const ok = await applyGeo(uid, target, suggestion.place.label);
+          if (ok) {
+            toast.success(`${field} added`);
+            for (const key of [['achievements', uid], ['restaurant-cuisine']]) void queryClient.invalidateQueries({ queryKey: key });
+          } else toast.error(`Couldn't add the ${field.toLowerCase()}. You can choose it when you edit the item.`);
+        },
+      },
+    });
+  };
+
   /** `id`: the row this save created. Null when the item turned out to be saved already (nothing to undo). */
   const finish = (dest: AddDestination, id: string | null) => {
     if (!uid || !item) return;
@@ -178,6 +212,7 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
         },
       },
     });
+    void offerGeo(dest, id);
     onClose();
   };
 

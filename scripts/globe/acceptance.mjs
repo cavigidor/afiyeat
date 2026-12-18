@@ -188,7 +188,7 @@ try {
   await H(page, () => window.__afiyeatGlobe.current.reset());
   await sleep(900);
   await scrollGlobeIntoView(page);
-  check('inline: vertical pans belong to the page (touch-action pan-y)', (await H(page, () => getComputedStyle(document.querySelector('canvas[data-testid=globe-canvas]')).touchAction)) === 'pan-y');
+  check('inline: every touch on the globe belongs to the globe (touch-action none, CP26)', (await H(page, () => getComputedStyle(document.querySelector('canvas[data-testid=globe-canvas]')).touchAction)) === 'none');
   v0 = await view(page);
   const cancelled = await H(page, () => {
     const cv = document.querySelector('canvas[data-testid=globe-canvas]');
@@ -469,7 +469,9 @@ try {
     await scrollGlobeIntoView(p.page);
     const overflow = await H(p.page, () => document.documentElement.scrollWidth - window.innerWidth);
     const b = await canvasBox(p.page);
-    check(`${w}px: no sideways overflow, globe fills the width`, overflow <= 0 && b.width >= w - 2, `canvas ${Math.round(b.width)}×${Math.round(b.height)}`);
+    // CP26: the inline globe is ~78% of the width (centred) so a finger can always scroll the page beside it.
+    const want = Math.min(0.78 * w, 460);
+    check(`${w}px: no sideways overflow, globe centred with page margin to scroll by`, overflow <= 0 && Math.abs(b.width - want) <= 4 && b.width <= w - 40, `canvas ${Math.round(b.width)}×${Math.round(b.height)}`);
     if (SHOTS) await p.page.screenshot({ path: `${SHOTS}/width-${w}.png` });
     await p.page.close();
   }

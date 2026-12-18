@@ -1,32 +1,30 @@
 import { useId } from 'react';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { CUISINE_MAX, CUISINE_SUGGESTIONS } from '@/lib/restaurantDetails';
+import { GeoSelect } from '@/components/geo/GeoSelect';
+import { CUISINE_MAX } from '@/lib/restaurantDetails';
 
 /**
- * Optional Cuisine for a My Restaurants place (CP9). Free text with suggestions; only the owner sees it.
- * One country's cuisine ("Thai") counts toward Around the World; "Asian" or "Fusion" can't.
+ * Optional Cuisine for a My Restaurants place (CP9), chosen with the geographic selector (CP26): a country,
+ * a region (Sichuan, Tuscany) or a multi-country region (Middle East). Only the owner sees it. A suggestion
+ * from the restaurant's name is offered, never applied by itself; its address is never used.
  */
-export function CuisineField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function CuisineField({ value, onChange, restaurantName }: { value: string; onChange: (v: string) => void; restaurantName?: string }) {
   const id = useId();
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>
         Cuisine <span className="font-normal text-muted-foreground">(optional)</span>
       </Label>
-      <Input
+      <GeoSelect
         id={id}
-        list={`${id}-suggestions`}
+        label="Cuisine"
+        field="cuisine"
         value={value}
+        onChange={onChange}
         maxLength={CUISINE_MAX}
-        placeholder="e.g. Thai, Italian, Mexican"
-        autoComplete="off"
-        onChange={(e) => onChange(e.target.value)}
+        suggestFor={restaurantName !== undefined ? { preset: 'restaurants', name: restaurantName, values: { c_cuisine: value } } : null}
+        help="Only you see this. A country’s cuisine counts toward Around the World."
       />
-      <datalist id={`${id}-suggestions`}>
-        {CUISINE_SUGGESTIONS.map((c) => <option key={c} value={c} />)}
-      </datalist>
-      <p className="text-xs text-muted-foreground">Only you see this. A country’s cuisine counts toward Around the World.</p>
     </div>
   );
 }

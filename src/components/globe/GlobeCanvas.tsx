@@ -11,18 +11,21 @@
 // - the camera is remembered for the signed-in account only.
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { focusManager } from '@tanstack/react-query';
-import { GlobeRenderer, GlobeUnavailableError, webgl2Available, type GlobeQuality, type GlobeStats, type GlobeView } from './GlobeRenderer';
+import { GlobeRenderer, GlobeUnavailableError, webgl2Available, type GlobeMarker, type GlobeQuality, type GlobeSelection, type GlobeStats, type GlobeView } from './GlobeRenderer';
 import { countContextRestore, MAX_CONTEXT_RECOVERIES, rememberedView, rememberView, session, TERRAIN } from './globeSession';
 import type { CountryAtlas, CountryMeta } from './geo';
 import atlasJson from './assets/countries.json';
 import landUrl from './assets/land.png?url';
 import countriesUrl from './assets/countries.png?url';
 import bordersUrl from './assets/borders.bin?url';
+import adminUrl from './assets/admin1.png?url';
 
 const GLOBE_ATLAS = atlasJson as CountryAtlas;
 
 export interface GlobeHandle {
   flyTo: (a3: string) => void;
+  /** CP26: turn to a place (a region's centre) and zoom so radius r (degrees) is in view. */
+  flyToPoint: (lon: number, lat: number, r: number) => void;
   reset: () => void;
   goTo: (view: GlobeView) => void;
   zoomBy: (f: number) => void;
@@ -38,11 +41,16 @@ export interface GlobeCanvasProps {
   highlights: string[];
   color: string;
   selected: string | null;
+  /** CP26: subdivisions highlighted (Tuscany's provinces, Gironde...), and markers for tiny ones. */
+  regionHighlights?: number[];
+  regionMarkers?: GlobeMarker[];
+  /** CP26: a selection of several countries or of subdivisions; overrides `selected` when given. */
+  selection?: GlobeSelection | null;
   inline: boolean;
   quality: GlobeQuality;
   /** The signed-in account: the remembered camera belongs to it alone. */
   account: string | null;
-  onSelect: (country: CountryMeta | null) => void;
+  onSelect: (country: CountryMeta | null, at?: { admin: number; lon: number; lat: number }) => void;
   onStatus: (status: GlobeStatus) => void;
   /** The tier actually in use (a failed high-quality start falls back to standard). */
   onQuality?: (quality: GlobeQuality) => void;
@@ -66,6 +74,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
 
   useImperativeHandle(ref, () => ({
     flyTo: (a3) => globe.current?.flyTo(a3),
+    flyToPoint: (lon, lat, r) => globe.current?.flyToPoint(lon, lat, r),
     reset: () => globe.current?.reset(),
     goTo: (v) => globe.current?.goTo(v),
     zoomBy: (f) => globe.current?.zoomBy(f),
@@ -109,7 +118,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
         inline: latest.current.inline,
         initialView: rememberedView(account),
         reduceMotion: () => latest.current.reduceMotion(),
-        onSelect: (c) => latest.current.onSelect(c),
+        onSelect: (c, at) => latest.current.onSelect(c, at),
         onViewChange: (v) => rememberView(account, v),
         onContextLost: () => {
           if (cancelled || lost) return;
@@ -137,12 +146,13 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
     globe.current = g;
     g.setActive(focusManager.isFocused());
     const unsubscribeFocus = focusManager.subscribe((focused) => g.setActive(focused));
-    g.init({ terrain: TERRAIN[quality], land: landUrl, countries: countriesUrl, borders: bordersUrl, atlas: GLOBE_ATLAS })
+    g.init({ terrain: TERRAIN[quality], land: landUrl, countries: countriesUrl, borders: bordersUrl, atlas: GLOBE_ATLAS, admin: adminUrl })
       .then(() => {
         if (cancelled || lost) return;
         const p = latest.current;
         g.setHighlights(p.highlights, p.color);
-        g.select(p.selected);
+        g.setRegionHighlights(p.regionHighlights ?? [], p.regionMarkers ?? []);
+        if (p.selection !== undefined) g.setSelection(p.selection); else g.select(p.selected);
         setReady(true);
         if (quality === p.quality || gaveUp.current) p.onQuality?.(quality);
         p.onStatus('ready');
@@ -168,7 +178,9 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
   }, [generation, props.account]);
 
   useEffect(() => { if (ready) globe.current?.setHighlights(props.highlights, props.color); }, [ready, props.highlights, props.color]);
-  useEffect(() => { if (ready) globe.current?.select(props.selected); }, [ready, props.selected]);
+  useEffect(() => { if (ready && props.selection === undefined) globe.current?.select(props.selected); }, [ready, props.selected, props.selection]);
+  useEffect(() => { if (ready && props.selection !== undefined) globe.current?.setSelection(props.selection); }, [ready, props.selection]);
+  useEffect(() => { if (ready) globe.current?.setRegionHighlights(props.regionHighlights ?? [], props.regionMarkers ?? []); }, [ready, props.regionHighlights, props.regionMarkers]);
   useEffect(() => { globe.current?.setInline(props.inline); }, [props.inline]);
   useEffect(() => {
     const changed = requested.current !== props.quality;

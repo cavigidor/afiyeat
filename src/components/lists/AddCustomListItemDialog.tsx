@@ -395,7 +395,7 @@ export function AddCustomListItemDialog({
       <PhotosPage existing={existingImages} previews={imagePreviews} bucket={bucket} max={MAX_IMAGES_PER_ITEM} picker={photoPicker}
         onRemoveExisting={removeExistingImage} onRemoveNew={removeNewImage} />
     ) },
-    { id: 'details', title: 'Details', content: <DetailsFields fields={shownFields} values={details} onChange={setDetail} errors={detailErrors} /> },
+    { id: 'details', title: 'Details', content: <DetailsFields fields={shownFields} values={details} onChange={setDetail} errors={detailErrors} geoContext={{ preset: presetKey, name }} /> },
   ];
 
   const takeover = detailsRetry ? (
@@ -404,7 +404,7 @@ export function AddCustomListItemDialog({
         <p className="font-medium">{detailsRetry.itemName} is saved. Its details aren’t saved yet.</p>
         <p className="mt-1 text-muted-foreground">Everything you typed is still here. Try again now, or close and come back: it’s kept on this device until it saves.</p>
       </EditorAlert>
-      <DetailsFields fields={shownFields} values={details} onChange={setDetail} errors={detailErrors} />
+      <DetailsFields fields={shownFields} values={details} onChange={setDetail} errors={detailErrors} geoContext={{ preset: presetKey, name }} />
       <Button className="h-11 w-full" onClick={() => void retryDetails()} disabled={loading}>
         {loading && <Spinner className="mr-2 h-4 w-4 animate-spin" />}Try saving details again
       </Button>

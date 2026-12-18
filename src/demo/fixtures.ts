@@ -3,6 +3,8 @@
 // friend, and two other people. No real person or place data: names, addresses and coordinates are
 // invented for illustration.
 import type { DemoDb, Row } from './backend';
+import { presetForIcon } from '@/lib/listPresets';
+import { fieldsForPreset } from '@/lib/presetFields';
 
 export const DEMO_USER = { id: 'd0000000-0000-4000-8000-000000000001', email: 'demo@afiyeat.example' };
 export const FRIEND = 'd0000000-0000-4000-8000-000000000002';
@@ -71,6 +73,12 @@ function list(spec: ListSpec, db: DemoDb) {
     visibility: spec.visibility ?? 'profile', discovery_token: id('dt'), created_at: t(spec.daysAgo), updated_at: t(spec.daysAgo),
     ...spec.config,
   });
+  // CP26 demo: Travel and Coffee Beans lists carry their preset details (Country, Origin...), so the
+  // geographic selector and its suggestions can be tried. Older-preset lists stay as they were.
+  const preset = presetForIcon(spec.icon)?.key ?? null;
+  if (preset === 'travel' || preset === 'coffee_beans') {
+    (db.custom_list_owner_settings ??= []).push({ list_id: lid, user_id: U, fields: fieldsForPreset(preset), updated_at: t(spec.daysAgo) });
+  }
   const statusIds = spec.statuses.map((name, i) => {
     const sid = id('s1');
     db.custom_list_statuses.push({ id: sid, list_id: lid, user_id: U, name, sort_order: i, created_at: t(spec.daysAgo) });

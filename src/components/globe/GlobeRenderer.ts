@@ -51,7 +51,20 @@ export interface GlobeAssets {
   countries: string;
   borders: string;
   atlas: CountryAtlas;
+  /** CP26: subdivision id texture (states, provinces...), loaded only when a region is shown. */
+  admin?: string;
 }
+
+/** CP26: what is selected - a country, a subdivision area, or several (a multi-country region). */
+export interface GlobeSelection {
+  countries: string[];
+  admin: number[];
+  /** Where to put a marker for a selection too small (or without a boundary) to see. */
+  marker?: { lon: number; lat: number } | null;
+}
+
+/** CP26: a small area to mark when highlighted (too small to see at globe scale). */
+export interface GlobeMarker { lon: number; lat: number }
 
 export interface GlobeView { lon: number; lat: number; distance: number }
 
@@ -85,8 +98,8 @@ export interface GlobeStats {
 
 export interface GlobeOptions {
   reduceMotion?: () => boolean;
-  /** A country was tapped (null: the sea or nothing). */
-  onSelect?: (country: CountryMeta | null) => void;
+  /** A country was tapped (null: the sea or nothing), with the subdivision there (CP26; 0 if unknown). */
+  onSelect?: (country: CountryMeta | null, at?: { admin: number; lon: number; lat: number }) => void;
   /** Camera moved (for preserving the view across remounts). */
   onViewChange?: (view: GlobeView) => void;
   /** The WebGL context was lost: dispose() this renderer and build a new one. */
@@ -100,6 +113,8 @@ export interface GlobeOptions {
 export class GlobeUnavailableError extends Error {}
 
 const D = Math.PI / 180;
+/** Rows of 512 in the subdivision palettes: room for 5,120 subdivision ids. */
+const ADM_ROWS = 10;
 // Closest zoom: about two screen pixels per texel of the 4096-wide relief - closer only magnifies blur.
 export const MIN_DISTANCE = 1.45;
 export const MAX_DISTANCE = 5.6;
@@ -161,6 +176,23 @@ function releaseImage(img: HTMLImageElement) {
   img.removeAttribute('src');
 }
 
+/** An id image (R + G·256 per pixel) as a Uint16 lookup, for picking. */
+function decodeIdImage(img: HTMLImageElement): Uint16Array | null {
+  const w = img.width;
+  const h = img.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0);
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  const ids = new Uint16Array(w * h);
+  for (let i = 0, j = 0; i < ids.length; i += 1, j += 4) ids[i] = rgba[j] | (rgba[j + 1] << 8);
+  c.width = c.height = 0;
+  return ids;
+}
+
 export function webgl2Available(): boolean {
   return typeof window !== 'undefined' && 'WebGL2RenderingContext' in window;
 }
@@ -183,6 +215,21 @@ export class GlobeRenderer {
   private highlighted = new Set<number>();
   private highlightRgb: [number, number, number] = [199, 117, 73];
   private selectedId = 0;
+  // CP26: subdivisions (regions) - highlight and selection palettes, the lazily loaded id texture and its
+  // picking lookup, and markers for highlighted areas too small to see.
+  private selPalette = new DataTexture(new Uint8Array(512 * 4), 512, 1, RGBAFormat, UnsignedByteType);
+  private admPalette = new DataTexture(new Uint8Array(512 * ADM_ROWS * 4), 512, ADM_ROWS, RGBAFormat, UnsignedByteType);
+  private admSel = new DataTexture(new Uint8Array(512 * ADM_ROWS * 4), 512, ADM_ROWS, RGBAFormat, UnsignedByteType);
+  private admBlank = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat, UnsignedByteType);
+  private admUrl: string | null = null;
+  private admLoad: Promise<void> | null = null;
+  private admPixels: Uint16Array | null = null;
+  private admSize = { w: 0, h: 0 };
+  private highlightedAdmin = new Set<number>();
+  private selectedCountries = new Set<number>();
+  private selectedAdmin = new Set<number>();
+  private regionMarkers: GlobeMarker[] = [];
+  private selectionMarker: GlobeMarker | null = null;
 
   private view: GlobeView;
   private velocity = { lon: 0, lat: 0 };
@@ -269,6 +316,7 @@ export class GlobeRenderer {
     await this.waitUntilActive(signal);
     if (signal.aborted) return;
     this.atlas = assets.atlas;
+    this.admUrl = assets.admin ?? null;
     for (const c of assets.atlas.countries) { this.byId.set(c.id, c); this.byA3.set(c.a3, c); }
     this.idImage = ids;
     // The picking lookup is decoded from the ID image once, now; the texture then releases the image.
@@ -283,6 +331,11 @@ export class GlobeRenderer {
     this.palette.magFilter = NearestFilter;
     this.palette.minFilter = NearestFilter;
     this.palette.needsUpdate = true;
+    for (const t of [this.selPalette, this.admPalette, this.admSel, this.admBlank]) {
+      t.magFilter = NearestFilter;
+      t.minFilter = NearestFilter;
+      t.needsUpdate = true;
+    }
     this.stats.quality = assets.terrain.quality;
     this.sharedTextureBytes = mipBytes(land.width, land.height, 1) + ids.width * ids.height * 2 + 512 * 4;
     this.stats.textureBytes = this.sharedTextureBytes + this.terrainBytes(normal, elevation);
@@ -298,6 +351,12 @@ export class GlobeRenderer {
         tLand: { value: tLand },
         tIds: { value: tIds },
         tPalette: { value: this.palette },
+        tAdm: { value: this.admBlank },
+        tAdmPalette: { value: this.admPalette },
+        tAdmSel: { value: this.admSel },
+        tSel: { value: this.selPalette },
+        uAdmReady: { value: 0 },
+        uAnySelected: { value: 0 },
         uIdSize: { value: [ids.width, ids.height] },
         // Shadow reach in UV units (~1.5 land-mask texels per step: tens of km, read as a lip at globe scale).
         uShadowTexel: { value: [1.6 / land.width, 1.6 / land.height] },
@@ -348,6 +407,7 @@ export class GlobeRenderer {
     if (signal.aborted) return;
     this.render(performance.now());
     this.stats.firstFrameMs = Math.round(performance.now() - this.t0);
+    if (this.highlightedAdmin.size || this.selectedAdmin.size) void this.ensureAdmin();
     if (this.shaderFailed) throw new GlobeUnavailableError('Globe shaders could not be compiled');
   }
 
@@ -441,19 +501,82 @@ export class GlobeRenderer {
   setHighlights(a3s: Iterable<string>, hex: string) {
     this.highlighted = new Set([...a3s].map((a) => this.byA3.get(a)?.id ?? 0).filter(Boolean));
     this.highlightRgb = hexToRgb255(hex);
+    this.writeAdminPalette();
     this.writePalette();
   }
 
   setHighlightColor(hex: string) {
     this.highlightRgb = hexToRgb255(hex);
+    this.writeAdminPalette();
     this.writePalette();
   }
 
   select(a3: string | null) {
-    this.selectedId = a3 ? this.byA3.get(a3)?.id ?? 0 : 0;
-    if (this.globe) this.globe.material.uniforms.uSelected.value = this.selectedId;
+    this.setSelection(a3 ? { countries: [a3], admin: [] } : null);
+  }
+
+  /** CP26: select a country, a subdivision area, or several countries (a multi-country region). */
+  setSelection(sel: GlobeSelection | null) {
+    this.selectedCountries = new Set((sel?.countries ?? []).map((a) => this.byA3.get(a)?.id ?? 0).filter(Boolean));
+    this.selectedAdmin = new Set(sel?.admin ?? []);
+    this.selectedId = this.selectedCountries.size === 1 && !this.selectedAdmin.size ? [...this.selectedCountries][0] : 0;
+    this.selectionMarker = sel?.marker ?? null;
+    if (this.selectedAdmin.size) void this.ensureAdmin();
+    this.writeSelection();
     this.rebuildMarkers();
     this.invalidate();
+  }
+
+  /** CP26: subdivisions painted as completed (Tuscany, Gironde), with markers for areas too small to see. */
+  setRegionHighlights(admin: Iterable<number>, markers: GlobeMarker[] = []) {
+    this.highlightedAdmin = new Set(admin);
+    this.regionMarkers = markers;
+    if (this.highlightedAdmin.size) void this.ensureAdmin();
+    this.writeAdminPalette();
+    this.rebuildMarkers();
+    this.invalidate();
+  }
+
+  /** Turn to a point and zoom so an area of angular radius r (degrees) is in view. */
+  flyToPoint(lon: number, lat: number, r: number) {
+    const halfV = (this.camera.fov / 2) * D;
+    const halfMin = Math.min(halfV, Math.atan(Math.tan(halfV) * this.camera.aspect));
+    const distance = clamp(1 + (Math.min(Math.max(r, 0.6), 50) * D * 1.35) / Math.tan(halfMin), MIN_DISTANCE, 3.6);
+    this.goTo({ lon, lat: clamp(lat, -80, 80), distance });
+  }
+
+  /** CP26: the subdivision id under a point of the canvas (0 when none, or regions aren't loaded). */
+  pickAdmin(clientX: number, clientY: number): number {
+    const ll = this.lonLatAt(clientX, clientY);
+    if (!ll || !this.admPixels) return 0;
+    return idAt(this.admPixels, this.admSize.w, this.admSize.h, ll[0], ll[1]);
+  }
+
+  /** Loads the subdivision texture once, the first time a region is highlighted or selected. */
+  private ensureAdmin(): Promise<void> {
+    if (!this.globe) return Promise.resolve(); // init() loads it if a region is waiting
+    if (this.admLoad || !this.admUrl || this.disposed) return this.admLoad ?? Promise.resolve();
+    const { signal } = this.initLoad;
+    this.admLoad = loadImage(this.admUrl, signal)
+      .then(async (img) => {
+        await this.waitUntilActive(signal);
+        if (signal.aborted || !this.globe) return;
+        this.admPixels = decodeIdImage(img);
+        this.admSize = { w: img.width, h: img.height };
+        const t = this.texture(img, { nearest: true, format: RGFormat });
+        const u = this.globe.material.uniforms;
+        u.tAdm.value = t;
+        u.uAdmReady.value = 1;
+        this.sharedTextureBytes += img.width * img.height * 2;
+        this.stats.textureBytes += img.width * img.height * 2;
+        this.stats.pickBytes = (this.idPixels?.byteLength ?? 0) + (this.admPixels?.byteLength ?? 0);
+        this.invalidate();
+      })
+      .catch((e) => {
+        if ((e as Error)?.name !== 'AbortError') console.error('Regions failed to load', e);
+        this.admLoad = null;
+      });
+    return this.admLoad;
   }
 
   /** Turn to (and zoom towards) a country. Reduce Motion: no flight, just go there. */
@@ -502,10 +625,14 @@ export class GlobeRenderer {
     this.invalidate();
   }
 
-  /** Inline (vertical drags scroll the page) or expanded (every gesture belongs to the globe). */
+  /**
+   * Inline on a page or expanded. CP26: in both, every touch on the globe belongs to the globe (one finger
+   * turns it in any direction, two pinch), so it works without going full screen; the page scrolls from
+   * anywhere outside it. Inline, a plain mouse wheel still scrolls the page (trackpad pinch zooms).
+   */
   setInline(inline: boolean) {
     this.inline = inline;
-    this.canvas.style.touchAction = inline ? 'pan-y' : 'none';
+    this.canvas.style.touchAction = 'none';
   }
 
   /** The country under a point of the canvas (CSS pixels), or null. */
@@ -611,6 +738,8 @@ export class GlobeRenderer {
     this.markers?.material.dispose();
     this.textures.forEach((t) => t.dispose());
     this.palette.dispose();
+    for (const t of [this.selPalette, this.admPalette, this.admSel, this.admBlank]) t.dispose();
+    this.admPixels = null;
     this.renderer.dispose();
     // Release the context now rather than when garbage is collected (browsers cap live contexts).
     if (!this.lost) this.renderer.forceContextLoss();
@@ -635,12 +764,46 @@ export class GlobeRenderer {
     this.invalidate();
   }
 
+  private writeSelection() {
+    const c = this.selPalette.image.data as Uint8Array;
+    c.fill(0);
+    for (const id of this.selectedCountries) if (id * 4 < c.length) c[id * 4] = 255;
+    this.selPalette.needsUpdate = true;
+    const a = this.admSel.image.data as Uint8Array;
+    a.fill(0);
+    for (const id of this.selectedAdmin) if (id * 4 < a.length) a[id * 4] = 255;
+    this.admSel.needsUpdate = true;
+    if (this.globe) {
+      const u = this.globe.material.uniforms;
+      u.uSelected.value = this.selectedId;
+      u.uAnySelected.value = this.selectedCountries.size || this.selectedAdmin.size ? 1 : 0;
+    }
+  }
+
+  private writeAdminPalette() {
+    const d = this.admPalette.image.data as Uint8Array;
+    d.fill(0);
+    const [r, g, b] = this.highlightRgb;
+    for (const id of this.highlightedAdmin) {
+      const o = id * 4;
+      if (o + 3 >= d.length) continue;
+      d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
+    }
+    this.admPalette.needsUpdate = true;
+  }
+
   /** Markers for highlighted or selected countries too small to see (a few points; rebuilt cheaply). */
   private rebuildMarkers() {
     if (!this.globe) return;
-    const tiny = [...new Set([...this.highlighted, this.selectedId])]
+    const countryIds = [...new Set([...this.highlighted, ...this.selectedCountries])];
+    const tinyCountries = countryIds
       .map((id) => this.byId.get(id))
       .filter((c): c is CountryMeta => !!c && c.px < TINY_PX);
+    const tiny: Array<{ lon: number; lat: number; highlighted: boolean; selected: boolean }> = [
+      ...tinyCountries.map((c) => ({ lon: c.lon, lat: c.lat, highlighted: this.highlighted.has(c.id), selected: this.selectedCountries.has(c.id) })),
+      ...this.regionMarkers.map((m) => ({ ...m, highlighted: true, selected: false })),
+      ...(this.selectionMarker ? [{ ...this.selectionMarker, highlighted: false, selected: true }] : []),
+    ];
     if (this.markers) {
       this.globe.remove(this.markers);
       this.markers.geometry.dispose();
@@ -654,8 +817,8 @@ export class GlobeRenderer {
     const hl = this.highlightRgb.map((v) => v / 255);
     tiny.forEach((c, i) => {
       pos.set(lonLatToVec(c.lon, c.lat, 1.002), i * 3);
-      col.set(this.highlighted.has(c.id) ? hl : rgb('#8C7F6A'), i * 3);
-      sel[i] = c.id === this.selectedId ? 1 : 0;
+      col.set(c.highlighted ? hl : rgb('#8C7F6A'), i * 3);
+      sel[i] = c.selected ? 1 : 0;
     });
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
@@ -676,19 +839,9 @@ export class GlobeRenderer {
     const w = this.idImage.width;
     const h = this.idImage.height;
     this.idSize = { w, h };
-    {
-      const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
-      const ctx = c.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return null;
-      ctx.drawImage(this.idImage, 0, 0);
-      const rgba = ctx.getImageData(0, 0, w, h).data;
-      const ids = new Uint16Array(w * h);
-      for (let i = 0, j = 0; i < ids.length; i += 1, j += 4) ids[i] = rgba[j] | (rgba[j + 1] << 8);
-      this.idPixels = ids;
-      c.width = c.height = 0;
-    }
+    const ids = decodeIdImage(this.idImage);
+    if (!ids) return null;
+    this.idPixels = ids;
     return { data: this.idPixels, w, h };
   }
 
@@ -864,7 +1017,8 @@ export class GlobeRenderer {
       const isTap = !cancelled && !g.moved && !g.wasMoving && e.timeStamp - g.startT < TAP_MAX_MS && e.isPrimary;
       if (isTap) {
         const country = this.pick(e.clientX, e.clientY);
-        if (this.lonLatAt(e.clientX, e.clientY)) this.opts.onSelect?.(country);
+        const ll = this.lonLatAt(e.clientX, e.clientY);
+        if (ll) this.opts.onSelect?.(country, { admin: this.pickAdmin(e.clientX, e.clientY), lon: ll[0], lat: ll[1] });
         return;
       }
       // Fling: carry on turning and slow down, unless Reduce Motion is on.

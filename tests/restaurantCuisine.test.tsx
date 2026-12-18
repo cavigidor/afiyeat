@@ -1,7 +1,7 @@
 // My Restaurants Cuisine in the app (CP9): Edit and Add item save it owner-only, beside - never inside -
 // the restaurant row; the visit date and the rest of the edit are unchanged; no table, no field.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
@@ -74,6 +74,13 @@ const save = () => {
   fireEvent.click(screen.getByTestId('editor-save'));
 };
 const openCuisine = async () => fireEvent.click(await screen.findByTestId('row-cuisine'));
+// CP26: Cuisine is chosen with the geographic selector: open it, search, pick a place.
+const chooseCuisine = async (query: string, option: RegExp) => {
+  fireEvent.click(await screen.findByRole('button', { name: /^(Choose cuisine|Cuisine: .*Change)$/ }));
+  fireEvent.change(await screen.findByTestId('geo-search'), { target: { value: query } });
+  const picker = await screen.findByTestId('geo-results');
+  fireEvent.click((await within(picker).findAllByRole('button', { name: option }))[0]);
+};
 
 beforeEach(() => {
   db.writes.length = 0;
@@ -89,8 +96,8 @@ describe('Edit My Restaurants place: Cuisine', () => {
     dialog();
     expect((await screen.findByTestId('row-cuisine')).textContent).toContain('Thai');
     await openCuisine();
-    const input = await screen.findByDisplayValue('Thai');
-    fireEvent.change(input, { target: { value: 'Lao' } });
+    expect(await screen.findByRole('button', { name: 'Cuisine: Thai. Change' })).toBeTruthy();
+    await chooseCuisine('Lao', /^Laos/);
     save();
     await waitFor(() => expect(db.writes.find((w) => w.op === 'upsert')).toBeTruthy());
     const row = db.writes.find((w) => w.table === 'restaurants')!.payload as Record<string, unknown>;
@@ -98,7 +105,7 @@ describe('Edit My Restaurants place: Cuisine', () => {
     expect(row).not.toHaveProperty('cuisine');
     expect(row.notes).toBe('hidden gem');
     expect(db.writes.find((w) => w.op === 'upsert')).toEqual({
-      table: 'restaurant_owner_values', op: 'upsert', payload: { restaurant_id: 'r1', user_id: 'user-1', values: { c_cuisine: 'Lao' } },
+      table: 'restaurant_owner_values', op: 'upsert', payload: { restaurant_id: 'r1', user_id: 'user-1', values: { c_cuisine: 'Laos' } },
     });
   });
 
@@ -114,7 +121,7 @@ describe('Edit My Restaurants place: Cuisine', () => {
     dialog();
     await waitFor(() => expect(screen.getByTestId('row-cuisine').textContent).toContain('Thai'));
     await openCuisine();
-    fireEvent.change(await screen.findByDisplayValue('Thai'), { target: { value: '  ' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear cuisine' }));
     save();
     await waitFor(() => expect(db.writes).toContainEqual({ table: 'restaurant_owner_values', op: 'delete', payload: 'r1' }));
   });
@@ -123,7 +130,7 @@ describe('Edit My Restaurants place: Cuisine', () => {
     db.failWrite = true;
     dialog();
     await openCuisine();
-    fireEvent.change(await screen.findByRole('combobox', { name: /Cuisine/ }), { target: { value: 'Thai' } });
+    await chooseCuisine('Thai', /^Thailand/);
     save();
     await waitFor(() => expect(toast.warning).toHaveBeenCalled());
     expect(db.writes.filter((w) => w.table === 'restaurants')).toHaveLength(1);

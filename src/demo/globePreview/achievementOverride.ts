@@ -34,7 +34,7 @@ export function resetPreviewEdits() { edits = []; }
 
 export function previewDistribution(): WorldDistribution {
   const d = get(DIST_KEY);
-  return d === 'empty' || d === 'limited' || d === 'incomplete' ? d : 'substantial';
+  return d === 'empty' || d === 'limited' || d === 'incomplete' || d === 'regional' ? d : 'substantial';
 }
 
 const FIELD: Record<string, string> = { 'syn-travel': 'c_country', 'syn-food': 'c_cuisine', 'syn-food-2': 'c_cuisine', 'syn-coffee': 'c_origin' };
