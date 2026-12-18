@@ -4,6 +4,17 @@ The backfill fills only empty geographic fields of existing items, using the sam
 
 **Held until approval:** no backfill is applied until the PM and the owner approve a dry-run report and the affected-account scope. The first dry run covers **only the owner's own items**, from the authorized protected backup, on the owner's Mac. No other account's data is exported.
 
+**Owner decisions (18 Dec):**
+- Start with the owner's existing items only.
+- Review the proposed classifications before considering any other account.
+- Classifications the owner confirms as correct may count toward existing related Passport achievements.
+- Not to be done:
+  - apply a backfill to production;
+  - send existing private data to an AI provider;
+  - enable or deploy `classify-geography`.
+
+**What the dry run is:** a **rules-only** classification. It is not AI enrichment and must not be described as AI enrichment. Ambiguous and unresolved items stay as they are.
+
 ## 1. Owner-only dry run from the protected backup (Mac)
 
 Needs Postgres 15+ binaries (for example `brew install postgresql@16`), node, and this branch checked out.
@@ -15,6 +26,16 @@ Needs Postgres 15+ binaries (for example `brew install postgresql@16`), node, an
    PG_BIN=$(brew --prefix postgresql@16)/bin \
    scripts/geo/owner-dry-run-from-backup.sh <protected backup file> <protected folder>/owner-id <protected folder>/geo-dry-run-<date>
    ```
+
+**If the real Lovable archive doesn't restore into plain Postgres** (the script stops with "did not restore the tables the dry run needs"), use the already verified isolated Supabase restoration workflow from the production-recovery rehearsal instead. Then point the same owner-only dry run at that restored database:
+
+```
+# on the Mac, with the isolated restoration running (its database reachable only through a local tunnel or port):
+npx tsx scripts/geo/owner-dry-run.ts --db postgres://postgres@127.0.0.1:<local port>/postgres \
+  --owner-file <protected folder>/owner-id --out <protected folder>/geo-dry-run-<date>
+```
+
+`owner-dry-run.ts` accepts only a database on this machine (127.0.0.1, localhost or a local socket). For a VM, forward its port to 127.0.0.1 first (for example `ssh -L`). It refuses any hosted address.
 
 What the script does:
 - **Throwaway database:** it starts a temporary Postgres on 127.0.0.1 in a private temporary folder and restores the backup into it. The backup file itself is only read.
@@ -32,7 +53,7 @@ It writes, all `0600`, into the output folder:
 |---|---|
 | `report.md` / `report.json` | Per preset: eligible, already set, high-confidence proposals, ambiguous, unresolved; the snapshot time; the AI estimate. Counts only. |
 | `proposals.json` | Item kind, id, field, proposed label, reason, a fingerprint (md5) of the name it was classified from, the classifier version and the snapshot time. No names. |
-| `review.md` | The owner's own item names beside each proposal, for the owner to read. Keep it in the protected folder. |
+| `review.md` | A checklist of the owner's own item names beside each proposal. Nothing is ticked. Keep it in the protected folder. |
 | `export.json` | What the export returned (owner's items only). |
 
 **Snapshot time.** This is the latest save found in the exported data. The data cannot be newer than that, so anything saved after it is detected at apply time and skipped.
@@ -44,13 +65,23 @@ It writes, all `0600`, into the output folder:
 
 The synthetic example, 42 invented items, is in [dry-run-synthetic/report.md](dry-run-synthetic/report.md). The whole workflow, from a `pg_dump` of a synthetic database through the owner-only export, is rehearsed by `supabase/tests/geo-backfill/run.sh`.
 
-## 2. Approval
-The PM and the owner review `report.md`, and `review.md` if wanted. They then approve, in writing:
+## 2. Owner confirmation, then approval
+1. The owner opens `review.md` and ticks (`- [x]`) only the classifications they confirm are correct.
+2. Then run:
+
+   ```
+   npx tsx scripts/geo/backfill-confirm.ts <out>/review.md <out>/proposals.json <out>/proposals.confirmed.json --by "<owner>"
+   ```
+
+   This keeps only the ticked lines and marks the plan as confirmed. It refuses a review from another dry run.
+3. Only a confirmed plan can become an apply file. That is how "only correctly confirmed classifications may contribute to Passport achievements" is enforced.
+
+The PM and the owner then review `report.md` and the confirmed count, and approve, in writing:
 1. the account scope (for this first run: the owner's account only);
 2. the classifier version shown in the report;
 3. the run id, a new UUID.
 
-Anything not approved is dropped from `proposals.json` before the next step. A dry run of any other account needs its own approval, and a separate export query; this one is owner-only by construction.
+Anything not confirmed or not approved is left out of `proposals.confirmed.json`. A dry run of any other account needs its own approval, and a separate export query; this one is owner-only by construction.
 
 ## 3. Install the backfill schema (separately approved)
 `db/proposals/cp26_geo_backfill.sql`, with its rollback in `cp26_geo_backfill_rollback.sql`.
@@ -63,10 +94,12 @@ Anything not approved is dropped from `proposals.json` before the next step. A d
 Run:
 
 ```
-npx tsx scripts/geo/backfill-apply-sql.ts <proposals.json> <run>.sql --run <uuid> --scope "<approved scope>" --approved-by "<PM, owner>"
+npx tsx scripts/geo/backfill-apply-sql.ts <proposals.confirmed.json> <run>.sql --run <uuid> --scope "<approved scope>" --approved-by "<PM, owner>"
 ```
 
 The generator refuses:
+- a plan the owner hasn't confirmed, or one changed after confirmation;
+- a plan not produced by the rules alone (AI suggestions would need their own approval);
 - a plan made by another classifier version than the app's current rules (stale classification: re-run the dry run);
 - a snapshot older than 7 days (`--max-age-days`) or in the future;
 - malformed ids, fields or name fingerprints;
@@ -88,7 +121,7 @@ Run the reviewed file as `postgres`.
 - **Missing items:** a deleted item is recorded as `missing`.
 - **Once only:** each item's field is processed once, ever. Running the file again, or any later run, returns `already_processed`.
 - **Nothing else changes:** other details on the item are untouched, and no notification or activity entry is created.
-- **Passport effect (for the approvers):** a filled value counts in My Passport and My World like one the person chose. The next time they open the app it can complete a related cuisine, origin, wine-region or travel achievement. That achievement is related to the item, never an unrelated badge. A multi-country region never counts as a country. Alcohol exclusions are unchanged. If unlocks from backfilled values are not wanted, narrow the scope before approval.
+- **Passport effect (approved by the owner for confirmed classifications):** a filled value counts in My Passport and My World like one the person chose. The next time they open the app it can complete a related cuisine, origin, wine-region or travel achievement. That achievement is related to the item, never an unrelated badge. A multi-country region never counts as a country. Alcohol exclusions are unchanged. If unlocks from backfilled values are not wanted, narrow the scope before approval.
 
 ## 6. Revert
 Run:
@@ -101,7 +134,7 @@ SELECT * FROM afiyeat_geo.revert_run('<run uuid>');   -- returns (reverted, kept
 - **What it keeps:** anything saved since by the person, including re-choosing the same place, or editing another detail of the item. It is kept and recorded as `kept_changed`. A revert running at the same moment as the person's save waits for it, then keeps it.
 - **Removing the schema:** `cp26_geo_backfill_rollback.sql` drops it, but refuses while any run still has applied changes.
 
-## AI usage and cost (only if separately approved)
+## AI usage and cost (hypothetical; not approved, not performed)
 The dry run and the backfill use no AI. If the owner later wants AI suggestions for the ambiguous and unresolved items:
 - **Function:** the proposed `classify-geography` function would be deployed separately (see README).
 - **Results are suggestions:** they would go through the same dry-run, approval and apply steps, never straight into accounts. Each must cite the item's own words, list no alternative, and name an exact catalog place of the right kind (`src/lib/geo/aiValidate.ts`).

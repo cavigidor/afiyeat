@@ -19,11 +19,12 @@ import { PlaceDetailSheet } from '@/components/explore/PlaceDetailSheet';
 import { AddExplorePlaceDialog } from '@/components/explore/AddExplorePlaceDialog';
 import type { ExplorePlace } from '@/components/explore/ExplorePlaceCard';
 import { LocationDeniedDialog } from '@/components/shared/LocationDeniedDialog';
-import { useGrantedLocation } from '@/hooks/useGrantedLocation';
+import { grantedLocationKey, useGrantedLocation } from '@/hooks/useGrantedLocation';
 import { useLocationPermission } from '@/hooks/useLocationPermission';
 import { exploreKeys, fetchDiscoveryPlaces, type DiscoveryPlace } from '@/lib/discovery';
 import { ALL_PLACES, explorePath, filterById, filterFromSearch, matchesFilter, type ExploreFilter, type ExploreFilterId } from '@/lib/exploreFilters';
-import { areaName, inRegion, lookupApplePlace, movedEnough, regionKey, searchMap, searchPoisInRegion, type MapFeature, type MapPlace, type MapRegion } from '@/lib/mapSearch';
+import { areaName, inRegion, movedEnough, regionKey, resolveMapFeature, searchMap, searchPoisInRegion, type MapFeature, type MapPlace, type MapRegion } from '@/lib/mapSearch';
+import { useMapFeatureSelection } from '@/hooks/useMapFeatureSelection';
 import { featureSaveNote } from '@/lib/mapFeatures';
 import { useLiveLocation } from '@/hooks/useLiveLocation';
 import { fetchMySaved, savedForFilter, type SavedEntry } from '@/lib/mySaved';
@@ -139,8 +140,13 @@ export default function Explore() {
   // The chip the save form starts from: the current chip, or All Places for a tapped point of interest
   // that isn't in the current chip's categories (its own category picks the list type).
   const [quickFilterId, setQuickFilterId] = useState<ExploreFilterId>('all');
-  // CP25: an Apple point of interest tapped on the map itself (not one of our pins). Memory only.
-  const [feature, setFeature] = useState<MapFeature | null>(null);
+  // CP25: an Apple point of interest tapped on the map itself (not one of our pins), identified through
+  // PlaceLookup.getPlace(annotation). Memory only; stale answers are dropped (useMapFeatureSelection).
+  const featureSel = useMapFeatureSelection(resolveMapFeature);
+  const feature = featureSel.selection?.feature ?? null;
+  const featureStatus = featureSel.selection?.status ?? null;
+  const featurePlace = featureSel.selection?.place ?? null;
+  const clearFeature = featureSel.clear;
   // CP25: the last position from the recenter button, and a key that (re)starts following the device
   // once the person has allowed location there.
   const [lastFix, setLastFix] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -157,9 +163,9 @@ export default function Explore() {
   // Nothing selected: neither one of our pins nor a tapped Apple point of interest.
   const deselect = useCallback(() => {
     setSelectedId(null);
-    setFeature(null);
+    clearFeature();
     mapRef.current?.clearSelection?.();
-  }, []);
+  }, [clearFeature]);
   const { requestLocation } = useLocationPermission();
   const queryClient = useQueryClient();
 
@@ -196,7 +202,7 @@ export default function Explore() {
   };
 
   // ---------------------------------------------------------------- data
-  const { data: granted = null, isFetched: locationKnown } = useGrantedLocation(!!user);
+  const { data: granted = null, isFetched: locationKnown } = useGrantedLocation(!!user, user?.id ?? null);
   const saved = useQuery({ queryKey: ['explore-my-saved', user?.id], queryFn: () => fetchMySaved(user!.id), enabled: !!user, staleTime: 60_000 });
   const savedEntries = useMemo(() => saved.data ?? [], [saved.data]);
   const community = useQuery({
@@ -206,20 +212,29 @@ export default function Explore() {
     staleTime: 5 * 60_000,
   });
 
-  // CP25: the "you are here" dot follows the device while Explore is on screen, only once location is
-  // allowed (never prompts); the recenter button's own fix is used until the first update arrives.
-  const live = useLiveLocation(!!user && location.pathname === '/explore', watchKey);
-  const userLocation = live ?? lastFix ?? (granted ? { latitude: granted.lat, longitude: granted.lng } : null);
+  // CP25: the "you are here" dot follows the device only while the Explore map itself is on screen (not
+  // the list view, another chip's list, another tab) and the app is in the foreground, and only once
+  // location is allowed (never prompts; the recenter button is the only place that asks). Coming back
+  // re-checks permission silently; if it was withdrawn, or the account changes, every position is dropped.
+  const account = user?.id ?? null;
+  const mapOnScreen = !!user && location.pathname === '/explore' && isMap && resultsView === 'map';
+  const live = useLiveLocation(mapOnScreen, watchKey, account);
+  useEffect(() => {
+    if (live.allowed !== false) return;
+    setLastFix(null);
+    queryClient.setQueryData(grantedLocationKey(account), null);
+  }, [live.allowed, account, queryClient]);
+  // A different account starts with no position of the previous one.
+  const fixAccount = useRef(account);
+  useEffect(() => {
+    if (fixAccount.current === account) return;
+    fixAccount.current = account;
+    setLastFix(null);
+  }, [account]);
+  const userLocation = live.allowed === false
+    ? null
+    : live.coords ?? (lastFix && fixAccount.current === account ? lastFix : null) ?? (granted ? { latitude: granted.lat, longitude: granted.lng } : null);
 
-  // CP25: a tapped point of interest's address and category, from its Apple Place ID (memory only).
-  const featureDetails = useQuery({
-    queryKey: ['explore-feature', feature?.appleId ?? null],
-    queryFn: () => lookupApplePlace(feature!.appleId!),
-    enabled: !!user && !!feature?.appleId,
-    staleTime: 10 * 60_000,
-    gcTime: 15 * 60_000,
-    retry: 0,
-  });
 
   const poi = useQuery({
     queryKey: ['explore-poi', filter.id, searched ? regionKey(searched) : null],
@@ -320,7 +335,7 @@ export default function Explore() {
   // anything Afiyeat members shared about it.
   const featureItem = useMemo<ExploreMapItem | null>(() => {
     if (!feature) return null;
-    const d = featureDetails.data ?? null;
+    const d = featurePlace;
     const c = feature.appleId ? (community.data ?? []).find((p) => p.apple_place_id === feature.appleId) ?? null : null;
     return {
       id: `feature:${feature.appleId ?? `${feature.latitude},${feature.longitude}`}`,
@@ -334,22 +349,32 @@ export default function Explore() {
       community: c,
       saved: savedLookup(feature.appleId, feature.name, feature.latitude, feature.longitude),
     };
-  }, [feature, featureDetails.data, community.data, savedLookup]);
+  }, [feature, featurePlace, community.data, savedLookup]);
 
   const selected = items.find((i) => i.id === selectedId) ?? featureItem;
-  const saveNote = !selectedId && feature ? featureSaveNote({ appleId: feature.appleId, category: featureItem?.category ?? null }) : null;
+  const saveNote = !selectedId && feature
+    ? featureSaveNote({ appleId: feature.appleId, category: featureItem?.category ?? null, status: featureStatus ?? 'resolving' })
+    : null;
 
-  // A tapped point of interest that is already one of our pins opens that pin (same place, one preview).
-  const selectFeature = (f: MapFeature) => {
-    const pin = f.appleId ? items.find((i) => i.appleId === f.appleId) : undefined;
-    if (pin) {
-      setFeature(null);
-      setSelectedId(pin.id);
-      return;
-    }
+  // A tapped point of interest is identified first (nothing can be saved meanwhile); a new tap replaces it.
+  const selectFeature = (f: MapFeature, annotation: unknown) => {
     setSelectedId(null);
-    setFeature(f);
+    featureSel.select(f, annotation);
   };
+  // Once Apple has identified it: if that Place ID is already one of our pins (a search result, an Afiyeat
+  // place or a saved marker), its existing preview opens instead - same place, one preview, no duplicate.
+  useEffect(() => {
+    if (featureStatus !== 'ready' || !feature?.appleId) return;
+    const pin = items.find((i) => i.appleId === feature.appleId);
+    if (pin) {
+      clearFeature();
+      setSelectedId(pin.id);
+    }
+  }, [featureStatus, feature?.appleId, items, clearFeature]);
+  // Leaving Explore drops the tapped place and any answer still on its way.
+  useEffect(() => {
+    if (location.pathname !== '/explore') clearFeature();
+  }, [location.pathname, clearFeature]);
 
   const openQuickSave = (item: ExploreMapItem) => {
     // A point of interest outside this chip's categories starts from its own category (All Places).
@@ -408,8 +433,11 @@ export default function Explore() {
   const locateMe = async () => {
     searchSeq.current += 1;
     setLocating(true);
+    const asked = { account: fixAccount.current, seq: searchSeq.current };
     const { coords, wasDenied } = await requestLocation();
     setLocating(false);
+    // An answer for another account, or after the person moved on (a new search or chip), is dropped.
+    if (asked.account !== fixAccount.current || asked.seq !== searchSeq.current) return;
     if (coords) {
       setLastFix({ latitude: coords.latitude, longitude: coords.longitude });
       setWatchKey((k) => k + 1);
@@ -540,8 +568,9 @@ export default function Explore() {
               showCallouts={false}
               controllerRef={mapRef}
               onReady={() => setMapReady(true)}
-              onSelect={(id) => { setFeature(null); setSelectedId(id); }}
+              onSelect={(id) => { clearFeature(); setSelectedId(id); }}
               onFeatureSelect={selectFeature}
+              onFeatureDeselect={featureSel.deselect}
               rotatable
               userLocation={userLocation}
               onViewportChange={onViewportChange}
@@ -608,7 +637,9 @@ export default function Explore() {
                     onSave={() => openQuickSave(selected)}
                     onMore={() => selected.community && setCommunityTarget(selected.community)}
                     saveNote={saveNote}
-                    detailsLoading={!selectedId && featureDetails.isLoading}
+                    detailsLoading={!selectedId && featureStatus === 'resolving'}
+                    savePending={!selectedId && featureStatus === 'resolving'}
+                    onRetry={!selectedId && featureStatus === 'failed' ? featureSel.retry : undefined}
                   />
                 )}
               </div>

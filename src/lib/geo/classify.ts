@@ -128,8 +128,17 @@ function exactPlace(cat: GeoCatalog, text: string, field?: GeoField): GeoPlace |
   return null;
 }
 
-/** "Kyoto, Japan", "Napa Valley, United States": a place within the named country. */
-function qualifiedPlace(cat: GeoCatalog, raw: string, field?: GeoField): GeoPlace | null {
+/** CP26 correction: "Somewhere unknown, Italy" names a place in Italy that isn't identified - never Italy itself. */
+const UNRESOLVED = Symbol('unresolved subregion');
+type Qualified = GeoPlace | typeof UNRESOLVED | null;
+
+/**
+ * "Kyoto, Japan", "Napa Valley, United States": a place within the named country. Returns null when the
+ * text isn't "something, Country"; UNRESOLVED when it is, but the something can't be identified (or is
+ * ambiguous) - the whole country is never substituted for a specific region that wasn't recognised.
+ * "Italy, Italy" (the head is the country itself) is the country.
+ */
+function qualifiedPlace(cat: GeoCatalog, raw: string, field?: GeoField): Qualified {
   const i = raw.lastIndexOf(',');
   if (i <= 0) return null;
   const head = fold(raw.slice(0, i));
@@ -142,13 +151,13 @@ function qualifiedPlace(cat: GeoCatalog, raw: string, field?: GeoField): GeoPlac
   if (inCountry.length === 1) return inCountry[0];
   const preferred = inCountry.filter((p) => (field === 'wine' ? p.kind === 'wine' : field === 'coffee' ? p.kind === 'coffee' : p.kind === 'region'));
   if (preferred.length === 1) return preferred[0];
-  if (inCountry.length) return null;
+  if (inCountry.length) return UNRESOLVED;
   // "Road trip in Tuscany, Italy": a place of that country named inside the first part.
   const inside = [
     ...namedInside(cat, head).filter((p) => p.country === country.name && p.kind !== 'country'),
     ...cat.places.filter((p) => p.kind === 'subdivision' && p.country === country.name && p.terms.some((t) => t.length >= 4 && wholeWord(head, t))),
   ];
-  return mostSpecific(inside) ?? country; // "Somewhere unknown, Italy" is at least Italy
+  return mostSpecific(inside) ?? UNRESOLVED;
 }
 
 /**
@@ -163,6 +172,7 @@ export function resolvePlace(cat: GeoCatalog, value: unknown, field?: GeoField):
   const exact = exactPlace(cat, text, field);
   if (exact) return exact;
   const qualified = qualifiedPlace(cat, value, field);
+  if (qualified === UNRESOLVED) return null; // a specific place that wasn't recognised: unresolved, choose it by hand
   if (qualified) return qualified;
   if (NOT_A_PLACE.test(text) && field !== 'travel') return null;
   if (field === 'cuisine') {
@@ -279,7 +289,9 @@ export function suggestDetail(cat: GeoCatalog, input: SuggestInput): { place: Ge
     }
     case 'travel': {
       if (!name) return none();
-      const exact = exactPlace(cat, name, 'travel') ?? qualifiedPlace(cat, input.name, 'travel');
+      const q = exactPlace(cat, name, 'travel') ? null : qualifiedPlace(cat, input.name, 'travel');
+      if (q === UNRESOLVED) return none(); // "Hidden village, Italy": no suggestion rather than all of Italy
+      const exact = exactPlace(cat, name, 'travel') ?? q;
       if (exact) return { place: exact, found: [exact], reason: 'From the destination’s name', hasValue: false };
       return result([...findPhrases(name, tables(cat).travel), ...namedInside(cat, name)], 'From the destination’s name');
     }

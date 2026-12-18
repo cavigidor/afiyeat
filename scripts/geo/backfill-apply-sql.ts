@@ -5,7 +5,8 @@
 //   npx tsx scripts/geo/backfill-apply-sql.ts <proposals.json> <out.sql> --run <uuid> --scope "<approved scope>" \
 //     --approved-by "<names>" [--max-age-days 7]
 //
-// CP26.1: refuses a plan that is stale - made by another classifier version than the app's current rules,
+// CP26.1: refuses a plan the owner hasn't confirmed (backfill-confirm.ts), one not made by the rules alone,
+// and a plan that is stale - made by another classifier version than the app's current rules,
 // or from a snapshot older than --max-age-days (default 7) - so it is re-planned instead of applied blind.
 // Each call carries the fingerprint of the name the item was classified from; the database skips any item
 // renamed or edited since the snapshot ('stale'), and never fills a field someone has filled.
@@ -29,6 +30,10 @@ export function applySql(plan: ProposalFile, run: RunInfo): string {
   if (!UUID.test(run.id)) throw new Error('run id must be a uuid');
   if (!run.scope.trim() || !run.approvedBy.trim()) throw new Error('approved scope and approver are required');
   if (!plan || plan.format !== 2 || !Array.isArray(plan.proposals)) throw new Error('not a CP26.1 proposals file (format 2)');
+  if (plan.method !== 'rules-only') throw new Error('only a rules-only plan can be applied (AI suggestions need their own approval)');
+  if (!plan.confirmed || plan.confirmed.count !== plan.proposals.length) {
+    throw new Error('not confirmed: tick the classifications in review.md and run backfill-confirm.ts first');
+  }
   if (plan.classifier !== CLASSIFIER_VERSION) {
     throw new Error(`stale plan: made by classifier ${plan.classifier}, the app now uses ${CLASSIFIER_VERSION} - run the dry run again`);
   }
@@ -48,7 +53,7 @@ export function applySql(plan: ProposalFile, run: RunInfo): string {
     return `SELECT afiyeat_geo.apply_change(${lit(run.id)}, ${lit(p.kind)}, ${lit(p.id)}, ${lit(p.field)}, ${lit(p.value)}, ${lit(p.nameMd5)});`;
   });
   return [
-    `-- CP26 geographic backfill, run ${run.id}: ${plan.proposals.length} approved proposals (classifier ${plan.classifier}, snapshot ${plan.snapshotAt}).`,
+    `-- CP26 geographic backfill, run ${run.id}: ${plan.proposals.length} owner-confirmed, rules-only proposals (classifier ${plan.classifier}, snapshot ${plan.snapshotAt}; confirmed by ${plan.confirmed.by.replace(/\n/g, ' ')}).`,
     `-- Scope: ${run.scope.replace(/\n/g, ' ')}`,
     'BEGIN;',
     `INSERT INTO afiyeat_geo.backfill_runs (id, classifier, approved_scope, approved_by, snapshot_at) VALUES (${lit(run.id)}, ${lit(plan.classifier)}, ${lit(run.scope)}, ${lit(run.approvedBy)}, ${lit(plan.snapshotAt)}) ON CONFLICT (id) DO NOTHING;`,

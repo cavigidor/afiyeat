@@ -74,10 +74,13 @@ interface PlaceMapProps {
    */
   rotatable?: boolean;
   /**
-   * CP25: Apple's own points of interest on the map can be tapped. The tapped feature (its Apple Place ID,
-   * name, coordinate and category, held in memory only) is passed to onFeatureSelect.
+   * CP25: Apple's own points of interest on the map can be tapped. The tapped feature (name, coordinate
+   * and category, held in memory only) and MapKit's MapFeatureAnnotation are passed to onFeatureSelect;
+   * the page identifies the place with PlaceLookup.getPlace(annotation).
    */
-  onFeatureSelect?: (feature: MapFeature) => void;
+  onFeatureSelect?: (feature: MapFeature, annotation: unknown) => void;
+  /** CP25: the tapped Apple point of interest was deselected (MapKit removes its annotation then). */
+  onFeatureDeselect?: (annotation: unknown) => void;
   /** CP25: a "you are here" dot. Pass coordinates only when the person has allowed location. */
   userLocation?: { latitude: number; longitude: number } | null;
   className?: string;
@@ -191,6 +194,7 @@ export function PlaceMap({
   onReady,
   rotatable = false,
   onFeatureSelect,
+  onFeatureDeselect,
   userLocation,
 }: PlaceMapProps) {
   const { requestLocation } = useLocationPermission();
@@ -215,6 +219,8 @@ export function PlaceMap({
   onReadyRef.current = onReady;
   const onFeatureRef = useRef(onFeatureSelect);
   onFeatureRef.current = onFeatureSelect;
+  const onFeatureDeselectRef = useRef(onFeatureDeselect);
+  onFeatureDeselectRef.current = onFeatureDeselect;
 
   // Create the map once.
   useEffect(() => {
@@ -249,7 +255,11 @@ export function PlaceMap({
             return;
           }
           const feature = featureFromAnnotation(event.annotation, mk.MapFeatureType?.PointOfInterest);
-          if (feature) onFeatureRef.current?.(feature);
+          if (feature) onFeatureRef.current?.(feature, event.annotation);
+        });
+        map.addEventListener('deselect', (event: { annotation?: { data?: { id?: string; userLocation?: boolean } } }) => {
+          const a = event.annotation;
+          if (a && !a.data?.id && !a.data?.userLocation) onFeatureDeselectRef.current?.(a);
         });
         map.addEventListener('rotation-end', () => setRotation(normalizedRotation(map.rotation)));
         map.addEventListener('region-change-end', () => {

@@ -168,9 +168,29 @@ export async function lookupApplePlace(id: string): Promise<MapPlace | null> {
   }
 }
 
+/**
+ * CP25 correction: the place behind a point of interest the person tapped, from Apple's documented
+ * PlaceLookup.getPlace(MapFeatureAnnotation) (MapKit JS 5.78.1+). Its `appleId` is the authoritative Place
+ * ID - the only thing that may be stored. Kept in memory only. Null when Apple can't identify it, the
+ * lookup fails or this MapKit has no PlaceLookup.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function resolveMapFeature(annotation: any): Promise<MapPlace | null> {
+  if (!annotation) return null;
+  const mk = await loadMapKit();
+  if (!mk.PlaceLookup) return null;
+  try {
+    const place = await new mk.PlaceLookup({ language: 'en' }).getPlace(annotation);
+    const p = toMapPlace(place);
+    return p?.appleId ? p : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A point of interest the person tapped on the map itself (an Apple map feature, not one of our pins). */
 export interface MapFeature {
-  /** Apple Place ID, when Apple gives one for the feature. Only this may be stored. */
+  /** Apple Place ID from PlaceLookup.getPlace(annotation) once it answers (null until then). Only this may be stored. */
   appleId: string | null;
   name: string;
   latitude: number;

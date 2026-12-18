@@ -14,7 +14,9 @@ export const isTurned = (deg: number) => deg > 0.5 && deg < 359.5;
 
 /**
  * A tapped Apple map feature, or null for one of our own pins (they carry data.id) or anything without
- * a usable coordinate and name.
+ * a usable coordinate and name. CP25 correction: the annotation's own `id` is not Apple's documented
+ * Place ID, so it is never used - `appleId` stays null until PlaceLookup.getPlace(annotation) answers
+ * (see resolveMapFeature in lib/mapSearch.ts and hooks/useMapFeatureSelection.ts).
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function featureFromAnnotation(annotation: any, poiType?: string): MapFeature | null {
@@ -26,7 +28,7 @@ export function featureFromAnnotation(annotation: any, poiType?: string): MapFea
   // Only points of interest (not, say, a physical feature like a mountain), when MapKit says which.
   if (poiType && annotation.featureType && annotation.featureType !== poiType) return null;
   return {
-    appleId: typeof annotation.id === 'string' && annotation.id ? annotation.id : null,
+    appleId: null,
     name,
     latitude: lat,
     longitude: lng,
@@ -34,13 +36,19 @@ export function featureFromAnnotation(annotation: any, poiType?: string): MapFea
   };
 }
 
+/** Where identifying a tapped point of interest stands. */
+export type FeatureStatus = 'resolving' | 'ready' | 'failed';
+
 /**
- * CP25: why a tapped Apple point of interest can't go straight into a list, or null when it can. Only an
- * Apple Place ID may be stored for an Apple place, so a feature without one isn't saved from the map; and
- * only the kinds of place Afiyeat's place lists cover are offered.
+ * CP25: why a tapped Apple point of interest can't go straight into a list (yet), or null when it can.
+ * Only an Apple Place ID may be stored for an Apple place, and it comes only from Apple's PlaceLookup:
+ * while the lookup runs, nothing can be saved; if Apple can't identify the place, it isn't saved from the
+ * map (search for it by name instead). Only the kinds of place Afiyeat's place lists cover are offered.
  */
-export function featureSaveNote(f: Pick<MapFeature, 'appleId' | 'category'>): string | null {
-  if (!f.appleId) return "Apple Maps doesn't share this place for saving. Search for it by name to add it.";
+export function featureSaveNote(f: Pick<MapFeature, 'appleId' | 'category'> & { status?: FeatureStatus }): string | null {
+  const status = f.status ?? (f.appleId ? 'ready' : 'failed');
+  if (status === 'resolving') return 'Finding this place in Apple Maps…';
+  if (status === 'failed' || !f.appleId) return "Apple Maps couldn't identify this place just now. Try again, or search for it by name to add it.";
   if (f.category && !ALL_PLACES.poiCategories.includes(f.category)) return "Afiyeat's place lists don't include this kind of place.";
   return null;
 }

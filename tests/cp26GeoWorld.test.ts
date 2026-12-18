@@ -123,3 +123,18 @@ describe('badges and totals are unchanged', () => {
     expect(computeAchievements(data).badges.length).toBeGreaterThan(0);
   });
 });
+
+describe('CP26 correction: an unresolved region is not shaded as its country', () => {
+  it('"Hidden village, Italy" on a visited trip: Italy is not shaded, the item is unclear for the map', () => {
+    const base = syntheticWorldData('substantial');
+    const travelList = base.lists.find((l) => l.id === 'syn-travel')!;
+    const done = base.statuses.find((s) => s.list_id === travelList.id && /visit/i.test(s.name ?? ''))!;
+    const template = base.items.find((x) => x.list_id === travelList.id)!;
+    const only: typeof base = { ...base, items: [{ ...template, id: 'hv', name: 'Hidden village', status_id: done.id }], values: { hv: { c_country: 'Hidden village, Italy' } } };
+    const v = computeGeoWorld(only, cat).travel.all;
+    expect(v.countries).not.toContain('ITA');
+    expect(v.admin).toEqual([]);
+    expect(v.completed).toEqual([]);
+    expect(v.unclear).toBe(1);
+  });
+});

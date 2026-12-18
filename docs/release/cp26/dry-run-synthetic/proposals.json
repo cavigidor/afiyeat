@@ -2,7 +2,8 @@
  "format": 2,
  "classifier": "cp26.1-rules-2",
  "snapshotAt": "2026-12-18T12:00:00.000Z",
- "generatedAt": "2026-12-18T15:38:53.006Z",
+ "generatedAt": "2026-12-18T16:28:11.818Z",
+ "method": "rules-only",
  "proposals": [
   {
    "kind": "restaurant",

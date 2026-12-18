@@ -127,3 +127,25 @@ describe('coffee names that describe a roast, process or drink', () => {
     expect(suggest('coffee_beans', 'Sumatra Mandheling')).toBe('Sumatra, Indonesia');
   });
 });
+
+describe('CP26 correction: an unidentified subregion is never the whole country', () => {
+  const travel = (v: string) => label(resolvePlace(cat, v, 'travel'));
+  it('"Somewhere, Country" with an unknown or ambiguous somewhere stays unresolved, in every field', () => {
+    expect(travel('Hidden village, Italy')).toBeNull();
+    expect(label(resolvePlace(cat, 'Hidden village, Italy', 'wine'))).toBeNull();
+    expect(label(resolvePlace(cat, 'Unknown estate, France', 'wine'))).toBeNull();
+    expect(label(resolvePlace(cat, 'Some farm, Ethiopia', 'coffee'))).toBeNull();
+    expect(travel('Paktiya, Afghanistan')).toBeNull(); // two subdivisions share the name
+    expect(travel('Kenya, Ethiopia')).toBeNull(); // another country is not a place in Ethiopia
+    expect(suggest('travel', 'Hidden village, Italy')).toBeNull(); // no suggestion of all of Italy
+  });
+
+  it('explicit countries and valid regions are unchanged', () => {
+    expect(travel('Italy')).toBe('Italy');
+    expect(travel('Tuscany, Italy')).toBe('Tuscany, Italy');
+    expect(travel('Road trip in Tuscany, Italy')).toBe('Tuscany, Italy');
+    expect(travel('Georgia, USA')).toBe('Georgia, United States');
+    expect(label(resolvePlace(cat, 'Bordeaux, France', 'wine'))).toBe('Bordeaux, France');
+    expect(suggest('travel', 'Amalfi Coast')).toBe('Campania, Italy');
+  });
+});

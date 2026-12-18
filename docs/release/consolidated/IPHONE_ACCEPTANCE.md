@@ -231,6 +231,46 @@ Run [CP24 physical acceptance](../cp24/ACCEPTANCE.md#physical-iphone-acceptance)
 - [ ] **(DB 9c + 9e) Review integrity**. Change an item, mapping or destination during review, and block the collaborator before a second confirmation. Require fresh review or deny access before any copy. Retry an interrupted response and check one committed copy. Test sign-out and account switching with a preview open.
 - [ ] **(DB 9c + 9e) Older-device compatibility**. On the approved older client, read and edit both an existing shared list and a CP24 copy. Verify prior visit dates, hidden values, and existing notes and photos. Confirm the current client still sees the right status.
 
+## Explore map • CP25
+
+Uses the real MapKit JS (5.78.1 or later) on the device. Steps are marked **[corr]** where they check the 18 Dec corrections. Details are in [CP25 README](../cp25/README.md).
+
+- [ ] **Rotation and compass.** Turn the map with two fingers. The compass appears while it's turned, and tapping it resets north. Other maps stay north-up.
+- [ ] **[corr] Tap an Apple point of interest** (a café label, say).
+  - While Apple identifies it, the preview shows "Finding this place in Apple Maps…" and a disabled Finding place… button. Saving can't be started.
+  - Then the address and Add to list appear. Save it, and check that the saved item opens and has no address or coordinates copied from Apple.
+- [ ] **[corr] A tapped label that is already a result or a saved place** opens that pin's preview. There is never a second preview for the same place.
+- [ ] **[corr] Tap two labels quickly**, then a third and close it straight away. Only the latest tap's preview shows, and nothing reappears after closing.
+- [ ] **[corr] Lookup failure.**
+  - In airplane mode, tap a label: the preview says Apple couldn't identify it and offers Try again.
+  - Back online, Try again leads to Add to list.
+  - An ATM shows "Afiyeat's place lists don't include this kind of place".
+- [ ] **[corr] Location only on the map.** With location allowed:
+  - The dot follows you on the Explore map.
+  - In the results list, a list chip (Movies), another tab, or the background, the location indicator in the status bar goes away within a few seconds. Back on the map, the dot returns with no prompt.
+- [ ] **[corr] Permission withdrawn.** In Settings → Afiyeat → Location, choose Never, then return. The dot is gone, and no prompt appears until you tap recenter, which asks (or shows the "Location is off" dialog).
+- [ ] **[corr] Account switch.** Sign out and in as another test account. No dot or position from the first account shows before the new one's permission is checked.
+
+## My World by place and geographic fields • CP26
+
+Details are in [CP26 README](../cp26/README.md). Use synthetic items.
+
+- [ ] **Browse without typing.** Open Country on a Travel item, scroll to Italy, tap its count and choose Tuscany. Scrolling a long list stays smooth.
+- [ ] **Suggestions.**
+  - Sassicaia → Tuscany, Italy, and Pinot Noir → nothing.
+  - Anatolia Turkish Grill → Türkiye; Ethiopia Yirgacheffe → Yirgacheffe, Ethiopia.
+  - Use, Change and Clear all work.
+- [ ] **[corr] Unresolved subregion.**
+  - A trip named "Hidden village, Italy" gets no suggestion. Typed as its Country, it shows "Not a place Afiyeat can map", and Italy is not shaded on My World.
+  - A trip with Country "Italy" does shade Italy.
+- [ ] **Approximate areas.** Bordeaux, Burgundy and Rioja are hatched, with the on-globe chip. Napa says "No map boundary".
+- [ ] **Passport agreement.** Countries visited on My Passport equals the Travel tab's count, and a "Middle East" trip adds no country.
+- [ ] **[corr] Quick Save geography.**
+  - Quick Save a Turkish restaurant and accept "Cuisine: Türkiye?". It appears on the item.
+  - Repeat, but enter a different cuisine on the item before tapping Add: the item keeps your cuisine.
+- [ ] **[corr] Import geography.** Import Apple Notes with suggestions ticked. Hide the Region field on the Wines list mid-import: the hidden field gets no value.
+- [ ] **Globe gestures.** One finger turns, pinch zooms and taps pick the place. The page scrolls beside the globe. Expand and close fullscreen.
+
 ## 14. Privacy and destructive checks • run last with D
 - [ ] **(DB 9c + 11f + 11b)** Use an email-only test account with a personal upload and shared lists with photos uploaded by both members. Delete the test account, then check that the lists, photo objects and Auth account are gone. Keep an unrelated shared list as a control and confirm both of its members can still see its photos.
 - [ ] **(Isolated Auth + Storage)** Simulate a failed list deletion and verify the surviving list keeps its photos. Simulate a Storage cleanup failure after a committed list deletion. Check the pending message, then retry and verify that Auth deletion finishes.

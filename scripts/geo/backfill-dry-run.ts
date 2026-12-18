@@ -29,7 +29,17 @@ const AI = { inputTokens: 620, outputTokens: 60, models: [
 ] };
 
 export interface Proposal { kind: Row['kind']; id: string; field: string; value: string; reason: string; nameMd5: string }
-export interface ProposalFile { format: 2; classifier: string; snapshotAt: string; generatedAt: string; proposals: Proposal[] }
+export interface ProposalFile {
+  format: 2;
+  classifier: string;
+  snapshotAt: string;
+  generatedAt: string;
+  /** How the places were classified: always the app's rules. No AI enrichment is part of a dry run. */
+  method?: 'rules-only';
+  /** Set by backfill-confirm.ts: only the owner-confirmed proposals remain. Required to generate an apply file. */
+  confirmed?: { by: string; at: string; count: number; of: number };
+  proposals: Proposal[];
+}
 
 /** md5 of the name exactly as Postgres's md5(text) computes it (UTF-8). */
 export const md5 = (s: string) => createHash('md5').update(s, 'utf8').digest('hex');
@@ -80,7 +90,7 @@ function markdown(label: string, r: ReturnType<typeof dryRun>['report']) {
   return [
     `# Geographic backfill dry run: ${label}`,
     '',
-    'Counts only. Nothing was changed, no AI was called, and no names are in this report.',
+    'Counts only. Rules-only classification: no AI enrichment was performed, nothing was changed, and no names are in this report.',
     '',
     '| Preset | Eligible | Already set | High-confidence proposals | Ambiguous | Unresolved |',
     '|---|---|---|---|---|---|',
@@ -89,7 +99,7 @@ function markdown(label: string, r: ReturnType<typeof dryRun>['report']) {
     '',
     `Accounts: ${r.accounts.eligible} with eligible items; ${r.accounts.withProposals} would receive proposals.`,
     '',
-    'Estimated AI usage if the ambiguous and unresolved items were later sent for AI suggestions (list prices):',
+    'Hypothetical - NOT performed: estimated AI usage if the ambiguous and unresolved items were ever sent for AI suggestions (needs separate approval; list prices):',
     '',
     ...r.ai.map((a) => `- ${a.model}: ${a.requests} requests, ~${a.inputTokens.toLocaleString('en-US')} input + ${a.outputTokens.toLocaleString('en-US')} output tokens ≈ $${a.usd.toFixed(4)}`),
     '',
@@ -108,18 +118,25 @@ export function readExport(text: string): { snapshotAt: string; rows: Row[] } {
 }
 
 export function proposalFile(snapshotAt: string, proposals: Proposal[], now = new Date()): ProposalFile {
-  return { format: 2, classifier: CLASSIFIER_VERSION, snapshotAt, generatedAt: now.toISOString(), proposals };
+  return { format: 2, classifier: CLASSIFIER_VERSION, snapshotAt, generatedAt: now.toISOString(), method: 'rules-only', proposals };
 }
 
-/** For the owner's own review only: each proposal with the name it came from. Never part of the report. */
+/**
+ * For the owner's own review only: each proposal with the name it came from, as a checklist. Nothing is
+ * confirmed until the owner ticks it (- [x]); scripts/geo/backfill-confirm.ts keeps only ticked lines.
+ * Never part of the report.
+ */
 export function reviewMarkdown(rows: Row[], proposals: Proposal[]): string {
   const name = new Map(rows.map((r) => [r.id, r.name]));
+  const cell = (t: string) => t.replace(/[|\n\r]/g, '/');
   return [
-    '# Proposed places (owner review - private, keep in the protected folder)',
+    '# Proposed places - owner review (private: keep in the protected folder)',
     '',
-    '| Item | Field | Proposed | Why |',
-    '|---|---|---|---|',
-    ...proposals.map((p) => `| ${(name.get(p.id) ?? '?').replace(/\|/g, '/')} | ${p.field} | ${p.value} | ${p.reason} |`),
+    'Rules-only classification of your own items. No AI was used and nothing has been written anywhere.',
+    'Tick (- [x]) only the classifications you confirm are right. Unticked lines are dropped.',
+    'Confirmed values may count toward related Passport achievements once a backfill is approved and applied.',
+    '',
+    ...proposals.map((p) => `- [ ] ${cell(name.get(p.id) ?? '?')} → ${p.field}: ${cell(p.value)} (${cell(p.reason)}) <!-- ${p.kind}:${p.id}:${p.field} -->`),
     '',
   ].join('\n');
 }

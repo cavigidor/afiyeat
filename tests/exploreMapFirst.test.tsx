@@ -19,7 +19,8 @@ type MapProps = {
   onReady?: () => void;
   controllerRef?: { current: unknown };
   children?: React.ReactNode;
-  onFeatureSelect?: (f: { appleId: string | null; name: string; latitude: number; longitude: number; category: string | null }) => void;
+  onFeatureSelect?: (f: { appleId: string | null; name: string; latitude: number; longitude: number; category: string | null }, annotation: unknown) => void;
+  onFeatureDeselect?: (annotation: unknown) => void;
   userLocation?: { latitude: number; longitude: number } | null;
   rotatable?: boolean;
 };
@@ -43,6 +44,8 @@ const h = vi.hoisted(() => ({
   ownLists: [] as { id: string; icon: string }[],
   lookup: vi.fn(),
   live: null as { latitude: number; longitude: number } | null,
+  liveAllowed: null as boolean | null,
+  grantedArgs: [] as unknown[][],
   liveArgs: [] as unknown[][],
   clearSelection: vi.fn(),
 }));
@@ -52,17 +55,21 @@ vi.mock('@/lib/mapSearch', async (orig) => ({
   searchPoisInRegion: h.pois,
   searchMap: h.searchMap,
   areaName: async () => 'Chicago',
-  lookupApplePlace: h.lookup,
+  lookupApplePlace: vi.fn(),
+  resolveMapFeature: h.lookup,
 }));
 vi.mock('@/hooks/useLiveLocation', () => ({
   useLiveLocation: (...args: unknown[]) => {
     h.liveArgs.push(args);
-    return h.live;
+    return { coords: h.live, allowed: h.liveAllowed ?? (h.live ? true : null) };
   },
 }));
 vi.mock('@/lib/mySaved', async (orig) => ({ ...(await orig<typeof import('@/lib/mySaved')>()), fetchMySaved: async () => h.saved }));
 vi.mock('@/lib/discovery', async (orig) => ({ ...(await orig<typeof import('@/lib/discovery')>()), fetchDiscoveryPlaces: async () => h.community }));
-vi.mock('@/hooks/useGrantedLocation', () => ({ useGrantedLocation: () => ({ data: h.granted, isFetched: true }) }));
+vi.mock('@/hooks/useGrantedLocation', () => ({
+  useGrantedLocation: (...args: unknown[]) => { h.grantedArgs.push(args); return { data: h.granted, isFetched: true }; },
+  grantedLocationKey: (account: string | null) => ['granted-location', account],
+}));
 vi.mock('@/hooks/useLocationPermission', () => ({ useLocationPermission: () => ({ requestLocation: h.requestLocation }) }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: h.userId }, loading: false }) }));
 vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }));
@@ -184,6 +191,8 @@ beforeEach(() => {
   h.rpc.mockResolvedValue({ data: [], error: null });
   h.lookup.mockResolvedValue(null);
   h.live = null;
+  h.liveAllowed = null;
+  h.grantedArgs = [];
   h.liveArgs = [];
 });
 
@@ -542,8 +551,18 @@ describe('CP4 fix B: shared content is per viewer and re-checked', () => {
 });
 
 describe('CP25: Explore map usability', () => {
-  const tap = (f: Partial<{ appleId: string | null; name: string; latitude: number; longitude: number; category: string | null }> = {}) =>
-    act(() => h.props!.onFeatureSelect!({ appleId: 'P9', name: 'Gallery Nine', latitude: 41.905, longitude: -87.64, category: 'Museum', ...f }));
+  // A tapped MapFeatureAnnotation: what MapKit gives before Apple identifies the place (no Place ID yet).
+  const annotation = (name = 'Gallery Nine') => ({ title: name, kind: 'map-feature-annotation' });
+  const tap = (f: Partial<{ name: string; latitude: number; longitude: number; category: string | null }> = {}, a: unknown = annotation(f.name)) => {
+    act(() => h.props!.onFeatureSelect!({ appleId: null, name: 'Gallery Nine', latitude: 41.905, longitude: -87.64, category: 'Museum', ...f }, a));
+    return a;
+  };
+  const deferred = () => {
+    let resolve!: (v: MapPlace | null) => void;
+    let reject!: (e: unknown) => void;
+    const promise = new Promise<MapPlace | null>((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  };
 
   it('the Explore map can be turned, its points of interest tapped, and shows where you are once allowed', async () => {
     renderExplore();
@@ -574,62 +593,142 @@ describe('CP25: Explore map usability', () => {
     expect(h.props!.userLocation).toEqual({ latitude: 47.61, longitude: -122.31 });
   });
 
-  it('a tapped point of interest opens the preview with Apple details and a prominent Add to list', async () => {
-    let resolve!: (v: MapPlace | null) => void;
-    h.lookup.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+  it('follows the device only while the Explore map itself is on screen, per account', async () => {
+    renderExplore();
+    await screen.findAllByTestId('pin');
+    expect(h.liveArgs.at(-1)).toEqual([true, expect.any(Number), 'me']);
+    expect(h.grantedArgs.at(-1)).toEqual([true, 'me']);
+    // The results list over the map: not the map, so no watching.
+    fireEvent.click(screen.getByRole('button', { name: /results?$/ }));
+    expect(h.liveArgs.at(-1)?.[0]).toBe(false);
+  });
+
+  it('a chip shown as a list (not a map) does not watch location', async () => {
+    renderExplore('/explore?f=movies');
+    await waitFor(() => expect(h.liveArgs.length).toBeGreaterThan(0));
+    expect(h.liveArgs.at(-1)?.[0]).toBe(false);
+  });
+
+  it('permission withdrawn: the dot, the recenter fix and the cached position are all dropped', async () => {
+    const { client } = renderExplore();
+    await screen.findAllByTestId('pin');
+    client.setQueryData(['granted-location', 'me'], CHICAGO);
+    expect(h.props!.userLocation).toEqual({ latitude: CHICAGO.lat, longitude: CHICAGO.lng });
+    h.liveAllowed = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Saved' })); // any re-render
+    await waitFor(() => expect(h.props!.userLocation).toBeNull());
+    expect(client.getQueryData(['granted-location', 'me'])).toBeNull();
+    expect(h.requestLocation).not.toHaveBeenCalled(); // never asks by itself
+  });
+
+  it('a tapped point of interest is identified with PlaceLookup.getPlace(annotation) before it can be saved', async () => {
+    const d = deferred();
+    h.lookup.mockReturnValueOnce(d.promise);
     renderExplore();
     await screen.findAllByTestId('pin');
     const poisBefore = h.pois.mock.calls.length;
-    tap();
+    const a = tap();
     const preview = await screen.findByRole('region', { name: 'Gallery Nine preview' });
+    // The annotation itself is what is looked up - even though it carries no ID of its own.
+    expect(h.lookup).toHaveBeenCalledWith(a);
     expect(within(preview).getByText('Museum · Loading address…')).toBeTruthy();
-    expect(h.lookup).toHaveBeenCalledWith('P9');
-    await act(async () => resolve(place('P9', 'Gallery Nine', 'Museum', 41.905, -87.64)));
+    // No save while Apple identifies it.
+    expect(within(preview).getByTestId('save-pending')).toHaveProperty('disabled', true);
+    expect(within(preview).queryByRole('button', { name: 'Add to a list' })).toBeNull();
+    await act(async () => d.resolve(place('P9', 'Gallery Nine', 'Museum', 41.905, -87.64)));
     expect(await within(preview).findByText('Museum · Gallery Nine St, Chicago')).toBeTruthy();
     expect(within(preview).getByText('Place details from Apple Maps')).toBeTruthy();
     const add = within(preview).getByRole('button', { name: 'Add to a list' });
     expect(add.textContent).toBe('Add to list');
     fireEvent.click(add);
-    // Saved through the same quick-save flow: Apple ID kept, category drives the list type.
+    // Saved through the same quick-save flow with the authoritative Place ID; category drives the list type.
     expect(h.quick).toMatchObject({ item: { appleId: 'P9', name: 'Gallery Nine', category: 'Museum', presetKey: null }, filterId: 'all', savedKeys: [] });
-    // Tapping didn't search again or move the map.
     expect(h.pois.mock.calls.length).toBe(poisBefore);
   });
 
   it('a point of interest outside the current chip saves from its own category; one already saved says where', async () => {
     h.saved = [savedEntry({ key: 'g', source: 'list', listId: 'l9', listName: 'Weekend', presetKey: 'things_to_do', name: 'Gallery Nine', appleId: 'P9', latitude: null, longitude: null })];
+    h.lookup.mockResolvedValueOnce(place('P9', 'Gallery Nine', 'Museum', 41.905, -87.64));
     renderExplore('/explore?f=coffee_shops');
     await screen.findAllByTestId('pin');
     tap();
     const preview = await screen.findByRole('region', { name: 'Gallery Nine preview' });
-    expect(within(preview).getByText(/Saved in Weekend/)).toBeTruthy();
-    fireEvent.click(within(preview).getByRole('button', { name: 'Add to another list' }));
+    expect(await within(preview).findByText(/Saved in Weekend/)).toBeTruthy();
+    fireEvent.click(await within(preview).findByRole('button', { name: 'Add to another list' }));
     expect(h.quick).toMatchObject({ item: { appleId: 'P9' }, filterId: 'all', savedKeys: ['custom:l9'] });
-    // The chip, its results and the area are untouched.
     expect(screen.getByTestId('where').textContent).toBe('/explore?f=coffee_shops');
   });
 
-  it('a point of interest that is already a pin opens that pin', async () => {
+  it('once identified, a place that is already a pin (result or saved marker) opens that pin, not a duplicate', async () => {
+    // Apple's answer for the tap carries a different address than the pin: the pin's own preview must win.
+    h.lookup.mockResolvedValueOnce({ ...place('R1', 'Osteria Lumen', 'Restaurant'), address: 'From the tapped feature' });
     renderExplore('/explore?f=restaurants');
     await screen.findAllByTestId('pin');
-    tap({ appleId: 'R1', name: 'Osteria Lumen', category: 'Restaurant', latitude: 41.9, longitude: -87.63 });
+    tap({ name: 'Osteria Lumen', category: 'Restaurant', latitude: 41.9, longitude: -87.63 });
     const preview = await screen.findByRole('region', { name: 'Osteria Lumen preview' });
-    expect(within(preview).getByText(/Restaurant · Osteria Lumen St, Chicago/)).toBeTruthy();
-    expect(h.lookup).not.toHaveBeenCalled();
+    expect(await within(preview).findByText(/Restaurant · Osteria Lumen St, Chicago/)).toBeTruthy();
+    expect(within(preview).queryByText(/From the tapped feature/)).toBeNull();
+    expect(within(preview).queryByTestId('save-pending')).toBeNull();
+    expect(screen.getAllByRole('region', { name: /preview/ })).toHaveLength(1);
   });
 
-  it('a feature without an Apple Place ID, or of a kind lists do not cover, is shown but not saved', async () => {
+  it('an annotation with no ID of its own is still looked up; only a failed lookup stops saving, with Try again', async () => {
+    h.lookup.mockResolvedValueOnce(null);
     renderExplore();
     await screen.findAllByTestId('pin');
-    tap({ appleId: null, name: 'Corner Spot', category: 'Restaurant' });
+    tap({ name: 'Corner Spot', category: 'Restaurant' });
     let preview = await screen.findByRole('region', { name: 'Corner Spot preview' });
-    expect(within(preview).getByTestId('save-note').textContent).toMatch(/doesn't share this place for saving/);
+    expect(h.lookup).toHaveBeenCalledTimes(1);
+    expect(await within(preview).findByTestId('save-note')).toBeTruthy();
+    await waitFor(() => expect(within(preview).getByTestId('save-note').textContent).toMatch(/couldn't identify this place/));
     expect(within(preview).queryByRole('button', { name: /Add to/ })).toBeNull();
-    expect(h.lookup).not.toHaveBeenCalled();
-    tap({ appleId: 'A7', name: 'Cash Point', category: 'ATM' });
+    // Try again succeeds.
+    h.lookup.mockResolvedValueOnce(place('C5', 'Corner Spot', 'Restaurant', 41.905, -87.64));
+    fireEvent.click(within(preview).getByTestId('feature-retry'));
+    expect(await within(preview).findByRole('button', { name: 'Add to a list' })).toBeTruthy();
+    // A lookup that throws is a failure too, never a crash.
+    h.lookup.mockRejectedValueOnce(new Error('network'));
+    tap({ name: 'Cash Point', category: 'ATM' });
     preview = await screen.findByRole('region', { name: 'Cash Point preview' });
-    expect(within(preview).getByTestId('save-note').textContent).toMatch(/don't include this kind of place/);
+    await waitFor(() => expect(within(preview).getByTestId('save-note').textContent).toMatch(/couldn't identify/));
+    // Identified, but a kind lists don't cover: shown, not saved.
+    h.lookup.mockResolvedValueOnce(place('A7', 'Cash Point', 'ATM'));
+    fireEvent.click(within(preview).getByTestId('feature-retry'));
+    await waitFor(() => expect(within(preview).getByTestId('save-note').textContent).toMatch(/don't include this kind of place/));
     expect(within(preview).queryByRole('button', { name: /Add to/ })).toBeNull();
+  });
+
+  it('rapid taps: only the latest tap’s answer is shown, whatever order the answers arrive in', async () => {
+    const first = deferred();
+    const second = deferred();
+    h.lookup.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderExplore();
+    await screen.findAllByTestId('pin');
+    tap({ name: 'First Cafe', category: 'Cafe' });
+    tap({ name: 'Second Cafe', category: 'Cafe' });
+    const preview = await screen.findByRole('region', { name: 'Second Cafe preview' });
+    await act(async () => second.resolve(place('S2', 'Second Cafe', 'Cafe', 41.905, -87.64)));
+    await act(async () => first.resolve(place('F1', 'First Cafe', 'Cafe', 41.905, -87.64)));
+    expect(screen.queryByRole('region', { name: 'First Cafe preview' })).toBeNull();
+    fireEvent.click(await within(preview).findByRole('button', { name: 'Add to a list' }));
+    expect(h.quick).toMatchObject({ item: { appleId: 'S2', name: 'Second Cafe' } });
+  });
+
+  it('deselecting, closing or leaving drops a lookup still on its way', async () => {
+    const d = deferred();
+    h.lookup.mockReturnValueOnce(d.promise);
+    renderExplore();
+    await screen.findAllByTestId('pin');
+    const a = tap();
+    await screen.findByRole('region', { name: 'Gallery Nine preview' });
+    // MapKit deselects some other annotation: ignored.
+    act(() => h.props!.onFeatureDeselect!({ title: 'Other' }));
+    expect(screen.getByRole('region', { name: 'Gallery Nine preview' })).toBeTruthy();
+    // It deselects this one: gone, and the late answer doesn't bring it back.
+    act(() => h.props!.onFeatureDeselect!(a));
+    expect(screen.queryByRole('region', { name: 'Gallery Nine preview' })).toBeNull();
+    await act(async () => d.resolve(place('P9', 'Gallery Nine', 'Museum', 41.905, -87.64)));
+    expect(screen.queryByRole('region', { name: 'Gallery Nine preview' })).toBeNull();
   });
 
   it('closing the preview also clears the map selection; changing chip closes a tapped place', async () => {

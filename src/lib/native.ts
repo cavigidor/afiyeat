@@ -216,27 +216,62 @@ export async function getCurrentPosition(): Promise<Coords> {
  * Follows the device's location while a map shows it (CP25 Explore), but only when location is already
  * allowed: it never asks. Returns a stop function, or null when location isn't allowed (or can't be
  * watched). Low accuracy is enough for a "you are here" dot and is lighter on the battery.
+ *
+ * CP25 correction: `onLost` is called (once) if permission is withdrawn while watching - the website's
+ * permission status changes, or the device reports a permission error - so the caller can drop the dot.
+ * The watch stops itself then. Nothing is called after `stop()`.
  */
-export async function watchPositionIfGranted(onCoords: (coords: Coords) => void): Promise<(() => void) | null> {
+export async function watchPositionIfGranted(onCoords: (coords: Coords) => void, onLost?: () => void): Promise<(() => void) | null> {
+  let stopped = false;
+  let lost = false;
+  const loseOnce = (stop: () => void) => {
+    if (stopped || lost) return;
+    lost = true;
+    stop();
+    onLost?.();
+  };
+  const isPermissionError = (e: unknown) => {
+    const err = e as { code?: unknown; message?: unknown } | null;
+    return err?.code === 1 || err?.code === 'OS-PLUG-GLOC-0003' || /denied|permission|not authori[sz]ed/i.test(String(err?.message ?? ''));
+  };
   try {
     if (!isNative()) {
       if (!navigator.permissions?.query || !navigator.geolocation?.watchPosition) return null;
       const status = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
       if (status.state !== 'granted') return null;
-      const id = navigator.geolocation.watchPosition(
-        (pos) => onCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-        () => { /* keep the last known dot */ },
+      let id: number | null = null;
+      const onChange = () => { if (status.state !== 'granted') loseOnce(stop); };
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        status.removeEventListener?.('change', onChange);
+        if (id !== null) navigator.geolocation.clearWatch(id);
+      };
+      status.addEventListener?.('change', onChange);
+      id = navigator.geolocation.watchPosition(
+        (pos) => { if (!stopped && !lost) onCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }); },
+        (err) => { if (isPermissionError(err)) loseOnce(stop); /* otherwise keep the last known dot */ },
         { enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 },
       );
-      return () => navigator.geolocation.clearWatch(id);
+      if (stopped) navigator.geolocation.clearWatch(id); // lost before the id came back
+      return stop;
     }
     const { Geolocation } = await import('@capacitor/geolocation');
     const perm = await Geolocation.checkPermissions();
     if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') return null;
-    const id = await Geolocation.watchPosition({ enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 }, (pos) => {
+    let id: string | null = null;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      if (id) void Geolocation.clearWatch({ id });
+    };
+    id = await Geolocation.watchPosition({ enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 }, (pos, err) => {
+      if (stopped || lost) return;
+      if (err && isPermissionError(err)) { loseOnce(stop); return; }
       if (pos) onCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
     });
-    return () => void Geolocation.clearWatch({ id });
+    if (stopped) void Geolocation.clearWatch({ id });
+    return stop;
   } catch {
     return null;
   }

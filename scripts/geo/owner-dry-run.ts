@@ -76,9 +76,9 @@ export function runOwnerDryRun(opts: { db: string; ownerFile: string; out: strin
   write('proposals.json', JSON.stringify(proposalFile(snapshotAt, proposals, opts.now), null, 1));
   write('review.md', reviewMarkdown(rows, proposals));
   const t = report.totals;
-  const summary = `Owner-only dry run (rules only, no AI, nothing written to any database). Snapshot ${snapshotAt}. `
+  const summary = `Owner-only dry run (rules-only classification - no AI enrichment; nothing written to any database). Snapshot ${snapshotAt}. `
     + `${t.eligible} eligible: ${t.existing} already set, ${t.proposed} high-confidence proposals, ${t.ambiguous} ambiguous, ${t.unresolved} unresolved.`;
-  write('report.md', `# Owner-only geographic dry run\n\n${summary}\n\n| Preset | Eligible | Already set | Proposed | Ambiguous | Unresolved |\n|---|---|---|---|---|---|\n`
+  write('report.md', `# Owner-only geographic dry run\n\n${summary}\n\nAmbiguous and unresolved items were left as they are: they were not sent to any AI service. Next: tick the classifications you confirm in review.md, then run scripts/geo/backfill-confirm.ts.\n\n| Preset | Eligible | Already set | Proposed | Ambiguous | Unresolved |\n|---|---|---|---|---|---|\n`
     + Object.entries(report.byPreset).map(([p, b]) => `| ${p} | ${b.eligible} | ${b.existing} | ${b.proposed} | ${b.ambiguous} | ${b.unresolved} |`).join('\n') + '\n');
   return { summary, report, proposals: proposals.length };
 }

@@ -1,6 +1,6 @@
 # Geographic backfill dry run: synthetic fixture (tests/fixtures/geoBackfillSynthetic.json)
 
-Counts only. Nothing was changed, no AI was called, and no names are in this report.
+Counts only. Rules-only classification: no AI enrichment was performed, nothing was changed, and no names are in this report.
 
 | Preset | Eligible | Already set | High-confidence proposals | Ambiguous | Unresolved |
 |---|---|---|---|---|---|
@@ -12,7 +12,7 @@ Counts only. Nothing was changed, no AI was called, and no names are in this rep
 
 Accounts: 3 with eligible items; 3 would receive proposals.
 
-Estimated AI usage if the ambiguous and unresolved items were later sent for AI suggestions (list prices):
+Hypothetical - NOT performed: estimated AI usage if the ambiguous and unresolved items were ever sent for AI suggestions (needs separate approval; list prices):
 
 - google/gemini-2.5-flash: 13 requests, ~8,060 input + 780 output tokens ≈ $0.0044
 - google/gemini-2.5-flash-lite: 13 requests, ~8,060 input + 780 output tokens ≈ $0.0011

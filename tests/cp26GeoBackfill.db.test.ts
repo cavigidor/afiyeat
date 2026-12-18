@@ -13,7 +13,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { replayMigrations } from './fixtures/replayMigrations';
 import { SEQUENCE } from './releaseSequence.db.test';
 import { applySql } from '../scripts/geo/backfill-apply-sql';
-import { dryRun, md5, proposalFile, readExport } from '../scripts/geo/backfill-dry-run';
+import { dryRun, md5, proposalFile as unconfirmedPlan, readExport, type Proposal } from '../scripts/geo/backfill-dry-run';
+
+// The owner's confirmation step (backfill-confirm.ts) marks the plan; only confirmed plans can be applied.
+const proposalFile = (snapshotAt: string, ps: Proposal[]) => ({ ...unconfirmedPlan(snapshotAt, ps), confirmed: { by: 'owner (test)', at: new Date().toISOString(), count: ps.length, of: ps.length } });
 import { CLASSIFIER_VERSION } from '@/lib/geo/classify';
 
 const read = (f: string) => readFileSync(new URL(`../db/proposals/${f}`, import.meta.url), 'utf8');
@@ -228,6 +231,8 @@ describe('the generated apply file', () => {
     expect(() => applySql(fresh([p, p]), run)).toThrow(/duplicate/);
     expect(() => applySql(fresh([p]), { ...run, scope: ' ' })).toThrow(/approved scope/);
     expect(() => applySql([p] as never, run)).toThrow(/format 2/);
+    expect(() => applySql(unconfirmedPlan(new Date().toISOString(), [p]), run)).toThrow(/not confirmed/);
+    expect(() => applySql({ ...fresh([p]), method: undefined }, run)).toThrow(/rules-only/);
     expect(applySql(fresh([{ ...p, value: "Hawke's Bay, New Zealand" }]), run)).toContain("'Hawke''s Bay, New Zealand'");
   });
 });

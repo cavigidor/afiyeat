@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { X, Star, Bookmark, Plus, ChevronRight, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
 import { categoryWords, savedPath, type ExploreMapItem } from '@/lib/exploreItems';
 import { toNumber } from './ExplorePlaceCard';
@@ -16,13 +17,17 @@ interface PlacePreviewProps {
   saveNote?: string | null;
   /** CP25: the place's details are still loading (an Apple point of interest that was just tapped). */
   detailsLoading?: boolean;
+  /** CP25: Apple is still identifying the place - Add to list waits (no save before the Place ID). */
+  savePending?: boolean;
+  /** CP25: identifying the place failed; offer to try again. */
+  onRetry?: () => void;
 }
 
 /**
  * The compact card over the map when a pin is tapped: what it is, where, any rating with its source,
  * and Save. Saving goes through the existing Add to a list form (CP4 makes it one tap).
  */
-export function PlacePreview({ item, onClose, onSave, onMore, saveNote = null, detailsLoading = false }: PlacePreviewProps) {
+export function PlacePreview({ item, onClose, onSave, onMore, saveNote = null, detailsLoading = false, savePending = false, onRetry }: PlacePreviewProps) {
   const rating = item.community ? toNumber(item.community.avg_rating) : null;
   const ratingCount = item.community ? toNumber(item.community.rating_count) ?? 0 : 0;
   const mine = item.saved[0] ?? null;
@@ -77,7 +82,18 @@ export function PlacePreview({ item, onClose, onSave, onMore, saveNote = null, d
 
       <div className="mt-3 flex items-center gap-2">
         {/* CP25: Add to list is the main action, full width and first. */}
-        {!saveNote && (
+        {savePending && (
+          <Button size="sm" className="h-11 min-w-0 flex-1 rounded-full font-semibold" disabled aria-label="Add to list (finding the place)" data-testid="save-pending">
+            <Spinner className="mr-1 h-4 w-4 shrink-0 animate-spin" />
+            <span className="truncate">Finding place…</span>
+          </Button>
+        )}
+        {onRetry && !savePending && (
+          <Button size="sm" variant="secondary" className="h-11 min-w-0 flex-1 rounded-full font-semibold" onClick={onRetry} data-testid="feature-retry">
+            Try again
+          </Button>
+        )}
+        {!saveNote && !savePending && (
           <Button size="sm" className={cn("h-11", "min-w-0 flex-1 rounded-full font-semibold")} onClick={onSave} aria-label={mine ? 'Add to another list' : 'Add to a list'}>
             <Plus className="mr-1 h-4 w-4 shrink-0" />
             <span className="truncate">{mine ? 'Add to another list' : 'Add to list'}</span>
