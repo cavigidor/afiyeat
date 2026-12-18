@@ -162,6 +162,11 @@ await check('the server does not cap a member\'s requested expiry (recorded: the
   evidence.member_can_sign_for_one_day = s.status === 200;
 });
 
+// Leave 9d.1 applied with its shipped defaults and empty counters, for the guest regression re-run.
+await sql`UPDATE afiyeat_guest.request_limits SET enabled = true, per_client_per_minute = 120, all_clients_per_minute = 3000, updated_at = now()`;
+await sql`DELETE FROM afiyeat_guest.request_counts`;
+evidence.left_applied_with_defaults = true;
+
 console.log(JSON.stringify({ evidence }));
 console.log(`Release fixes HTTP: ${total}/${total} passed`);
 await sql.end();
