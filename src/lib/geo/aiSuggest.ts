@@ -2,7 +2,8 @@
 // deployed; see docs/release/cp26/README.md). Off unless the build sets VITE_GEO_AI=1, so nothing here runs
 // in production today. Only the fields below ever leave the device, and only after the person asks.
 import { supabase } from '@/integrations/supabase/client';
-import { resolvePlace, GEO_FIELD_BY_KEY, GEO_KEY_BY_PRESET, type GeoSuggestion, type SuggestInput } from './classify';
+import { GEO_FIELD_BY_KEY, GEO_KEY_BY_PRESET, type GeoSuggestion, type SuggestInput } from './classify';
+import { judgeAiAnswer, type AiAnswer } from './aiValidate';
 import type { GeoCatalog } from './catalog';
 
 export const AI_GEO_ENABLED = import.meta.env.VITE_GEO_AI === '1';
@@ -20,13 +21,16 @@ export function aiPayload(input: SuggestInput): { preset: string; name: string; 
   return { preset: input.preset, name, details: { producer: clip(input.values.c_producer), wineName: clip(input.values.c_wine_name), vineyard: clip(input.values.c_vineyard) } };
 }
 
-/** An AI suggestion, accepted only when it names a place in Afiyeat's own catalog. */
+/**
+ * An AI suggestion, or null when the model isn't sure, cites nothing in the item, cites only a grape or a
+ * product word, names something outside Afiyeat's catalog or of the wrong kind (see aiValidate.ts).
+ */
 export async function aiSuggest(cat: GeoCatalog, input: SuggestInput): Promise<GeoSuggestion | null> {
   const payload = aiPayload(input);
   if (!AI_GEO_ENABLED || !payload) return null;
   const { data, error } = await supabase.functions.invoke('classify-geography', { body: payload });
-  if (error || typeof data?.place !== 'string') return null;
+  if (error || !data) return null;
   const field = GEO_FIELD_BY_KEY[GEO_KEY_BY_PRESET[input.preset]];
-  const place = resolvePlace(cat, data.place, field);
-  return place ? { place, reason: 'Suggested by AI from the name' } : null;
+  const verdict = judgeAiAnswer(cat, field, payload, data as AiAnswer);
+  return verdict.ok ? { place: verdict.place, reason: `Suggested by AI from “${verdict.evidence}”` } : null;
 }

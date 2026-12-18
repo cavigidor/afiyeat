@@ -220,7 +220,7 @@ export function buildCatalog(admin1: Admin1Data): GeoCatalog {
       typeLabel: a.kind === 'wine' ? 'Wine region' : 'Coffee region', country: a.country,
       terms: [...new Set([fold(a.name), ...a.aliases.map(fold)])],
       countries: [], admin: parts.flatMap((row) => [row[0], ...row[13]]), noBoundary: parts.length === 0,
-      note: parts.length ? a.note : 'There’s no reliable boundary for this region in Afiyeat’s map data, so it isn’t shaded.',
+      note: parts.length ? a.note : `There’s no reliable boundary for this region in Afiyeat’s map data, so it isn’t shaded - and ${a.country} isn’t shaded in its place.`,
       ...c,
     });
   }

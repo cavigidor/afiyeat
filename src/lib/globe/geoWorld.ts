@@ -4,7 +4,8 @@
 // Wines only; a Middle Eastern restaurant highlights the Middle East under Cuisines and says nothing about
 // where you've been. Same records, identity rule and completion rule as My Passport; nothing is stored,
 // and badges, totals and alcohol exclusions are untouched (they still read achievements/normalize.ts).
-import { experiencesOf, type AchievementData, type Experience } from '@/lib/achievements/compute';
+import { countryStats, experiencesOf, type AchievementData, type Experience } from '@/lib/achievements/compute';
+import { coffeeOrigin, cuisineCountry, travelCountry } from '@/lib/achievements/normalize';
 import { presetForIcon } from '@/lib/listPresets';
 import { linkFor } from '@/lib/surprise';
 import { resolvePlace, type GeoField } from '@/lib/geo/classify';
@@ -27,7 +28,7 @@ export interface GeoCategoryDef {
   empty: string;
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export const GEO_CATEGORIES: readonly GeoCategoryDef[] = [
   {
@@ -78,12 +79,23 @@ export interface GeoWorldView {
   count: number;
   /** Travel only: regions and areas visited below country level. */
   regions: number;
+  /** CP26.1: the countries behind the completed things, by the same rule and records as My Passport and
+   *  the badges (Travel: countries visited; Cuisines: Around the World; Coffee: Bean Explorer). A multi-country
+   *  region or a territory is never a country. */
+  countryNames: string[];
+  /** Completed things filed under a multi-country region (Middle East): shown, never counted as a country. */
+  regional: number;
   /** Completed things with the field empty / with a value that doesn't name a place. */
   missing: number;
   unclear: number;
   /** Highlight: whole countries (ADM0_A3) and subdivision ids, each once however many places share it. */
   countries: string[];
   admin: number[];
+  /** Of `admin`, the subdivisions that only approximate a place's area (Gironde for Bordeaux): drawn hatched.
+   *  A subdivision that is also exactly a completed place (Gironde itself) is not in here. */
+  approxAdmin: number[];
+  /** Completed places whose shading is an approximation (said in the view and drawn hatched). */
+  approximate: GeoPlace[];
   /** Completed places with no boundary to shade (said in the view, never shaded as something else). */
   unshaded: GeoPlace[];
 }
@@ -98,6 +110,12 @@ export interface GeoWorldCategory {
 }
 
 export type GeoWorldData = Record<GeoCategoryId, GeoWorldCategory>;
+
+/** The one country reader per category, shared with My Passport and Achievements (achievements/normalize). */
+export const COUNTRY_READER: Record<GeoCategoryId, (v: unknown) => string | null> = {
+  travel: travelCountry, cuisines: cuisineCountry, coffee: coffeeOrigin, wines: travelCountry,
+};
+const ANY_SOURCE = new Set<Experience['source']>(['list', 'restaurants']);
 
 const MY_RESTAURANTS = 'my-restaurants';
 
@@ -142,25 +160,34 @@ function buildView(cat: GeoCatalog, def: GeoCategoryDef, inPreset: Experience[],
   const completed = [...places.values()].filter((p) => p.completed.length).map((p) => p.place);
   const countries = new Set<string>();
   const admin = new Set<number>();
+  const exactAdmin = new Set<number>();
+  const approxAdmin = new Set<number>();
   for (const p of completed) {
     for (const a3 of p.countries) countries.add(a3);
     for (const id of p.admin) admin.add(id);
+    for (const id of p.admin) (isApproximate(p) ? approxAdmin : exactAdmin).add(id);
   }
+  for (const id of exactAdmin) approxAdmin.delete(id);
+  // Countries: exactly My Passport's rule on exactly its records (the caller passes the same sources).
+  const byCountry = countryStats(done, def.field, COUNTRY_READER[def.id], ANY_SOURCE);
   let count = completed.length;
   let regions = 0;
   if (def.id === 'travel') {
     // Where you physically went: a region counts its country; a multi-country region counts none.
-    const visited = new Set<string>();
-    for (const p of completed) {
-      if (p.kind === 'country') visited.add(p.name);
-      else if (p.kind !== 'group' && p.country) { visited.add(p.country); regions += 1; }
-    }
-    count = visited.size;
+    regions = completed.filter((p) => p.kind !== 'country' && p.kind !== 'group').length;
+    count = byCountry.found.length;
   }
   return {
     places, completed, count, regions, missing: d.missing, unclear: d.unclear,
-    countries: [...countries], admin: [...admin], unshaded: completed.filter((p) => p.noBoundary),
+    countryNames: byCountry.found, regional: byCountry.regional,
+    countries: [...countries], admin: [...admin], approxAdmin: [...approxAdmin],
+    approximate: completed.filter(isApproximate), unshaded: completed.filter((p) => p.noBoundary),
   };
+}
+
+/** A wine or coffee region shaded through the subdivisions that contain it (Bordeaux as Gironde). */
+export function isApproximate(p: GeoPlace): boolean {
+  return (p.kind === 'wine' || p.kind === 'coffee') && !p.noBoundary && p.admin.length > 0 && !!p.note;
 }
 
 /** Everything My World shows by place, for all four categories and each of their lists. */

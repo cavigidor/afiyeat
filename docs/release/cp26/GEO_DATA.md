@@ -75,7 +75,7 @@ python3 -I scripts/globe/build_geo_regions.py --ne <dir with the NE file> --gb <
 
 ## Curated wine and coffee areas
 
-**Shaded with an approximation** (the details sheet shows the note):
+**Shaded with an approximation.** CP26.1: these are drawn **hatched** on the globe (diagonal stripes in the shader), with a chip on the globe naming them. The list rows say "approximate area on the globe", and the details sheet shows the note. A subdivision that is also completed as an exact place (Gironde itself) is drawn solid.
 
 | Area | Country | Kind | Shaded as (ISO 3166-2 / extra area) | Note shown |
 |---|---|---|---|---|
@@ -94,3 +94,15 @@ python3 -I scripts/globe/build_geo_regions.py --ne <dir with the NE file> --gb <
 Loire Valley (France), Rhône Valley (France), Provence (France), Languedoc-Roussillon (France), Ribera del Duero (Spain), Priorat (Spain), Douro (Portugal), Mosel (Germany), Napa Valley (United States), Sonoma County (United States), Willamette Valley (United States), Barossa Valley (Australia), Sidama (Ethiopia), Guji (Ethiopia), Harrar (Ethiopia), Limu (Ethiopia), Kona (United States), Blue Mountains (Jamaica) (Jamaica), Tarrazú (Costa Rica), Cerrado Mineiro (Brazil), Sul de Minas (Brazil), Mogiana (Brazil), Kiambu (Kenya), Nyeri (Kenya), Kirinyaga (Kenya), Boquete (Panama).
 
 Estates and appellations that name a region (for example Sassicaia → Tuscany; Château Margaux, Pauillac → Bordeaux; Barolo → Piedmont) are listed in `WINE_NAMES` in `src/lib/geo/curated.ts`. Each points only to a region it is unambiguously in. Grape varieties are never listed.
+
+## Countries, territories and the Passport (CP26.1)
+
+**Which places count as a country.** Only the app's own country set (`COUNTRIES` in `src/lib/achievements/normalize.ts`) counts as a country, for Countries visited, Around the World, Bean Explorer and My World's country counts.
+- Natural Earth territories can be chosen and are shown on the globe, but never count as a country. Examples: Aruba, Bermuda, Hong Kong S.A.R., Greenland, American Samoa, Northern Cyprus.
+- Their subdivisions are listed under "Territories and other areas" when browsing.
+
+**A subnational place.** A subnational place counts its country: "Tuscany, Italy" is Italy, and "Cauca (Department), Colombia" is Colombia.
+
+**A multi-country region.** A multi-country region counts as regional: shaded, but never a country.
+
+`tests/cp26GeoConsistency.test.ts` checks every one of the catalog's 4,797 labels, for each field, gives the same country in My Passport and in My World.

@@ -90,6 +90,7 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
   const available = geoCat ? geoCat.available : legacyCat.available;
   const highlights = useMemo(() => (view ? view.countries : highlightedA3(legacyCat)), [view, legacyCat]);
   const regionHighlights = useMemo(() => view?.admin ?? [], [view]);
+  const regionApproximate = useMemo(() => view?.approxAdmin ?? [], [view]);
   const regionMarkers = useMemo(
     () => (view ? view.completed.filter((p) => p.admin.length > 0 && p.px < TINY_REGION_PX).map((p) => ({ lon: p.lon, lat: p.lat })) : []),
     [view],
@@ -170,7 +171,8 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
     missing ? `${missing} without ${/^[AEIOU]/.test(def.fieldLabel) ? 'an' : 'a'} ${def.fieldLabel} yet - choose one to count it.` : '',
     unclear ? `${unclear} ${def.fieldLabel.toLowerCase()} ${unclear === 1 ? 'value' : 'values'} didn’t name a place Afiyeat can map.` : '',
     unsupported ? `${unsupported} in My Restaurants can’t hold a ${def.fieldLabel} on this version.` : '',
-    view?.unshaded.length ? `No map boundary for ${view.unshaded.map((p) => p.name).join(', ')}: listed, not shaded.` : '',
+    view?.approximate.length ? `Approximate area, drawn hatched: ${view.approximate.map((p) => p.name).join(', ')} (tap for what is shaded).` : '',
+    view?.unshaded.length ? `No map boundary for ${view.unshaded.map((p) => p.name).join(', ')}: listed, not shaded, and never shown as the whole country.` : '',
   ].filter(Boolean) : [];
 
   return (
@@ -214,7 +216,15 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
         <p className="type-meta">
           {available ? def.total(count).replace(/^\d+ /, '') : `${def.fieldLabel} details aren’t available on this version yet.`}
           {available && view && catId === 'travel' && view.regions > 0 ? ` · ${view.regions} ${view.regions === 1 ? 'region' : 'regions'}` : ''}
+          {available && view && catId !== 'travel' && view.countryNames.length > 0
+            ? ` · from ${view.countryNames.length} ${view.countryNames.length === 1 ? 'country' : 'countries'}`
+            : ''}
         </p>
+        {available && view && view.regional > 0 && (
+          <p className="type-caption mt-0.5" data-testid="world-regional">
+            {view.regional} {view.regional === 1 ? 'is' : 'are'} filed under a multi-country region, shown on the globe but not counted as {catId === 'travel' ? 'a country visited' : 'a country'}.
+          </p>
+        )}
         {available && count === 0 && <p className="type-caption mt-0.5">{def.empty}</p>}
         {hints.map((h) => <p key={h} className="type-caption mt-0.5">{h}</p>)}
         <p className="type-caption mt-0.5">
@@ -269,6 +279,7 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
                   highlights={highlights}
                   regionHighlights={regionHighlights}
                   regionMarkers={regionMarkers}
+                  regionApproximate={regionApproximate}
                   color={color}
                   selected={selectedA3}
                   selection={selection}
@@ -280,6 +291,18 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
               </div>
             </Suspense>
             {status === 'lost' && <p className="absolute inset-x-0 top-2 text-center type-caption" role="status">Restoring the globe…</p>}
+            {view && view.approximate.length > 0 && !failed && (
+              <p
+                className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-4.5rem)] items-center gap-1.5 rounded-full bg-background/90 px-2.5 py-1 text-[11px] leading-tight shadow-sm"
+                data-testid="approx-legend"
+              >
+                <svg viewBox="0 0 12 12" className="h-3 w-3 shrink-0 rounded-sm" aria-hidden>
+                  <rect width="12" height="12" fill={color} />
+                  <path d="M-3 9 L9 -3 M0 15 L15 0 M6 15 L15 6" stroke="hsl(var(--background))" strokeWidth="2.2" opacity="0.75" />
+                </svg>
+                <span className="truncate">Hatched: approximate area · {view.approximate.map((p) => p.name).join(', ')}</span>
+              </p>
+            )}
             <div className="absolute bottom-2 right-2 flex flex-col gap-1.5 sm:right-0">
               <FloatButton label="Zoom in" onClick={() => handle.current?.zoomBy(0.75)}><Plus className="h-4 w-4" /></FloatButton>
               <FloatButton label="Zoom out" onClick={() => handle.current?.zoomBy(1.33)}><Minus className="h-4 w-4" /></FloatButton>
@@ -366,7 +389,11 @@ function PlaceSheet({ open, onOpenChange, place, a3, def, listName, available, o
               {def.id === 'travel' ? 'Choosing it doesn’t count as visiting each country.' : 'It shades the whole region, not a record of each country.'}
             </p>
           )}
-          {p?.note && <p className="mt-2 type-caption" data-testid="place-note">{p.note}</p>}
+          {p?.note && (
+            <p className="mt-2 type-caption" data-testid="place-note">
+              {p.noBoundary ? '' : 'Approximate area, drawn hatched on the globe. '}{p.note}
+            </p>
+          )}
           {!available ? (
             <p className="mt-4 text-sm text-muted-foreground">{def.fieldLabel} details aren’t available on this version yet.</p>
           ) : (

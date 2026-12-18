@@ -1,4 +1,4 @@
-# Geographic backfill dry run: synthetic data (42 invented items)
+# Geographic backfill dry run: synthetic fixture (tests/fixtures/geoBackfillSynthetic.json)
 
 Counts only. Nothing was changed, no AI was called, and no names are in this report.
 
@@ -14,7 +14,8 @@ Accounts: 3 with eligible items; 3 would receive proposals.
 
 Estimated AI usage if the ambiguous and unresolved items were later sent for AI suggestions (list prices):
 
-- google/gemini-2.5-flash: 13 requests, ~5,460 input + 520 output tokens ≈ $0.0029
-- google/gemini-2.5-flash-lite: 13 requests, ~5,460 input + 520 output tokens ≈ $0.0008
+- google/gemini-2.5-flash: 13 requests, ~8,060 input + 780 output tokens ≈ $0.0044
+- google/gemini-2.5-flash-lite: 13 requests, ~8,060 input + 780 output tokens ≈ $0.0011
 
-Classifier: cp26-rules-1.
+Classifier: cp26.1-rules-2.
+Snapshot: 2026-12-18T12:00:00.000Z.

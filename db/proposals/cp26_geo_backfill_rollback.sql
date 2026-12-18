@@ -8,6 +8,7 @@ BEGIN
     RAISE EXCEPTION 'applied backfill changes exist: revert their runs first';
   END IF;
 END $$;
+DROP FUNCTION IF EXISTS afiyeat_geo.apply_change(uuid, text, uuid, text, text, text);
 DROP FUNCTION IF EXISTS afiyeat_geo.apply_change(uuid, text, uuid, text, text);
 DROP FUNCTION IF EXISTS afiyeat_geo.revert_run(uuid);
 DROP TABLE IF EXISTS afiyeat_geo.backfill_changes;

@@ -2,33 +2,42 @@
 // own rules (src/lib/geo/classify.ts, the same code as autofill) and writes a report. It changes nothing,
 // calls no AI service and contacts no server.
 //
-//   npx tsx scripts/geo/backfill-dry-run.ts <export.json> <out-dir> [--label <name>]
+//   npx tsx scripts/geo/backfill-dry-run.ts <export.json> <out-dir> [--label <name>] [--review]
 //
-// export.json: [{ kind: 'list_item' | 'restaurant', id, account, preset, name, values }] - produced by the
-// read-only query in docs/release/cp26/BACKFILL.md. `account` should already be a hash. Only names and the
-// permitted details are needed: never notes, ratings, photos, addresses or coordinates.
+// export.json: { snapshot_at, rows: [{ kind: 'list_item' | 'restaurant', id, account, preset, name, values }] }
+// - produced by scripts/geo/export-eligible.sql (read-only). `account` is already a salted hash. Only names
+// and the permitted details are needed: never notes, ratings, photos, addresses or coordinates.
 //
-// Writes report.json and report.md (counts only, no names), and proposals.json (item ids, field, place
-// label) for review. proposals.json is what an approved run would apply through afiyeat_geo.apply_change.
+// Writes report.json and report.md (counts only, no names), and proposals.json for review: item ids, field,
+// place label, a fingerprint of the name it was classified from, the classifier version and the snapshot
+// time - what an approved run would apply through afiyeat_geo.apply_change, which skips anything renamed or
+// edited since. --review also writes review.md with names (for the owner's own items, kept locally).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import admin1 from '../../src/components/globe/assets/admin1.json';
 import { buildCatalog, type Admin1Data } from '../../src/lib/geo/catalog';
-import { GEO_KEY_BY_PRESET, resolvePlace, suggestDetail, GEO_FIELD_BY_KEY } from '../../src/lib/geo/classify';
+import { CLASSIFIER_VERSION, GEO_KEY_BY_PRESET, resolvePlace, suggestDetail, GEO_FIELD_BY_KEY } from '../../src/lib/geo/classify';
 
-interface Row { kind: 'list_item' | 'restaurant'; id: string; account: string; preset: string; name: string; values: Record<string, unknown> }
+export interface Row { kind: 'list_item' | 'restaurant'; id: string; account: string; preset: string; name: string; values: Record<string, unknown> }
 
-/** Rough token sizes for one AI request (system prompt + item) and its answer, and list prices (USD / 1M tokens). */
-const AI = { inputTokens: 420, outputTokens: 40, models: [
+/** Rough token sizes for one AI request (CP26.1 system prompt with examples ~1,900 characters, + item) and its answer (place, evidence, alternatives), and list prices (USD / 1M tokens). */
+const AI = { inputTokens: 620, outputTokens: 60, models: [
   { model: 'google/gemini-2.5-flash', input: 0.30, output: 2.50 },
   { model: 'google/gemini-2.5-flash-lite', input: 0.10, output: 0.40 },
 ] };
 
+export interface Proposal { kind: Row['kind']; id: string; field: string; value: string; reason: string; nameMd5: string }
+export interface ProposalFile { format: 2; classifier: string; snapshotAt: string; generatedAt: string; proposals: Proposal[] }
+
+/** md5 of the name exactly as Postgres's md5(text) computes it (UTF-8). */
+export const md5 = (s: string) => createHash('md5').update(s, 'utf8').digest('hex');
+
 export function dryRun(rows: Row[]) {
   const cat = buildCatalog(admin1 as unknown as Admin1Data);
   const byPreset: Record<string, { eligible: number; existing: number; existingMapped: number; proposed: number; ambiguous: number; unresolved: number }> = {};
-  const proposals: { kind: Row['kind']; id: string; field: string; value: string; reason: string }[] = [];
+  const proposals: Proposal[] = [];
   const accounts = { eligible: new Set<string>(), proposed: new Set<string>() };
   for (const r of rows) {
     const key = GEO_KEY_BY_PRESET[r.preset];
@@ -45,7 +54,7 @@ export function dryRun(rows: Row[]) {
     if (d.place) {
       b.proposed += 1;
       accounts.proposed.add(r.account);
-      proposals.push({ kind: r.kind, id: r.id, field: key, value: d.place.label, reason: d.reason });
+      proposals.push({ kind: r.kind, id: r.id, field: key, value: d.place.label, reason: d.reason, nameMd5: md5(r.name) });
     } else if (d.found.length) b.ambiguous += 1;
     else b.unresolved += 1;
   }
@@ -60,7 +69,7 @@ export function dryRun(rows: Row[]) {
     usd: Math.round(((aiItems * AI.inputTokens * m.input) / 1e6 + (aiItems * AI.outputTokens * m.output) / 1e6) * 10000) / 10000,
   }));
   return {
-    report: { totals, byPreset, accounts: { eligible: accounts.eligible.size, withProposals: accounts.proposed.size }, ai, classifier: 'cp26-rules-1' },
+    report: { totals, byPreset, accounts: { eligible: accounts.eligible.size, withProposals: accounts.proposed.size }, ai, classifier: CLASSIFIER_VERSION },
     proposals,
   };
 }
@@ -88,15 +97,43 @@ function markdown(label: string, r: ReturnType<typeof dryRun>['report']) {
   ].join('\n');
 }
 
+/** The export: { snapshot_at, rows }. The snapshot is when the data was captured (see export-eligible.sql). */
+export function readExport(text: string): { snapshotAt: string; rows: Row[] } {
+  const data = JSON.parse(text) as { snapshot_at?: unknown; rows?: unknown };
+  if (!data || Array.isArray(data) || typeof data.snapshot_at !== 'string' || !Array.isArray(data.rows)) {
+    throw new Error('export must be { snapshot_at, rows } from scripts/geo/export-eligible.sql');
+  }
+  if (Number.isNaN(Date.parse(data.snapshot_at))) throw new Error('snapshot_at is not a time');
+  return { snapshotAt: new Date(data.snapshot_at).toISOString(), rows: data.rows as Row[] };
+}
+
+export function proposalFile(snapshotAt: string, proposals: Proposal[], now = new Date()): ProposalFile {
+  return { format: 2, classifier: CLASSIFIER_VERSION, snapshotAt, generatedAt: now.toISOString(), proposals };
+}
+
+/** For the owner's own review only: each proposal with the name it came from. Never part of the report. */
+export function reviewMarkdown(rows: Row[], proposals: Proposal[]): string {
+  const name = new Map(rows.map((r) => [r.id, r.name]));
+  return [
+    '# Proposed places (owner review - private, keep in the protected folder)',
+    '',
+    '| Item | Field | Proposed | Why |',
+    '|---|---|---|---|',
+    ...proposals.map((p) => `| ${(name.get(p.id) ?? '?').replace(/\|/g, '/')} | ${p.field} | ${p.value} | ${p.reason} |`),
+    '',
+  ].join('\n');
+}
+
 const direct = !!process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 const [input, outDir, ...rest] = process.argv.slice(2);
 if (direct && input && outDir) {
-  const label = rest[0] === '--label' ? rest[1] : input;
-  const rows = JSON.parse(readFileSync(input, 'utf8')) as Row[];
+  const label = rest.includes('--label') ? rest[rest.indexOf('--label') + 1] : input;
+  const { snapshotAt, rows } = readExport(readFileSync(input, 'utf8'));
   const { report, proposals } = dryRun(rows);
-  mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 1));
-  writeFileSync(join(outDir, 'report.md'), markdown(label, report) + '\n');
-  writeFileSync(join(outDir, 'proposals.json'), JSON.stringify(proposals, null, 1));
+  mkdirSync(outDir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(outDir, 'report.json'), JSON.stringify({ ...report, snapshotAt }, null, 1), { mode: 0o600 });
+  writeFileSync(join(outDir, 'report.md'), markdown(label, report) + `\nSnapshot: ${snapshotAt}.\n`, { mode: 0o600 });
+  writeFileSync(join(outDir, 'proposals.json'), JSON.stringify(proposalFile(snapshotAt, proposals), null, 1), { mode: 0o600 });
+  if (rest.includes('--review')) writeFileSync(join(outDir, 'review.md'), reviewMarkdown(rows, proposals), { mode: 0o600 });
   console.log(markdown(label, report));
 }

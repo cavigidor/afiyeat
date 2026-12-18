@@ -6,7 +6,8 @@
 // vineyard. Never notes, ratings, photos, addresses, coordinates, Apple Maps data, account identifiers, the
 // roaster (a roaster's city is not where its coffee grew) or grape varieties (a grape is grown everywhere).
 // Nothing is stored. The answer is only a suggestion: the app accepts it only if it names a place in its own
-// catalog, shows it as "Suggested", and writes nothing until the person taps Use.
+// catalog, shows it as "Suggested", and writes nothing until the person taps Use. CP26.1: the model must cite
+// the words of the item that identify the place and list any alternative it considered; it abstains otherwise.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -26,14 +27,21 @@ const KINDS = {
 type Kind = keyof typeof KINDS;
 
 const SYSTEM = `You classify ONE item's geography for a personal journal. Answer with JSON only:
-{"place": string|null, "confidence": "high"|"low", "evidence": string}
-Rules:
-- "place" is one of: a country ("Italy"), "Region, Country" ("Tuscany, Italy", "Bordeaux, France", "Yirgacheffe, Ethiopia"),
-  or a multi-country region ("Middle East", "Balkans", "Scandinavia", "Mediterranean").
-- Only answer when the item's own name (or, for wines, producer/label/vineyard) identifies the place beyond reasonable doubt.
-- Never infer from a grape variety, a generic product type, a style or a brand's location. "Pinot Noir" alone -> null.
-- For restaurants, give the cuisine's origin, not the restaurant's location. For coffee, the growing origin, not the roaster.
-- If two places are plausible, or you are unsure, return {"place": null, "confidence": "low"}.
+{"place": string|null, "confidence": "high"|"low", "evidence": string, "alternatives": string[]}
+- "place": a country ("Italy"), "Region, Country" ("Tuscany, Italy", "Napa Valley, United States", "Yirgacheffe, Ethiopia"),
+  or, for a cuisine only, a multi-country region ("Middle East", "Balkans", "Scandinavia", "Mediterranean").
+- "evidence": the exact words copied from the item that identify the place (a dish, an estate, a landmark, a named farm or
+  region). Copy them character for character. If no words in the item identify a place, answer null.
+- "alternatives": every other place you considered plausible. If there is any, the answer is not certain.
+- Answer only when those words identify one place beyond reasonable doubt to a well-informed person.
+- Never from a grape variety, a style, a generic product or venue word, a brand's or roaster's location, or the restaurant's
+  address. For restaurants give the cuisine's origin; for coffee the growing origin; for travel where the destination is.
+- Examples: {"task":"cuisine","name":"Pho Saigon Noodle House"} -> {"place":"Vietnam","confidence":"high","evidence":"Pho","alternatives":[]}
+  {"task":"wine","name":"Opus One 2018"} -> {"place":"Napa Valley, United States","confidence":"high","evidence":"Opus One","alternatives":[]}
+  {"task":"travel","name":"Machu Picchu"} -> {"place":"Peru","confidence":"high","evidence":"Machu Picchu","alternatives":[]}
+  {"task":"wine","name":"Pinot Noir 2020"} -> {"place":null,"confidence":"low","evidence":"","alternatives":[]}
+  {"task":"coffee","name":"Hair Bender"} -> {"place":null,"confidence":"low","evidence":"","alternatives":[]}
+  {"task":"cuisine","name":"Dumpling House"} -> {"place":null,"confidence":"low","evidence":"","alternatives":["China","Japan","Korea","Nepal"]}
 - Never invent a place.`;
 
 function json(body: unknown, status = 200): Response {
@@ -85,10 +93,17 @@ serve(async (req) => {
       return json({ place: null });
     }
     const out = await resp.json();
-    let parsed: { place?: unknown; confidence?: unknown } = {};
+    let parsed: { place?: unknown; confidence?: unknown; evidence?: unknown; alternatives?: unknown } = {};
     try { parsed = JSON.parse(out?.choices?.[0]?.message?.content ?? "{}"); } catch { /* treated as no answer */ }
+    // The app checks all of this again against its own catalog (src/lib/geo/aiValidate.ts); here the answer
+    // is only passed on when the model is confident, lists no alternative and cites words really sent.
     const place = str(parsed.place, 80);
-    return json({ place: parsed.confidence === "high" && place ? place : null });
+    const evidence = str((parsed as { evidence?: unknown }).evidence, 120);
+    const alternatives = Array.isArray((parsed as { alternatives?: unknown }).alternatives) ? (parsed as { alternatives: unknown[] }).alternatives : [];
+    const sent = [name, ...Object.values(details)].join(" ").toLowerCase();
+    const cited = !!evidence && sent.includes(evidence.toLowerCase());
+    if (parsed.confidence !== "high" || !place || !cited || alternatives.length > 0) return json({ place: null });
+    return json({ place, confidence: "high", evidence, alternatives: [] });
   } catch (err) {
     console.error("classify-geography error:", err);
     return json({ place: null });

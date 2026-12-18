@@ -3,7 +3,7 @@
 // (Middle East). Type to search any of them directly, or scroll; clear it; or leave it empty. Used by item
 // forms, My Restaurants, Quick Save and imports, so a place is always chosen the same way.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight, Globe2, Search, Sparkles, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Globe2, Search, Sparkles, X } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,8 @@ import type { GeoCatalog, GeoPlace } from '@/lib/geo/catalog';
 import { useGeoCatalog, useGeoSuggestion } from '@/hooks/useGeoCatalog';
 import { AI_GEO_ENABLED, aiSuggest } from '@/lib/geo/aiSuggest';
 import { resolvePlace, searchPlaces, startingPlaces, type GeoField, type GeoSuggestion, type SuggestInput } from '@/lib/geo/classify';
+import { browseCountry, browseTop, childrenByCountry, type BrowseRow } from '@/lib/geo/browse';
+import { WindowedList } from './WindowedList';
 
 const FIELD_HINT: Record<GeoField, string> = {
   cuisine: 'Where the food is from - not where the restaurant is.',
@@ -118,7 +120,6 @@ export function GeoSelect({ id, label, field, value, onChange, suggestFor, maxLe
   );
 }
 
-const KIND_ORDER: GeoPlace['kind'][] = ['country', 'region', 'subdivision', 'wine', 'coffee', 'group'];
 
 function secondary(p: GeoPlace): string {
   if (p.kind === 'country') return 'Country';
@@ -126,16 +127,41 @@ function secondary(p: GeoPlace): string {
   return [p.typeLabel, p.country].filter(Boolean).join(' · ');
 }
 
+const ROW_H = 56;
+const HEADER_H = 36;
+type PickerRow = BrowseRow & { section?: string };
+const rowHeight = (r: PickerRow) => (r.type === 'header' ? HEADER_H : ROW_H);
+const rowKey = (r: PickerRow) => `${r.section ?? ''}${r.key}`;
+
 function GeoPickerSheet({ open, onOpenChange, title, field, cat, value, suggestion, maxLength, onPick }: {
   open: boolean; onOpenChange: (o: boolean) => void; title: string; field: GeoField; cat: GeoCatalog | null; value: string;
   suggestion: GeoSuggestion | null; maxLength: number; onPick: (v: string) => void;
 }) {
   const [q, setQ] = useState('');
+  // Browsing inside one country (its regions, provinces...), or null for the top level.
+  const [country, setCountry] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (!open) setQ(''); }, [open]);
-  const results = useMemo(() => (cat ? (q.trim() ? searchPlaces(cat, q, field) : startingPlaces(cat, field)) : []), [cat, q, field]);
-  const typed = q.trim().slice(0, maxLength);
-  const exact = results.some((p) => p.label.toLowerCase() === typed.toLowerCase());
+  useEffect(() => { if (!open) { setQ(''); setCountry(null); } }, [open]);
+  const query = q.trim();
+  const rows = useMemo<PickerRow[]>(() => {
+    if (!cat) return [];
+    if (query) {
+      return searchPlaces(cat, query, field, 250).map((p) => ({ type: 'place', key: p.id, place: p, children: 0 }));
+    }
+    if (country) return browseCountry(cat, country);
+    const out: PickerRow[] = [];
+    if (suggestion) {
+      out.push({ type: 'header', key: 'h-sugg', text: 'Suggested' });
+      out.push({ type: 'place', key: suggestion.place.id, section: 's:', place: suggestion.place, children: 0, hint: `Suggested · ${suggestion.reason}` });
+    }
+    const kids = childrenByCountry(cat);
+    out.push({ type: 'header', key: 'h-popular', text: 'Popular' });
+    for (const p of startingPlaces(cat, field)) out.push({ type: 'place', key: p.id, section: 'p:', place: p, children: p.kind === 'country' ? kids.get(p.name)?.length ?? 0 : 0 });
+    return [...out, ...browseTop(cat, field)];
+  }, [cat, query, country, field, suggestion]);
+  const typed = query.slice(0, maxLength);
+  const exact = rows.some((r) => r.type === 'place' && r.place.label.toLowerCase() === typed.toLowerCase());
+  const placesShown = rows.filter((r) => r.type === 'place').length;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -145,7 +171,7 @@ function GeoPickerSheet({ open, onOpenChange, title, field, cat, value, suggesti
         data-testid="geo-picker"
       >
         <SheetTitle className="text-xl">{title}</SheetTitle>
-        <SheetDescription className="mt-1">{FIELD_HINT[field]} Countries, states, provinces, regions and multi-country regions.</SheetDescription>
+        <SheetDescription className="mt-1">{FIELD_HINT[field]} Type to search, or scroll and open a country to see its regions and provinces.</SheetDescription>
         <div className="relative mt-3">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
@@ -161,40 +187,74 @@ function GeoPickerSheet({ open, onOpenChange, title, field, cat, value, suggesti
           />
           {q && <button type="button" aria-label="Clear search" onClick={() => setQ('')} className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center"><X className="h-4 w-4" /></button>}
         </div>
-        <ul role="listbox" aria-label={`${title} results`} className="mt-2 min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="geo-results">
-          {!cat && <li className="py-6 text-center text-sm text-muted-foreground">Loading places…</li>}
-          {cat && !q.trim() && suggestion && (
-            <Row place={suggestion.place} hint={`Suggested · ${suggestion.reason}`} selected={false} onPick={onPick} />
-          )}
-          {cat && !q.trim() && <li className="pt-3 pb-1 text-xs font-medium text-muted-foreground">Popular - or type to search everything</li>}
-          {results
-            .slice()
-            .sort((a, b) => (q.trim() ? 0 : KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)))
-            .map((p) => <Row key={p.id} place={p} selected={p.label === value} onPick={onPick} />)}
-          {cat && q.trim() && results.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">No place matches “{q.trim()}”.</li>}
-          {cat && typed && !exact && (
-            <li>
-              <button type="button" className="flex min-h-12 w-full items-center gap-3 py-2 text-left text-sm active-press" onClick={() => onPick(typed)} data-testid="geo-use-typed">
-                <span className="min-w-0 flex-1">Use “{typed}” as written<span className="block text-xs text-muted-foreground">Saved as text; it won’t appear on My World.</span></span>
-              </button>
-            </li>
-          )}
-        </ul>
+        {!query && country && (
+          <div className="mt-2 flex items-center gap-1">
+            <button type="button" onClick={() => setCountry(null)} className="inline-flex min-h-11 items-center gap-1 pr-2 text-sm text-primary active-press" data-testid="geo-browse-back">
+              <ChevronLeft className="h-4 w-4" aria-hidden /> All countries
+            </button>
+            <span className="min-w-0 truncate text-sm font-medium" aria-live="polite">{country}</span>
+          </div>
+        )}
+        <p className="sr-only" aria-live="polite">{cat ? (query ? `${placesShown} matches` : `${placesShown} places`) : ''}</p>
+        {!cat ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">Loading places…</p>
+        ) : (
+          <WindowedList
+            items={rows}
+            heightOf={rowHeight}
+            keyOf={rowKey}
+            resetKey={`${query}|${country ?? ''}`}
+            aria-label={`${title} ${query ? 'results' : 'places'}`}
+            data-testid="geo-results"
+            className="mt-2 min-h-0 flex-1 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            render={(r) =>
+              r.type === 'header' ? (
+                <div className="flex h-full items-end pb-1 text-xs font-medium text-muted-foreground" role="presentation">{r.text}</div>
+              ) : (
+                <Row place={r.place} hint={r.hint} selected={r.place.label === value} onPick={onPick} inside={r.children} onOpen={() => { setCountry(r.place.name); }} />
+              )
+            }
+            footer={
+              <>
+                {query && rows.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No place matches “{query}”.</p>}
+                {typed && !exact && (
+                  <button type="button" className="flex min-h-12 w-full items-center gap-3 border-t py-2 text-left text-sm active-press" onClick={() => onPick(typed)} data-testid="geo-use-typed">
+                    <span className="min-w-0 flex-1">Use “{typed}” as written<span className="block text-xs text-muted-foreground">Saved as text; it won’t appear on My World.</span></span>
+                  </button>
+                )}
+              </>
+            }
+          />
+        )}
       </SheetContent>
     </Sheet>
   );
 }
 
-function Row({ place, hint, selected, onPick }: { place: GeoPlace; hint?: string; selected: boolean; onPick: (v: string) => void }) {
+function Row({ place, hint, selected, onPick, inside = 0, onOpen }: {
+  place: GeoPlace; hint?: string; selected: boolean; onPick: (v: string) => void; inside?: number; onOpen?: () => void;
+}) {
   return (
-    <li role="option" aria-selected={selected}>
-      <button type="button" className="flex min-h-12 w-full items-center gap-3 py-2 text-left active-press" onClick={() => onPick(place.label)} data-testid="geo-option" data-id={place.id}>
+    <div role="option" aria-selected={selected} className="flex h-full items-center border-b">
+      <button type="button" className="flex h-full min-w-0 flex-1 items-center gap-3 text-left active-press" onClick={() => onPick(place.label)} data-testid="geo-option" data-id={place.id}>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm">{place.kind === 'country' || place.kind === 'group' ? place.name : place.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{hint ?? secondary(place)}{place.noBoundary ? ' · not shaded on the globe' : ''}</span>
+          <span className="block truncate text-sm">{place.name}</span>
+          <span className="block truncate text-xs text-muted-foreground">{hint ?? secondary(place)}{place.noBoundary ? ' · not shaded on the globe' : place.note ? ' · approximate area on the globe' : ''}</span>
         </span>
         {selected && <Check className="h-4 w-4 shrink-0 text-primary" aria-label="Selected" />}
       </button>
-    </li>
+      {inside > 0 && onOpen && (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="ml-1 inline-flex h-11 shrink-0 items-center gap-0.5 rounded-full px-2 text-xs text-muted-foreground active-press"
+          aria-label={`Show ${inside} places in ${place.name}`}
+          data-testid="geo-browse-open"
+          data-country={place.name}
+        >
+          {inside}<ChevronRight className="h-4 w-4" aria-hidden />
+        </button>
+      )}
+    </div>
   );
 }

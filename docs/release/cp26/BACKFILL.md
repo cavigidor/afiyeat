@@ -1,94 +1,63 @@
-# CP26 · Geographic backfill: dry run, approval, apply and revert
+# CP26 · Geographic backfill: owner-only dry run, approval, apply and revert
 
-The backfill fills only empty geographic fields of existing items, using the same rules as autofill. Nothing in this document has been run against production.
+The backfill fills only empty geographic fields of existing items, using the same rules as autofill. Nothing in this document has been run against production, and nothing has been sent to an AI provider.
 
-**Held until approval:** no production backfill runs until the PM and the owner approve a production dry-run report and the affected-account scope. The same applies to the export that the dry run needs.
+**Held until approval:** no backfill is applied until the PM and the owner approve a dry-run report and the affected-account scope. The first dry run covers **only the owner's own items**, from the authorized protected backup, on the owner's Mac. No other account's data is exported.
 
-## Prerequisites
-- **The Path A release package is applied.** Step 4 (`my_restaurants_cuisine.sql`) creates `restaurant_owner_values`, and step 3a keeps hidden values. The backfill is not part of that package and must not be added to it.
-- **The backfill proposal is reviewed and installed separately.** That is `db/proposals/cp26_geo_backfill.sql`, with its rollback in `cp26_geo_backfill_rollback.sql`.
-  - It adds the private schema `afiyeat_geo`, which has no grants to `anon` or `authenticated`.
-  - It does not change any existing table, policy or function.
+## 1. Owner-only dry run from the protected backup (Mac)
 
-## 1. Export (read-only, run by the owner)
-This step needs approval, because the export contains item names. Where it runs:
-- **Machine:** the owner's Mac.
-- **Output:** written into the protected backup folder, never into the repository or chat.
-- **Database:** against the production backup, or read-only against production.
+Needs Postgres 15+ binaries (for example `brew install postgresql@16`), node, and this branch checked out.
 
-What the export includes and leaves out:
-- **Includes:** only the item id, a salted hash of the account, the preset, the name, and the permitted details.
-- **Leaves out:** notes, ratings, photos, addresses, coordinates, Apple Place IDs and emails.
+1. Put the owner's account id in a file inside the protected backup folder, for example `owner-id`, with `chmod 600`. Never type it into a command line or a chat.
+2. Run:
 
-```sql
--- Run in psql. Set a one-off salt so accounts are counted, not identified: \set salt '<random>'
-WITH geo_lists AS (
-  SELECT l.id, l.user_id,
-         CASE l.icon WHEN '🍽️' THEN 'restaurants' WHEN '🫘' THEN 'coffee_beans' WHEN '🍷' THEN 'wines' WHEN '🌍' THEN 'travel' END AS preset
-    FROM public.custom_lists l
-   WHERE l.icon IN ('🍽️', '🫘', '🍷', '🌍')
-), keyed AS (
-  SELECT g.*, CASE g.preset WHEN 'restaurants' THEN 'c_cuisine' WHEN 'coffee_beans' THEN 'c_origin' WHEN 'wines' THEN 'c_region' ELSE 'c_country' END AS key
-    FROM geo_lists g
-)
-SELECT json_agg(r) FROM (
-  -- List items whose list has the preset's field, defined and not hidden.
-  SELECT 'list_item' AS kind, i.id, md5(:'salt' || i.user_id::text) AS account, k.preset, i.name,
-         jsonb_strip_nulls(jsonb_build_object(
-           k.key, v."values" -> k.key,
-           'c_wine_name', CASE WHEN k.preset = 'wines' THEN v."values" -> 'c_wine_name' END,
-           'c_producer',  CASE WHEN k.preset = 'wines' THEN v."values" -> 'c_producer' END,
-           'c_vineyard',  CASE WHEN k.preset = 'wines' THEN v."values" -> 'c_vineyard' END)) AS "values"
-    FROM keyed k
-    JOIN public.custom_list_owner_settings s ON s.list_id = k.id
-    JOIN public.custom_list_items i ON i.list_id = k.id
-    LEFT JOIN public.custom_list_item_owner_values v ON v.item_id = i.id
-   WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(s.fields) d
-                  WHERE d ->> 'key' = k.key AND d ->> 'type' = 'text' AND COALESCE(d ->> 'hidden', 'false') <> 'true')
-  UNION ALL
-  -- My Restaurants places that are restaurants (not cafés or bars, by Apple category only).
-  SELECT 'restaurant', r.id, md5(:'salt' || r.user_id::text), 'restaurants', r.name,
-         jsonb_strip_nulls(jsonb_build_object('c_cuisine', o."values" -> 'c_cuisine'))
-    FROM public.restaurants r
-    LEFT JOIN public.restaurant_owner_values o ON o.restaurant_id = r.id
-   WHERE COALESCE(r.category, '') NOT IN ('Cafe', 'Nightlife', 'Brewery', 'Winery', 'Distillery')
-) r;
-```
+   ```
+   PG_BIN=$(brew --prefix postgresql@16)/bin \
+   scripts/geo/owner-dry-run-from-backup.sh <protected backup file> <protected folder>/owner-id <protected folder>/geo-dry-run-<date>
+   ```
 
-The approved scope may narrow this export, for example to named accounts or a single preset. The `WHERE` clauses are where to do that.
+What the script does:
+- **Throwaway database:** it starts a temporary Postgres on 127.0.0.1 in a private temporary folder and restores the backup into it. The backup file itself is only read.
+- **Owner-only export:** it runs `scripts/geo/export-owner-eligible.sql` in a **read-only** transaction with the owner's id. Only that account's eligible items leave the database: id, preset, name, the geographic field and, for wines, producer, label name and vineyard. Never notes, ratings, photos, addresses, coordinates, Apple Place IDs or emails. The account appears only as a salted hash.
+- **Rules-only dry run:** it runs `scripts/geo/backfill-dry-run.ts`, the same rules as in-app autofill, with no AI and no network.
+- **Cleanup:** it deletes the throwaway database, whatever happened, and prints counts only.
+- **Refusals** (`owner-dry-run.ts`):
+  - any database not on this machine, or one that looks hosted (Supabase, poolers and the like);
+  - an output folder inside the repository or readable by other accounts;
+  - an owner file that isn't exactly one account id.
 
-## 2. Dry run (local, offline)
-Run:
+It writes, all `0600`, into the output folder:
 
-```
-npx tsx scripts/geo/backfill-dry-run.ts <export.json> <out-dir> --label "production backup <date>"
-```
+| File | Contents |
+|---|---|
+| `report.md` / `report.json` | Per preset: eligible, already set, high-confidence proposals, ambiguous, unresolved; the snapshot time; the AI estimate. Counts only. |
+| `proposals.json` | Item kind, id, field, proposed label, reason, a fingerprint (md5) of the name it was classified from, the classifier version and the snapshot time. No names. |
+| `review.md` | The owner's own item names beside each proposal, for the owner to read. Keep it in the protected folder. |
+| `export.json` | What the export returned (owner's items only). |
 
-What the dry run does:
-- **Rules:** it uses `src/lib/geo/classify.ts`, the same code as in-app autofill (classifier `cp26-rules-1`).
-- **No outside calls:** it calls no AI and contacts no server.
+**Snapshot time.** This is the latest save found in the exported data. The data cannot be newer than that, so anything saved after it is detected at apply time and skipped.
 
-It writes three files:
-
-| File | Contents | Contains names? |
-|---|---|---|
-| `report.md` / `report.json` | Per preset: eligible items, already set (and how many of those map to a place), high-confidence proposals, ambiguous, unresolved; the number of accounts; the estimated AI usage and cost if the remaining items were later sent for AI suggestions | No |
-| `proposals.json` | item kind, id, field, proposed label and reason | No names, but item ids. Keep it in the protected folder. |
-
-What counts as what:
+**Buckets in the report:**
 - **Ambiguous:** the item names two or more different places, such as "Kenya Ethiopia". It is never proposed.
 - **Unresolved:** nothing in the item names a place, such as "Pinot Noir" or "House espresso". It is never proposed: there is no inference from a product type.
 - **Already set:** never changed. That includes legacy text such as "Italian".
 
-The synthetic example, 42 invented items, is in [dry-run-synthetic/report.md](dry-run-synthetic/report.md).
+The synthetic example, 42 invented items, is in [dry-run-synthetic/report.md](dry-run-synthetic/report.md). The whole workflow, from a `pg_dump` of a synthetic database through the owner-only export, is rehearsed by `supabase/tests/geo-backfill/run.sh`.
 
-## 3. Approval
-The PM and the owner review `report.md`, plus a sample of `proposals.json` if wanted. They then approve, in writing:
-1. the account scope;
-2. the classifier version;
+## 2. Approval
+The PM and the owner review `report.md`, and `review.md` if wanted. They then approve, in writing:
+1. the account scope (for this first run: the owner's account only);
+2. the classifier version shown in the report;
 3. the run id, a new UUID.
 
-Anything not approved is dropped from `proposals.json` before the next step.
+Anything not approved is dropped from `proposals.json` before the next step. A dry run of any other account needs its own approval, and a separate export query; this one is owner-only by construction.
+
+## 3. Install the backfill schema (separately approved)
+`db/proposals/cp26_geo_backfill.sql`, with its rollback in `cp26_geo_backfill_rollback.sql`.
+- It adds the private schema `afiyeat_geo`, with no grants to `anon` or `authenticated`.
+- It does not change any existing table, policy or function.
+- It needs Path A step 4 (`restaurant_owner_values`) to have been applied.
+- It is not part of the Path A package and must not be added to it.
 
 ## 4. Generate the apply file (changes nothing)
 Run:
@@ -97,23 +66,29 @@ Run:
 npx tsx scripts/geo/backfill-apply-sql.ts <proposals.json> <run>.sql --run <uuid> --scope "<approved scope>" --approved-by "<PM, owner>"
 ```
 
-The file:
-- records the run;
-- calls `afiyeat_geo.apply_change` once per approved proposal, all inside one transaction;
-- ends with a count of outcomes.
+The generator refuses:
+- a plan made by another classifier version than the app's current rules (stale classification: re-run the dry run);
+- a snapshot older than 7 days (`--max-age-days`) or in the future;
+- malformed ids, fields or name fingerprints;
+- duplicates;
+- a run with no approved scope.
 
-The generator refuses malformed ids and fields, duplicates, and a run with no approved scope.
+The file records the run with its snapshot time, calls `afiyeat_geo.apply_change` once per approved proposal inside one transaction, and ends with a count of outcomes.
 
 ## 5. Apply (operator, only after approval)
-Run the reviewed file as `postgres`, for example in the Lovable SQL editor.
+Run the reviewed file as `postgres`.
 
-**Guarantees, enforced by the database rather than the operator**
-- **Never replace:** a field that has a value is recorded as `has_value` and left alone.
+**Guarantees, enforced by the database rather than the operator** (tested on PGlite and in real two-connection races on Postgres 16)
+- **Never replace:** a field that has a value is recorded as `has_value` and left alone. The check is repeated atomically in the write itself, so a value the person saves at the same moment always wins.
+- **Stale items are skipped:**
+  - an item renamed since it was classified (its name no longer matches the fingerprint);
+  - an item whose details were saved after the snapshot, even to clear the field on purpose.
+  Both are recorded as `stale`, and nothing is written.
 - **Field must exist:** a field the list doesn't have, or that the person hid, is recorded as `no_field`.
 - **Missing items:** a deleted item is recorded as `missing`.
 - **Once only:** each item's field is processed once, ever. Running the file again, or any later run, returns `already_processed`.
 - **Nothing else changes:** other details on the item are untouched, and no notification or activity entry is created.
-- **Passport effect (for the approvers):** a filled value counts in My Passport and My World like one the person chose, so the next time they open the app it can complete a related cuisine, origin, wine-region or travel achievement. That achievement is related to the item, never an unrelated badge. Alcohol exclusions are unchanged. If unlocks from backfilled values are not wanted, narrow the scope before approval.
+- **Passport effect (for the approvers):** a filled value counts in My Passport and My World like one the person chose. The next time they open the app it can complete a related cuisine, origin, wine-region or travel achievement. That achievement is related to the item, never an unrelated badge. A multi-country region never counts as a country. Alcohol exclusions are unchanged. If unlocks from backfilled values are not wanted, narrow the scope before approval.
 
 ## 6. Revert
 Run:
@@ -122,21 +97,21 @@ Run:
 SELECT * FROM afiyeat_geo.revert_run('<run uuid>');   -- returns (reverted, kept_changed)
 ```
 
-- **What it removes:** every value the run wrote that is still exactly as written.
-- **What it keeps:** a value the person has since changed is theirs. It is kept and recorded as `kept_changed`.
+- **What it removes:** a value the run wrote, only if the item's details row is exactly as the backfill left it (same row version, same value).
+- **What it keeps:** anything saved since by the person, including re-choosing the same place, or editing another detail of the item. It is kept and recorded as `kept_changed`. A revert running at the same moment as the person's save waits for it, then keeps it.
 - **Removing the schema:** `cp26_geo_backfill_rollback.sql` drops it, but refuses while any run still has applied changes.
 
 ## AI usage and cost (only if separately approved)
-The backfill itself uses no AI. If the owner later wants AI suggestions for the ambiguous and unresolved items:
+The dry run and the backfill use no AI. If the owner later wants AI suggestions for the ambiguous and unresolved items:
 - **Function:** the proposed `classify-geography` function would be deployed separately (see README).
-- **Results are suggestions:** they would go through the same dry-run, approval and apply steps, never straight into accounts.
-- **What is sent:** the preset and name only (plus producer, label name and vineyard for wines).
+- **Results are suggestions:** they would go through the same dry-run, approval and apply steps, never straight into accounts. Each must cite the item's own words, list no alternative, and name an exact catalog place of the right kind (`src/lib/geo/aiValidate.ts`).
+- **What is sent:** the preset and name only (plus producer, label name and vineyard for wines). Sending existing private item data to an AI provider needs its own approval.
 
-**Estimate per item:** about 420 input tokens (system prompt plus item) and 40 output tokens, at list prices on 17 Dec 2026:
+**Estimate per item:** about 620 input tokens (the CP26.1 prompt with examples, plus the item) and 60 output tokens, at list prices on 17 Dec 2026:
 
 | Model | Input / output per 1M tokens | Cost per 1,000 items |
 |---|---|---|
-| `google/gemini-2.5-flash` (the function's default) | $0.30 / $2.50 | ≈ $0.23 |
-| `google/gemini-2.5-flash-lite` | $0.10 / $0.40 | ≈ $0.06 |
+| `google/gemini-2.5-flash` (the function's default) | $0.30 / $2.50 | ≈ $0.34 |
+| `google/gemini-2.5-flash-lite` | $0.10 / $0.40 | ≈ $0.09 |
 
-The synthetic run's 13 such items come to about $0.003 or $0.001 respectively. The function calls models through Lovable's AI gateway, whose charges may differ from Google's list prices; check the workspace's AI usage terms before approving.
+The synthetic run's 13 such items come to about $0.004 or $0.001 respectively. The function calls models through Lovable's AI gateway, whose charges may differ from Google's list prices; check the workspace's AI usage terms before approving.

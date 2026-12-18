@@ -6,6 +6,13 @@
 //   - Coffee Beans' Origin (c_origin)     -> where the coffee was grown  (Bean Explorer)
 // Nothing is ever inferred from a name, an address, the roaster, or where the person is. A value that
 // doesn't clearly name exactly one country counts for nothing - it's skipped, not guessed.
+//
+// CP26.1: the place selector saves labels like "Tuscany, Italy", "Cauca (Department), Colombia" or
+// "Middle East". All three readers treat them alike: a whole country is that country; after a comma the
+// last part decides when it is exactly a country; a multi-country region is never a country (it is
+// counted as regional, not as unclear). My World counts with the same rule (lib/geo/countryOf.ts), and a
+// test checks every place in the catalog gives the same country both ways.
+import { GROUPS } from '@/lib/geo/curated';
 
 /** Every country, by the name shown, with the other ways people commonly write it. */
 export const COUNTRIES: Record<string, string[]> = {
@@ -45,6 +52,30 @@ for (const [name, aliases] of Object.entries(COUNTRIES)) {
   COUNTRY_BY_NAME.set(fold(name), name);
   for (const a of aliases) COUNTRY_BY_NAME.set(fold(a), name);
 }
+
+const GROUP_NAMES_FOLDED = new Set(GROUPS.flatMap((g) => [g.name, ...g.aliases]).map((n) => fold(n)));
+
+/** A multi-country region chosen in the selector ("Middle East", "Scandinavia"): never one country. */
+export function isMultiCountryRegion(value: unknown): boolean {
+  return typeof value === 'string' && GROUP_NAMES_FOLDED.has(fold(value));
+}
+
+/** "Head, Country": the head and the country when the last part after a comma is exactly a country. */
+function afterComma(value: string): { head: string; country: string } | null {
+  const i = value.lastIndexOf(',');
+  if (i < 0) return null;
+  const country = countryFromName(value.slice(i + 1));
+  const head = value.slice(0, i).trim();
+  if (!country || !head) return null;
+  return { head, country };
+}
+
+/** Territories whose names contain a country's ("American Samoa" is not Samoa): not counted as countries. */
+const TERRITORIES = ['american samoa', 'northern cyprus', 'united states minor outlying islands', 'united states virgin islands', 'us virgin islands'];
+const TERRITORY_RE = new RegExp(`\\b(${TERRITORIES.join('|')})\\b`);
+
+/** Provinces that share a country's name: "Luxembourg, Belgium" is a place in Belgium, not a blend. */
+const ALSO_PROVINCES = new Set(['luxembourg', 'georgia']);
 
 /** The one country a short value names exactly ("Japan", "USA", "Türkiye"), or null. */
 export function countryFromName(value: unknown): string | null {
@@ -102,6 +133,10 @@ const AMBIGUOUS = /\b(asian|pan-?asian|mediterranean|european|fusion|latin|latin
  */
 export function cuisineCountry(value: unknown): string | null {
   if (typeof value !== 'string') return null;
+  const whole = countryFromName(value);
+  if (whole) return whole; // "Central African Republic" is a country, not "African"
+  const labelled = afterComma(value);
+  if (labelled) return labelled.country; // "Tuscany, Italy": the regional cuisine of one country
   const text = fold(value);
   if (!text || AMBIGUOUS.test(text)) return null;
   // "Italian", "Italian food", "Italian cuisine", "Italian restaurant"
@@ -132,7 +167,15 @@ const COFFEE_REGIONS: Record<string, string> = {
 export function coffeeOrigin(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const text = fold(value);
-  if (!text || /\b(blend|various|multiple|mixed|house)\b/.test(text)) return null;
+  if (!text || /\b(blend|various|multiple|mixed|house)\b/.test(text) || TERRITORY_RE.test(text)) return null;
+  const whole = countryFromName(value);
+  if (whole) return whole; // "Trinidad and Tobago" is one country
+  const labelled = afterComma(value);
+  if (labelled) {
+    // "Huila, Colombia"; "Huíla, Angola" is Angola's province. "Kenya, Ethiopia" names two countries: a blend.
+    const headCountry = countryFromName(labelled.head);
+    return headCountry && headCountry !== labelled.country && !ALSO_PROVINCES.has(fold(labelled.head)) ? null : labelled.country;
+  }
   const parts = text.split(/\s*(?:,|\/|&|\+|\band\b)\s*/).filter(Boolean);
   const found = new Set<string>();
   for (const p of parts) {

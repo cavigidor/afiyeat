@@ -99,6 +99,17 @@ await sleep(400);
 await shot('9-coffee-origin-suggestion');
 await page.evaluate(() => [...document.querySelectorAll('[data-testid=geo-coffee] button')].find((b) => /^Choose/.test(b.getAttribute('aria-label') ?? ''))?.click());
 await sleep(1000);
+// CP26.1: browse without typing - scroll to the countries, then open one.
+await page.evaluate(() => { document.activeElement?.blur(); const l = document.querySelector('[data-testid=geo-results]'); l.scrollTop = 56 * 66; l.dispatchEvent(new Event('scroll')); });
+await sleep(700);
+await shot('12-geo-browse-scroll');
+await page.evaluate(() => { const l = document.querySelector('[data-testid=geo-results]'); l.scrollTop = 0; l.dispatchEvent(new Event('scroll')); });
+await sleep(300);
+await page.evaluate(() => [...document.querySelectorAll('[data-testid=geo-browse-open]')].find((b) => b.dataset.country === 'Colombia')?.click());
+await sleep(700);
+await shot('13-geo-browse-country');
+await page.evaluate(() => document.querySelector('[data-testid=geo-browse-back]')?.click());
+await sleep(300);
 await page.type('[data-testid=geo-search]', 'huil');
 await sleep(600);
 await shot('10-geo-picker-search');

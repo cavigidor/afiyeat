@@ -53,6 +53,8 @@ export interface WorldStat {
   missing: number;
   /** Details that didn't name exactly one country. */
   unclear: number;
+  /** CP26.1: details that name a multi-country region on purpose ("Middle East"): never counted as a country. */
+  regional?: number;
   /** Where the field can't be held at all (My Restaurants without its details table). */
   unsupported?: number;
 }
@@ -113,7 +115,7 @@ export function computePassport(data: AchievementData, achievements: Achievement
   const world = (xs: Experience[], field: string, read: (v: unknown) => string | null, sources: Set<Experience['source']>, unsupported = 0): WorldStat => {
     if (!detailsAvailable) return { available: false, countries: [], missing: 0, unclear: 0 };
     const r = countryStats(xs, field, read, sources);
-    return { available: true, countries: r.found, missing: r.missing, unclear: r.unclear, ...(unsupported ? { unsupported } : {}) };
+    return { available: true, countries: r.found, missing: r.missing, unclear: r.unclear, ...(r.regional ? { regional: r.regional } : {}), ...(unsupported ? { unsupported } : {}) };
   };
   const cuisineSources = new Set<Experience['source']>(data.restaurantValues ? ['list', 'restaurants'] : ['list']);
   const restaurantsWithoutCuisineField = data.restaurantValues ? 0 : inPreset('restaurants').filter((x) => x.source === 'restaurants').length;

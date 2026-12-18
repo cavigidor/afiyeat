@@ -3,7 +3,7 @@
 import { presetForIcon } from '@/lib/listPresets';
 import type { ItemValues } from '@/lib/itemDetails';
 import { BADGES, nextThreshold, progressToNext, tierFor, type BadgeDef, type MetricId, type Tier } from './definitions';
-import { coffeeOrigin, cuisineCountry, travelCountry } from './normalize';
+import { coffeeOrigin, cuisineCountry, isMultiCountryRegion, travelCountry } from './normalize';
 
 export interface RestaurantRow {
   id: string; name: string; address: string | null; latitude: number | null; longitude: number | null;
@@ -175,12 +175,15 @@ export function countryStats(xs: Experience[], field: string, read: (v: unknown)
   const found = new Set<string>();
   let missing = 0;
   let unclear = 0;
+  let regional = 0;
   for (const raws of byKey.values()) {
     if (raws.length === 0) { missing += 1; continue; }
     const c = raws.map(read).find((v): v is string => !!v);
-    if (c) found.add(c); else unclear += 1;
+    if (c) found.add(c);
+    else if (raws.some(isMultiCountryRegion)) regional += 1; // "Middle East": chosen on purpose, never a country
+    else unclear += 1;
   }
-  return { found: [...found].sort(), missing, unclear };
+  return { found: [...found].sort(), missing, unclear, regional };
 }
 
 /** Completions that count for Explorer, Renaissance and My Passport's totals (not drinks, wines, beers, bars). */
@@ -215,6 +218,7 @@ export function computeAchievements(data: AchievementData) {
       const notes = [
         r.missing ? `${plural(r.missing, 'restaurant', 'restaurants')} you’ve been to ${r.missing === 1 ? 'has' : 'have'} no Cuisine yet - add one to count it.` : '',
         r.unclear ? `${plural(r.unclear, 'cuisine', 'cuisines')} couldn’t be matched to one country (e.g. “Asian”, “Fusion”). Use a country’s cuisine, like “Thai”.` : '',
+        r.regional ? `${plural(r.regional, 'cuisine is', 'cuisines are')} from a multi-country region (like the Middle East), so ${r.regional === 1 ? 'it doesn’t' : 'they don’t'} count as one country.` : '',
         fromMyRestaurants ? 'Places in My Restaurants have no Cuisine field; save them in a Restaurants list to count their cuisine.' : '',
       ].filter(Boolean);
       return { count: r.found.length, found: r.found, note: notes.join(' ') || undefined, needsDetails: true };
@@ -224,6 +228,7 @@ export function computeAchievements(data: AchievementData) {
       const notes = [
         r.missing ? `${plural(r.missing, 'visited place has', 'visited places have')} no Country yet - add one to count it.` : '',
         r.unclear ? `${plural(r.unclear, 'country', 'countries')} weren’t recognised. Write the country’s name, like “Japan”.` : '',
+        r.regional ? `${plural(r.regional, 'place is', 'places are')} filed under a multi-country region, which doesn’t count as visiting each country.` : '',
       ].filter(Boolean);
       return { count: r.found.length, found: r.found, note: notes.join(' ') || undefined, needsDetails: true };
     })(),
@@ -232,6 +237,7 @@ export function computeAchievements(data: AchievementData) {
       const notes = [
         r.missing ? `${plural(r.missing, 'coffee you’ve tried has', 'coffees you’ve tried have')} no Origin yet - add where it was grown.` : '',
         r.unclear ? `${plural(r.unclear, 'origin', 'origins')} couldn’t be matched to one country (blends don’t count).` : '',
+        r.regional ? `${plural(r.regional, 'origin is', 'origins are')} a multi-country region, which doesn’t count as one country.` : '',
       ].filter(Boolean);
       return { count: r.found.length, found: r.found, note: notes.join(' ') || undefined, needsDetails: true };
     })(),

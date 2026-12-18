@@ -49,17 +49,18 @@
   {
    "model": "google/gemini-2.5-flash",
    "requests": 13,
-   "inputTokens": 5460,
-   "outputTokens": 520,
-   "usd": 0.0029
+   "inputTokens": 8060,
+   "outputTokens": 780,
+   "usd": 0.0044
   },
   {
    "model": "google/gemini-2.5-flash-lite",
    "requests": 13,
-   "inputTokens": 5460,
-   "outputTokens": 520,
-   "usd": 0.0008
+   "inputTokens": 8060,
+   "outputTokens": 780,
+   "usd": 0.0011
   }
  ],
- "classifier": "cp26-rules-1"
+ "classifier": "cp26.1-rules-2",
+ "snapshotAt": "2026-12-18T12:00:00.000Z"
 }

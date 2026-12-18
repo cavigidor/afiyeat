@@ -44,6 +44,8 @@ export interface GlobeCanvasProps {
   /** CP26: subdivisions highlighted (Tuscany's provinces, Gironde...), and markers for tiny ones. */
   regionHighlights?: number[];
   regionMarkers?: GlobeMarker[];
+  /** CP26.1: highlighted subdivisions that approximate a place's area (drawn hatched). */
+  regionApproximate?: number[];
   /** CP26: a selection of several countries or of subdivisions; overrides `selected` when given. */
   selection?: GlobeSelection | null;
   inline: boolean;
@@ -151,7 +153,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
         if (cancelled || lost) return;
         const p = latest.current;
         g.setHighlights(p.highlights, p.color);
-        g.setRegionHighlights(p.regionHighlights ?? [], p.regionMarkers ?? []);
+        g.setRegionHighlights(p.regionHighlights ?? [], p.regionMarkers ?? [], p.regionApproximate ?? []);
         if (p.selection !== undefined) g.setSelection(p.selection); else g.select(p.selected);
         setReady(true);
         if (quality === p.quality || gaveUp.current) p.onQuality?.(quality);
@@ -180,7 +182,7 @@ export const GlobeCanvas = forwardRef<GlobeHandle, GlobeCanvasProps>(function Gl
   useEffect(() => { if (ready) globe.current?.setHighlights(props.highlights, props.color); }, [ready, props.highlights, props.color]);
   useEffect(() => { if (ready && props.selection === undefined) globe.current?.select(props.selected); }, [ready, props.selected, props.selection]);
   useEffect(() => { if (ready && props.selection !== undefined) globe.current?.setSelection(props.selection); }, [ready, props.selection]);
-  useEffect(() => { if (ready) globe.current?.setRegionHighlights(props.regionHighlights ?? [], props.regionMarkers ?? []); }, [ready, props.regionHighlights, props.regionMarkers]);
+  useEffect(() => { if (ready) globe.current?.setRegionHighlights(props.regionHighlights ?? [], props.regionMarkers ?? [], props.regionApproximate ?? []); }, [ready, props.regionHighlights, props.regionMarkers, props.regionApproximate]);
   useEffect(() => { globe.current?.setInline(props.inline); }, [props.inline]);
   useEffect(() => {
     const changed = requested.current !== props.quality;

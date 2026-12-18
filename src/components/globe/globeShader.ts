@@ -10,7 +10,8 @@
 //   tPalette 1 texel per id: RGB highlight colour, A strength (0 = not highlighted)
 //   tAdm     CP26: subdivision id per pixel (states, provinces...), same layout as tIds; loaded only when a
 //            region is highlighted or selected (uAdmReady)
-//   tAdmPalette / tAdmSel  1 texel per subdivision id (512 per row): highlight, and selection
+//   tAdmPalette / tAdmSel  1 texel per subdivision id (512 per row): highlight, and selection (R) /
+//                          approximate area (G, drawn hatched)
 //   tSel     1 texel per country id: selection (a multi-country region selects several countries)
 // Highlighting only changes the colour under the light: elevation, normals, shadows and coastlines are
 // untouched, so mountains stay visible inside highlighted countries.
@@ -100,6 +101,10 @@ float selAt(float id, float adm) {
   return max(c, a);
 }
 float selAtUv(vec2 uv) { return selAt(idAt(uv), admAt(uv)); }
+// CP26.1: 1 where a highlighted subdivision stands in for an approximate area (Bordeaux shown as Gironde).
+float approxAt(float adm) {
+  return uAdmReady > 0.5 ? texelFetch(tAdmSel, ivec2(int(mod(adm, 512.0)), int(adm / 512.0)), 0).g : 0.0;
+}
 
 void main() {
   vec3 nrm = texture(tNormal, vUv).rgb;
@@ -152,6 +157,12 @@ void main() {
   float a0 = admAtTexel(b0), a1 = admAtTexel(b0 + vec2(1.0, 0.0)), a2 = admAtTexel(b0 + vec2(0.0, 1.0)), a3 = admAtTexel(b0 + vec2(1.0, 1.0));
   vec4 q0 = admPaletteAt(a0), q1 = admPaletteAt(a1), q2 = admPaletteAt(a2), q3 = admPaletteAt(a3);
   if (uAdmReady < 0.5) { q0 = vec4(0.0); q1 = vec4(0.0); q2 = vec4(0.0); q3 = vec4(0.0); }
+  // Approximate areas are hatched, so the globe itself shows the shading is not the region's own boundary.
+  // Only where the subdivision's tint is the one shown (a completed country over it is exact).
+  vec4 ap = vec4(
+    p0.a >= q0.a ? 0.0 : approxAt(a0), p1.a >= q1.a ? 0.0 : approxAt(a1),
+    p2.a >= q2.a ? 0.0 : approxAt(a2), p3.a >= q3.a ? 0.0 : approxAt(a3));
+  float approx = dot(k, ap);
   p0 = p0.a >= q0.a ? p0 : q0; p1 = p1.a >= q1.a ? p1 : q1; p2 = p2.a >= q2.a ? p2 : q2; p3 = p3.a >= q3.a ? p3 : q3;
   float wRaw = dot(k, vec4(p0.a, p1.a, p2.a, p3.a));
   vec3 tint = wRaw > 0.0 ? (p0.rgb * p0.a * k.x + p1.rgb * p1.a * k.y + p2.rgb * p2.a * k.z + p3.rgb * p3.a * k.w) / wRaw : vec3(0.0);
@@ -160,7 +171,8 @@ void main() {
   float landLum = dot(landCol, vec3(0.299, 0.587, 0.114));
   vec3 tinted = mix(tint * (0.8 + 0.6 * (landLum - 0.8)) * 1.1, landCol, 0.12);
   tinted = mix(tinted, tinted + 0.10, smoothstep(0.55, 0.95, elev));
-  base = mix(base, tinted, w * land * uHighlight);
+  float hatch = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 12.0));
+  base = mix(base, tinted, w * land * uHighlight * (1.0 - 0.6 * approx * hatch));
 
   // Selection: a gentle lift inside and a fine ink outline at its edge - unlike the completed tint.
   float sRaw = dot(k, vec4(selAt(id0, a0), selAt(id1, a1), selAt(id2, a2), selAt(id3, a3)));

@@ -226,6 +226,8 @@ export class GlobeRenderer {
   private admPixels: Uint16Array | null = null;
   private admSize = { w: 0, h: 0 };
   private highlightedAdmin = new Set<number>();
+  /** Highlighted subdivisions that only approximate the place they stand for: drawn hatched. */
+  private approxAdmin = new Set<number>();
   private selectedCountries = new Set<number>();
   private selectedAdmin = new Set<number>();
   private regionMarkers: GlobeMarker[] = [];
@@ -527,9 +529,11 @@ export class GlobeRenderer {
     this.invalidate();
   }
 
-  /** CP26: subdivisions painted as completed (Tuscany, Gironde), with markers for areas too small to see. */
-  setRegionHighlights(admin: Iterable<number>, markers: GlobeMarker[] = []) {
+  /** CP26: subdivisions painted as completed (Tuscany, Gironde), with markers for areas too small to see.
+   *  Those in `approximate` stand in for a place without its own boundary and are drawn hatched. */
+  setRegionHighlights(admin: Iterable<number>, markers: GlobeMarker[] = [], approximate: Iterable<number> = []) {
     this.highlightedAdmin = new Set(admin);
+    this.approxAdmin = new Set(approximate);
     this.regionMarkers = markers;
     if (this.highlightedAdmin.size) void this.ensureAdmin();
     this.writeAdminPalette();
@@ -770,7 +774,7 @@ export class GlobeRenderer {
     for (const id of this.selectedCountries) if (id * 4 < c.length) c[id * 4] = 255;
     this.selPalette.needsUpdate = true;
     const a = this.admSel.image.data as Uint8Array;
-    a.fill(0);
+    for (let o = 0; o < a.length; o += 4) a[o] = 0;
     for (const id of this.selectedAdmin) if (id * 4 < a.length) a[id * 4] = 255;
     this.admSel.needsUpdate = true;
     if (this.globe) {
@@ -790,6 +794,10 @@ export class GlobeRenderer {
       d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
     }
     this.admPalette.needsUpdate = true;
+    const a = this.admSel.image.data as Uint8Array;
+    for (let o = 1; o < a.length; o += 4) a[o] = 0;
+    for (const id of this.approxAdmin) if (id * 4 + 1 < a.length) a[id * 4 + 1] = 255;
+    this.admSel.needsUpdate = true;
   }
 
   /** Markers for highlighted or selected countries too small to see (a few points; rebuilt cheaply). */

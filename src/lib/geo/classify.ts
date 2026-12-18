@@ -220,6 +220,9 @@ const COFFEE_DEMONYMS = [
   'yemeni', 'indian', 'chinese', 'zambian', 'zimbabwean',
 ];
 
+/** Bumped whenever a rule here changes what is suggested: a backfill planned with another version is stale. */
+export const CLASSIFIER_VERSION = 'cp26.1-rules-2';
+
 export interface GeoSuggestion {
   place: GeoPlace;
   /** Shown with the suggestion: "From the wine’s name". */

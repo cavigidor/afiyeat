@@ -97,13 +97,26 @@ describe('edits and deletions', () => {
 });
 
 describe('badges and totals are unchanged', () => {
-  it('My Passport and achievements read the same records as before: no badge from wines or regions-as-countries', () => {
+  it('My Passport, badges and My World classify alike: a regional cuisine counts its country, a multi-country region none', () => {
     const p = computePassport(data);
     expect(p.countriesVisited.countries.sort()).toEqual(['Italy', 'Japan', 'Portugal', 'United States']);
-    // As before CP26: one country's cuisine counts (Sichuan, China counts China); the Middle East is a
-    // region and Tuscany, Italy isn't one country's cuisine word, so neither earns Around the World credit.
+    // CP26.1: "Tuscany, Italy" is Italian cuisine (Italy) and "Sichuan, China" Chinese; the Middle East is a
+    // multi-country region - counted as regional, never as a country, and no longer reported as unclear.
     expect(p.cuisines.countries.sort()).toEqual(['China', 'Italy', 'Japan', 'Türkiye']);
-    expect(p.cuisines.unclear).toBe(2);
+    expect(p.cuisines.unclear).toBe(0);
+    expect(p.cuisines.regional).toBe(1);
+    // My World's numbers are the same, from the same rule on the same records.
+    expect(geo.travel.all.count).toBe(p.countriesVisited.countries.length);
+    expect(geo.travel.all.countryNames).toEqual(p.countriesVisited.countries.sort());
+    expect(geo.cuisines.all.countryNames).toEqual(p.cuisines.countries.sort());
+    expect(geo.coffee.all.countryNames).toEqual(p.coffeeOrigins.countries.sort());
+    expect(geo.cuisines.all.regional).toBe(1);
+    // And the badges count the same countries.
+    const a = computeAchievements(data);
+    for (const [metric, stat] of [['countriesVisited', p.countriesVisited], ['cuisineCountries', p.cuisines], ['coffeeOrigins', p.coffeeOrigins]] as const) {
+      const b = a.badges.find((x) => x.badge.metric === metric)!;
+      expect(b.count, metric).toBe(stat.countries.length);
+    }
     // Wines never count toward the completed totals.
     const wines = p.breakdown.find((b) => b.preset === 'wines')!;
     expect(wines.countsTowardTotals).toBe(false);

@@ -15,7 +15,21 @@ Branch `feat/cp26-passport-geography`, based on CP25 head `6cd3be0e9bd0ea3874b36
 
 Companion documents:
 - [GEO_DATA.md](GEO_DATA.md): boundary sources, licences, checksums, multi-country groupings and approximations.
-- [BACKFILL.md](BACKFILL.md): the dry run, approval, apply and revert procedure, and the AI cost estimate.
+- [BACKFILL.md](BACKFILL.md): the owner-only dry run from a protected backup, approval, apply and revert, and the AI cost estimate.
+
+## CP26.1 corrections (PM conditional acceptance of `84ca8c6`)
+
+| # | Correction | Where |
+|---|---|---|
+| 1 | Integrate the requested CP25 corrections | **Open:** no CP25 correction list was found in this chat, on PR #36 or in the project notes, and the CP25 branch is unchanged at `6cd3be0`. They will be folded in when the list is supplied. |
+| 2 | Browse the whole catalog without typing, efficiently | The picker opens on Suggested, Popular, the field's wine or coffee regions, multi-country regions and every country A–Z with how many places it holds. A chevron opens a country: the whole country, its regions, wine and coffee regions and every subdivision A–Z. Territories' subdivisions are listed at the end. Every one of the 4,797 places is reachable without typing (tested). A windowed list mounts only the rows near the screen (fewer than 40 of 250+ at the top level, tested). `lib/geo/browse.ts`, `components/geo/WindowedList.tsx` |
+| 3 | Mark approximated boundaries on the globe itself | Approximate areas (Bordeaux as Gironde, Burgundy, Champagne, Alsace, Rioja, Sumatra, Java, Sulawesi, Yirgacheffe as its woreda) are drawn **hatched** in the shader. A chip on the globe reads "Hatched: approximate area · Bordeaux, …". The list rows, the caption and the details sheet say it too. A subdivision that is also completed exactly (Gironde itself) is drawn solid. Places without a boundary stay unshaded, and the text now says their country is not shaded in their place. |
+| 4 | Passport and My World classify alike | One reader per field (`achievements/normalize.ts`) now understands every label the selector saves: "Tuscany, Italy" is Italian cuisine, and "Cauca (Department), Colombia" is Colombia. A multi-country region ("Middle East") counts as **regional**, never as a country and no longer as "unclear". My World counts countries with exactly that reader on exactly the same records, so Countries visited, Around the World and Bean Explorer match My World. A test checks all 4,797 catalog labels give the same country both ways for each field, and that multi-country regions never raise Countries visited. Territories (American Samoa, Northern Cyprus…) are not countries. The meanings stay separate: Travel is where you went, Cuisines where the food is from, Coffee where it grew, Wines where it was made. |
+| 5 | Better AI suggestions, abstaining when unsure (still off) | The model must cite the item's own words and list any alternative it considered. The app accepts an answer only if: the model is confident and lists no alternative; the evidence is really in what was sent and is more than a grape, product or venue word; the place is exactly in the catalog (no fuzzy matching); and the kind fits the field (a multi-country region only for a cuisine). It is still only a suggestion, never written over a value. `lib/geo/aiValidate.ts`; 21 tests. `VITE_GEO_AI` is unset and the function is not deployed. |
+| 6 | Backfill hardened | Each write is a conditional, atomic upsert, so a value the person saves concurrently always wins. Items are skipped as **stale** if renamed since they were classified (name fingerprint) or if their details were saved after the snapshot (even to clear the field). Each write records the row version it produced; revert removes a value only if the row is untouched since, so a later choice, even of the same value, stays. Plans from another classifier version or older than 7 days are refused. Tested on PGlite (23) and in **real two-connection races on Postgres 16** (4). |
+| 7 | Owner-only dry run from the protected backup | `scripts/geo/owner-dry-run-from-backup.sh` restores the backup into a throwaway local Postgres. It exports **only the owner's** eligible items in a read-only session (owner id read from a file in the protected folder), runs the rules-only dry run (no AI, no network) and deletes the throwaway copy. Results are 0600 files in the protected folder; only counts are printed. Rehearsed end to end on a synthetic backup. |
+
+Not changed: tomorrow's approved migration artifacts (the Path A package and `supabase/migrations`), `supabase/config.toml`, PRs #29–36. Nothing was deployed, applied, backfilled or sent to an AI provider.
 
 ## What changed
 
@@ -158,16 +172,23 @@ Each item opens its list. Saved-only (wishlist) items are listed separately unde
 - Independent of the Path A package, and not in the release sequence.
 - Adds a private schema `afiyeat_geo` holding a run log and `apply_change` / `revert_run`.
 - **What it may write:**
-  - only fills empty, defined, visible fields;
+  - only fills empty, defined, visible fields, re-checked atomically at the moment of writing;
+  - skips items renamed since the dry run, or saved after the snapshot (`stale`);
   - processes each item's field once, ever;
-  - reverts exactly what it wrote, and keeps anything since changed by the person.
+  - reverts only rows untouched since the backfill (row version), so anything the person saved afterwards stays.
 - **Access:** no grants to `anon` or `authenticated`.
-- Tested on PGlite over every repository migration plus the release sequence (19 tests): applying, hiding, once-only, reverting, access, rollback, the read-only export query in BACKFILL.md, and the generated apply file.
-- `scripts/geo/backfill-dry-run.ts` (report, counts only) and `scripts/geo/backfill-apply-sql.ts` (turns approved proposals into one reviewable SQL file) are the tooling. Neither touches a database.
+- **Tests:**
+  - PGlite over every repository migration plus the release sequence (23 tests).
+  - Real two-connection races on Postgres 16: `supabase/tests/geo-backfill/run.sh` (4 races, plus the owner workflow end to end).
+- **Tooling** (none of it writes to a database):
+  - `scripts/geo/owner-dry-run-from-backup.sh` and `owner-dry-run.ts`: the owner-only dry run.
+  - `scripts/geo/export-owner-eligible.sql`: read-only, owner-only export.
+  - `scripts/geo/backfill-dry-run.ts`: counts-only report.
+  - `scripts/geo/backfill-apply-sql.ts`: turns approved proposals into one reviewable SQL file and refuses stale plans.
 - Only needed if the owner wants existing items backfilled. See [BACKFILL.md](BACKFILL.md).
 
 **2. `supabase/functions/classify-geography/index.ts`**
-- The AI fallback; optional.
+- The AI fallback; optional. CP26.1: the model must cite the item's words and list alternatives; the function passes an answer on only when it is confident, cited and unique. The app re-checks everything (`lib/geo/aiValidate.ts`).
 - Uses the existing `LOVABLE_API_KEY` and the existing `ai_scan_try_consume` daily allowance (20 per user, shared with recipe scans).
 - Deploying it later would need:
   - a per-function Lovable request;
@@ -178,26 +199,32 @@ Each item opens its list. Saved-only (wishlist) items are listed separately unde
 ## Evidence
 
 **Tests**
-- `npm test`: 109 files, 1733 tests passed (+4 files and +41 tests for CP26).
-- `npm run typecheck`, lint (0 errors; no warnings in CP26 files), `npm run build` and `npm run build:demo` pass.
-- `npm run globe:check`: 59 of 59 checks passed. The width check was updated for the deliberately narrower inline globe.
+- `npm test`: 114 files, 1782 tests passed, 5 skipped (the real-Postgres cases, run separately below). CP26.1 adds 49 tests.
+- Real Postgres 16 (`PG_BIN=/usr/lib/postgresql/16/bin supabase/tests/geo-backfill/run.sh`): 4 of 4 races and 5 of 5 owner dry-run checks pass, and the backup workflow passes end to end (owner only).
+- `npm run typecheck`, lint (0 errors; no warnings in changed files), `npm run build` and `npm run build:demo` pass.
+- `npm run globe:check`: 59 of 59 checks passed.
 - CP26 test files:
   - `tests/cp26GeoClassify.test.ts`: catalog, search, the brief's examples, and the never-invent and never-overwrite rules.
-  - `tests/cp26GeoWorld.test.ts`: per-preset and per-list maps, regional shading, groups, no-boundary places, counts without duplication, completed vs saved-only, and tap resolution.
+  - `tests/cp26GeoBrowse.test.tsx` (CP26.1): every place reachable without typing; windowed rendering; drilling into a country.
+  - `tests/cp26GeoWorld.test.ts`: per-preset and per-list maps, regional shading, groups, no-boundary places, counts without duplication, completed vs saved-only, tap resolution, and Passport, badges and My World agreeing.
+  - `tests/cp26GeoConsistency.test.ts` (CP26.1): all catalog labels give the same country in Passport and My World, for each field; multi-country regions never inflate Countries visited.
+  - `tests/cp26GeoAi.test.ts` (CP26.1): AI answers accepted or refused, privacy of the payload, and the switch being off.
   - `tests/cp26BackfillDryRun.test.ts`: report counts, no names in the report, and AI estimate.
-  - `tests/cp26GeoBackfill.db.test.ts`: the SQL proposal, the export query and the generated apply file.
+  - `tests/cp26GeoBackfill.db.test.ts`: the SQL proposal (stale, races simulated, revert with later choices), the owner-only export and the generated apply file.
+  - `tests/cp26GeoBackfill.pg.test.ts` and `tests/cp26OwnerDryRun.test.ts` (CP26.1): real races, and the owner dry run's guards and end-to-end run.
 - Updated tests: `tests/restaurantCuisine.test.tsx` (the cuisine picker) and `tests/globeCanvas.test.tsx`.
 
 **Demo screenshots** (`npm run build:demo`, synthetic data, 390 px)
 
 | | |
 |---|---|
-| [Wines: Tuscany, Bordeaux, Rioja, Burgundy](1-wines-tuscany-bordeaux-rioja.png) | [Cuisines: Middle East and Tuscany](2-cuisines-middle-east-tuscany.png) |
+| [Wines: Tuscany solid; Bordeaux, Rioja, Burgundy hatched as approximate](1-wines-tuscany-bordeaux-rioja.png) | [Cuisines: Middle East and Tuscany](2-cuisines-middle-east-tuscany.png) |
 | [Travel: California only](3-travel-california-only.png) | [Coffee: Yirgacheffe only](4-coffee-yirgacheffe.png) |
 | [All places list](5-places-list.png) | [Tuscany details on tap](6-tuscany-details.png) |
 | [Napa Valley: no map boundary](7-napa-no-boundary.png) | [One list's own map](8-wines-one-list.png) |
 | [Origin suggestion from the coffee's name](9-coffee-origin-suggestion.png) | [Picker: subdivision search](10-geo-picker-search.png) |
-| [Picker: multi-country region](11-geo-picker-region.png) | |
+| [Picker: multi-country region](11-geo-picker-region.png) | [Picker: browsing countries A–Z without typing](12-geo-browse-scroll.png) |
+| [Picker: one country opened (Colombia)](13-geo-browse-country.png) | |
 
 **Synthetic dry run:** [dry-run-synthetic/report.md](dry-run-synthetic/report.md), covering 42 eligible items:
 
@@ -210,7 +237,7 @@ Each item opens its list. Saved-only (wishlist) items are listed separately unde
 
 ## Known limitations
 - **Boundaries:**
-  - **Approximations:** Bordeaux, Burgundy, Champagne, Alsace and Rioja are shown as their departments or province, and Sumatra, Java and Sulawesi as their provinces. Each says so in its details.
+  - **Approximations:** Bordeaux, Burgundy, Champagne, Alsace and Rioja are shown as their departments or province, Sumatra, Java and Sulawesi as their provinces, and Yirgacheffe as its woreda. They are drawn hatched on the globe, with a chip on the globe, and each says so in its details.
   - **No boundary:** many wine and coffee regions, and Napa or Sonoma as counties, have no licensed boundary in the bundled data. They are listed but not shaded.
   - Natural Earth names and borders are its own, at 1:10m.
 - **Travel autofill is deliberately conservative:**
@@ -218,8 +245,10 @@ Each item opens its list. Saved-only (wishlist) items are listed separately unde
   - it does not guess from city names or from a subdivision buried in longer text.
 - **Memory:** showing a region loads one more 4096×2048 ID texture, about 16 MB on the GPU and 16 MB of CPU pick data. This happens only while regions are shown; country-only views are unchanged.
 - **Typed text:** "Use as written" stores unmapped text. It is kept, but won't appear on My World.
-- **AI fallback:** proposal only; not deployed and off.
-- **Production dry run:** not run. It needs approval to export item names to the protected local folder (see BACKFILL.md).
+- **AI fallback:** proposal only; not deployed and off. Its stricter checks are tested against recorded answers, not a live model.
+- **Owner dry run:** ready, but not run on the real backup. The restore of a Lovable/Supabase dump into plain Postgres is rehearsed only with a synthetic `pg_dump`. The script stops if the tables it needs aren't restored.
+- **CP25 corrections:** not integrated; the list wasn't found (see the table above).
+- **Passport wording:** "N cuisines/origins are from a multi-country region" now replaces "couldn't be matched" for those values. Badge counts are unchanged for values that were already countries. A saved "Tuscany, Italy" or "Huila, Colombia" now counts its country, as My World always showed it.
 - **Real touch:** gestures were exercised by script in Chromium. Real WebKit touch needs the iPhone check below.
 
 ## iPhone acceptance checklist (next approved build)
@@ -234,6 +263,7 @@ Each item opens its list. Saved-only (wishlist) items are listed separately unde
    - "Sassicaia" suggests Tuscany, Italy.
    - "Pinot Noir" suggests nothing.
 4. **Travel:**
+   - Open Country without typing: scroll to Italy, tap its count, choose Tuscany. Scrolling stays smooth.
    - "Amalfi Coast" suggests Campania, Italy.
    - Search "huil" and see Huila, Colombia.
    - Search "middle" and see Middle East.
@@ -242,6 +272,8 @@ Each item opens its list. Saved-only (wishlist) items are listed separately unde
    - Import Apple Notes with suggestions ticked and unticked.
 6. **My World:**
    - Each of the four tabs shades only regions where expected: Tuscany, not all of Italy.
+   - Bordeaux, Burgundy and Rioja are hatched, with the "Hatched: approximate area" chip on the globe.
+   - Countries visited on My Passport equals the Travel tab's count; a "Middle East" trip doesn't add a country.
    - The list picker shows one list.
    - Napa shows "No map boundary".
 7. **Gestures:**
