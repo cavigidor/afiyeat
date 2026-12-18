@@ -10,6 +10,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Bone, StaleNotice } from '@/components/loading/LoadStates';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
+import { useGeoCatalog } from '@/hooks/useGeoCatalog';
+import { GEO_KEY_BY_PRESET, suggestPlace } from '@/lib/geo/classify';
 import { fetchAddDestinations } from '@/lib/addDestinations';
 import { MORE_PRESETS, V2_PRESETS, type ListPresetDef } from '@/lib/listPresets';
 import { compatibleDestinations, presetByKey } from '@/lib/quickSave';
@@ -201,6 +203,22 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
   };
   const remove = (key: string) => setRows((rs) => markDuplicates(rs.filter((r) => r.key !== key), existing));
   const chosen = rows.filter((r) => r.selected && r.name.trim());
+  // CP26: a place for each row whose name names one (Cuisine, Origin, Region or Country). Shown in the
+  // review and added only for rows the person leaves ticked; untick to leave a row's place empty.
+  const geoKey = preset ? GEO_KEY_BY_PRESET[preset.key] : undefined;
+  const geoCat = useGeoCatalog(!!geoKey);
+  const [geoDeclined, setGeoDeclined] = useState<Set<string>>(new Set());
+  const geoFor = useMemo(() => {
+    const out = new Map<string, { label: string; reason: string }>();
+    if (!geoCat || !preset || !geoKey) return out;
+    for (const r of rows) {
+      const s = suggestPlace(geoCat, { preset: preset.key, name: r.name, values: {} });
+      if (s) out.set(r.key, { label: s.place.label, reason: s.reason });
+    }
+    return out;
+  }, [geoCat, preset, geoKey, rows]);
+  const geoAccepted = (key: string) => (geoFor.has(key) && !geoDeclined.has(key) ? geoFor.get(key)!.label : undefined);
+  const geoFieldName = preset ? ({ restaurants: 'Cuisine', coffee_beans: 'Origin', wines: 'Region', travel: 'Country or region' } as Record<string, string>)[preset.key] : undefined;
   const checkedCount = chosen.filter((r) => r.checked).length;
   const doneOk = !doneConfirmed || !!doneId;
   const canImport = !!preset && !!dest && !!wishId && chosen.length > 0 && doneOk && !destInfo.isLoading && (destKey !== 'new' || !!(newName.trim() || preset.suggestedName));
@@ -251,6 +269,7 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
       outcome: 'pending',
       // CP15: fixed now, so a retry can tell whether an uncertain earlier write landed.
       rowId: newId(),
+      ...(geoAccepted(r.key) ? { geo: geoAccepted(r.key) } : {}),
     }));
     void execute({ createdListId: run?.createdListId ?? null, jobs });
   };
@@ -422,6 +441,18 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
+                      {geoFor.has(r.key) && geoFieldName && (
+                        <label className="mt-1 flex items-center gap-2 pl-7 text-xs" data-testid="import-geo">
+                          <input
+                            type="checkbox"
+                            checked={!geoDeclined.has(r.key)}
+                            onChange={(e) => setGeoDeclined((d) => { const n = new Set(d); if (e.target.checked) n.delete(r.key); else n.add(r.key); return n; })}
+                            aria-label={`Add ${geoFieldName}: ${geoFor.get(r.key)!.label} to ${r.name}`}
+                            className="h-4 w-4 accent-[hsl(var(--primary))]"
+                          />
+                          <span>🌍 {geoFieldName}: {geoFor.get(r.key)!.label} <span className="text-muted-foreground">· suggested from the name</span></span>
+                        </label>
+                      )}
                       {(r.checked !== null || r.address || r.note || r.duplicate) && (
                         <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 pl-7 type-caption">
                           {r.checked === true && <span>☑ ticked</span>}

@@ -8,6 +8,11 @@
 //   tLand    anti-aliased land mask (lakes are water)
 //   tIds     country id per pixel, R + G·256 (fetched exactly, never filtered)
 //   tPalette 1 texel per id: RGB highlight colour, A strength (0 = not highlighted)
+//   tAdm     CP26: subdivision id per pixel (states, provinces...), same layout as tIds; loaded only when a
+//            region is highlighted or selected (uAdmReady)
+//   tAdmPalette / tAdmSel  1 texel per subdivision id (512 per row): highlight, and selection (R) /
+//                          approximate area (G, drawn hatched)
+//   tSel     1 texel per country id: selection (a multi-country region selects several countries)
 // Highlighting only changes the colour under the light: elevation, normals, shadows and coastlines are
 // untouched, so mountains stay visible inside highlighted countries.
 
@@ -46,6 +51,12 @@ uniform sampler2D tElev;
 uniform sampler2D tLand;
 uniform sampler2D tIds;
 uniform sampler2D tPalette;
+uniform sampler2D tAdm;
+uniform sampler2D tAdmPalette;
+uniform sampler2D tAdmSel;
+uniform sampler2D tSel;
+uniform float uAdmReady;
+uniform float uAnySelected;
 uniform vec2 uIdSize;
 uniform vec2 uShadowTexel;
 uniform float uSelected;
@@ -72,6 +83,27 @@ float idAtTexel(vec2 p) {
 float idAt(vec2 uv) { return idAtTexel(floor(uv * uIdSize)); }
 vec4 paletteAt(float id) {
   return texelFetch(tPalette, ivec2(int(mod(id, 512.0)), int(id / 512.0)), 0);
+}
+float admAtTexel(vec2 p) {
+  if (uAdmReady < 0.5) return 0.0;
+  p.x = mod(p.x, uIdSize.x);
+  p.y = clamp(p.y, 0.0, uIdSize.y - 1.0);
+  vec4 c = texelFetch(tAdm, ivec2(p), 0);
+  return floor(c.r * 255.0 + 0.5) + 256.0 * floor(c.g * 255.0 + 0.5);
+}
+float admAt(vec2 uv) { return admAtTexel(floor(uv * uIdSize)); }
+vec4 admPaletteAt(float id) {
+  return texelFetch(tAdmPalette, ivec2(int(mod(id, 512.0)), int(id / 512.0)), 0);
+}
+float selAt(float id, float adm) {
+  float c = texelFetch(tSel, ivec2(int(mod(id, 512.0)), 0), 0).r;
+  float a = uAdmReady > 0.5 ? texelFetch(tAdmSel, ivec2(int(mod(adm, 512.0)), int(adm / 512.0)), 0).r : 0.0;
+  return max(c, a);
+}
+float selAtUv(vec2 uv) { return selAt(idAt(uv), admAt(uv)); }
+// CP26.1: 1 where a highlighted subdivision stands in for an approximate area (Bordeaux shown as Gironde).
+float approxAt(float adm) {
+  return uAdmReady > 0.5 ? texelFetch(tAdmSel, ivec2(int(mod(adm, 512.0)), int(adm / 512.0)), 0).g : 0.0;
 }
 
 void main() {
@@ -120,6 +152,18 @@ void main() {
   float id3 = idAtTexel(b0 + vec2(1.0, 1.0));
   vec4 k = vec4((1.0 - fr.x) * (1.0 - fr.y), fr.x * (1.0 - fr.y), (1.0 - fr.x) * fr.y, fr.x * fr.y);
   vec4 p0 = paletteAt(id0), p1 = paletteAt(id1), p2 = paletteAt(id2), p3 = paletteAt(id3);
+  // CP26: a highlighted subdivision (Tuscany) tints exactly its own pixels; a country or a multi-country
+  // region tints whole countries. A texel tinted by both counts once (the larger weight), never twice.
+  float a0 = admAtTexel(b0), a1 = admAtTexel(b0 + vec2(1.0, 0.0)), a2 = admAtTexel(b0 + vec2(0.0, 1.0)), a3 = admAtTexel(b0 + vec2(1.0, 1.0));
+  vec4 q0 = admPaletteAt(a0), q1 = admPaletteAt(a1), q2 = admPaletteAt(a2), q3 = admPaletteAt(a3);
+  if (uAdmReady < 0.5) { q0 = vec4(0.0); q1 = vec4(0.0); q2 = vec4(0.0); q3 = vec4(0.0); }
+  // Approximate areas are hatched, so the globe itself shows the shading is not the region's own boundary.
+  // Only where the subdivision's tint is the one shown (a completed country over it is exact).
+  vec4 ap = vec4(
+    p0.a >= q0.a ? 0.0 : approxAt(a0), p1.a >= q1.a ? 0.0 : approxAt(a1),
+    p2.a >= q2.a ? 0.0 : approxAt(a2), p3.a >= q3.a ? 0.0 : approxAt(a3));
+  float approx = dot(k, ap);
+  p0 = p0.a >= q0.a ? p0 : q0; p1 = p1.a >= q1.a ? p1 : q1; p2 = p2.a >= q2.a ? p2 : q2; p3 = p3.a >= q3.a ? p3 : q3;
   float wRaw = dot(k, vec4(p0.a, p1.a, p2.a, p3.a));
   vec3 tint = wRaw > 0.0 ? (p0.rgb * p0.a * k.x + p1.rgb * p1.a * k.y + p2.rgb * p2.a * k.z + p3.rgb * p3.a * k.w) / wRaw : vec3(0.0);
   float aa = clamp(fwidth(pt.x) * 0.5, 0.02, 0.5);
@@ -127,18 +171,19 @@ void main() {
   float landLum = dot(landCol, vec3(0.299, 0.587, 0.114));
   vec3 tinted = mix(tint * (0.8 + 0.6 * (landLum - 0.8)) * 1.1, landCol, 0.12);
   tinted = mix(tinted, tinted + 0.10, smoothstep(0.55, 0.95, elev));
-  base = mix(base, tinted, w * land * uHighlight);
+  float hatch = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 12.0));
+  base = mix(base, tinted, w * land * uHighlight * (1.0 - 0.6 * approx * hatch));
 
   // Selection: a gentle lift inside and a fine ink outline at its edge - unlike the completed tint.
-  float sRaw = dot(k, vec4(float(id0 == uSelected), float(id1 == uSelected), float(id2 == uSelected), float(id3 == uSelected)));
+  float sRaw = dot(k, vec4(selAt(id0, a0), selAt(id1, a1), selAt(id2, a2), selAt(id3, a3)));
   float s = smoothstep(0.5 - aa, 0.5 + aa, sRaw);
-  if (uSelected > 0.0) {
+  if (uAnySelected > 0.0) {
     vec2 o = 1.5 / uIdSize;
     float ring = 0.0;
-    ring += float(idAt(vUv + vec2(o.x, 0.0)) == uSelected);
-    ring += float(idAt(vUv - vec2(o.x, 0.0)) == uSelected);
-    ring += float(idAt(vUv + vec2(0.0, o.y)) == uSelected);
-    ring += float(idAt(vUv - vec2(0.0, o.y)) == uSelected);
+    ring += step(0.5, selAtUv(vUv + vec2(o.x, 0.0)));
+    ring += step(0.5, selAtUv(vUv - vec2(o.x, 0.0)));
+    ring += step(0.5, selAtUv(vUv + vec2(0.0, o.y)));
+    ring += step(0.5, selAtUv(vUv - vec2(0.0, o.y)));
     // A fine line where the smoothed selection crosses its midpoint.
     float edge = 1.0 - smoothstep(0.0, aa * 2.0 + 0.08, abs(sRaw - 0.5));
     edge *= step(0.5, ring) * step(ring, 3.5) + step(0.01, sRaw) * step(sRaw, 0.99);

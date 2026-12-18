@@ -20,7 +20,7 @@ const set = (k: string, v: string | null) => { try { if (v === null) localStorag
 const handle = () => (window as unknown as { __afiyeatGlobe?: { current: GlobeHandle | null } }).__afiyeatGlobe?.current ?? null;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const DISTRIBUTIONS: Array<[WorldDistribution, string]> = [['empty', 'Empty'], ['limited', 'Limited'], ['substantial', 'Substantial'], ['incomplete', 'Incomplete data']];
+const DISTRIBUTIONS: Array<[WorldDistribution, string]> = [['empty', 'Empty'], ['limited', 'Limited'], ['substantial', 'Substantial'], ['incomplete', 'Incomplete data'], ['regional', 'Regions (CP26)']];
 const EDITS: Array<[string, PreviewEdit]> = [
   ['Visit Nairobi (Kenya)', { kind: 'complete', name: 'Nairobi' }],
   ['Cusco back to Planned (Peru)', { kind: 'uncomplete', name: 'Cusco' }],

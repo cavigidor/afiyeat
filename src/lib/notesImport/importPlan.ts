@@ -14,6 +14,7 @@ import { normalizeName, type ParsedRow } from './parse';
 import { isDoneStatus } from '@/lib/statusMeaning';
 import { readAllPages } from '@/lib/pagedRead';
 import { sameAddress } from '@/lib/duplicateRestaurant';
+import { applyGeo, geoTargetFor } from '@/lib/geo/applyGeo';
 
 // ---------------------------------------------------------------------------
 // Destinations
@@ -152,6 +153,10 @@ export interface ImportJob {
   rowId: string;
   /** A failure whose write may still have landed (no answer from the server). Resolved by rowId on retry. */
   uncertain?: boolean;
+  /** CP26: a place the person accepted in the review (Cuisine, Origin, Region or Country), written after the row. */
+  geo?: string;
+  /** CP26: the row was imported but its accepted place couldn't be added. */
+  geoFailed?: boolean;
 }
 
 export interface ImportRunState {
@@ -295,7 +300,17 @@ export async function runImport(state: ImportRunState, opts: RunOptions): Promis
         } catch (error) {
           result = { status: 'error', error };
         }
-        if (result.status === 'saved') { job.outcome = 'imported'; job.uncertain = false; }
+        if (result.status === 'saved') {
+          job.outcome = 'imported';
+          job.uncertain = false;
+          if (job.geo) {
+            // Accepted in the review; only into the empty field of the row just written. Never fails the row.
+            const target = dest.kind === 'restaurants'
+              ? await geoTargetFor({ kind: 'restaurants' }, job.rowId, 'restaurants')
+              : await geoTargetFor({ kind: 'custom', listId: custom!.list.id, listIcon: custom!.list.icon }, job.rowId);
+            job.geoFailed = !(target && (await applyGeo(userId, target, job.geo).catch(() => false)));
+          }
+        }
         else if (result.status === 'duplicate') {
           // A match might be our own earlier write that landed after the check above: ask by id.
           const ours = job.uncertain ? await rowIsOurs(job) : false;

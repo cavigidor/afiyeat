@@ -133,10 +133,13 @@ class Search {
     setTimeout(() => cb(null, { places }), 150);
   }
 }
-// CP25: a tapped point of interest's details, looked up by Place ID (demo places only).
+// CP25: a place looked up by Place ID or, as MapKit JS documents, by a tapped MapFeatureAnnotation
+// (demo places only; a feature annotation is matched by its title).
 class PlaceLookup {
-  async getPlace(id: string) {
-    const p = DEMO_PLACES.find((d) => d.id === id);
+  async getPlace(idOrAnnotation: string | { title?: string }) {
+    const p = typeof idOrAnnotation === 'string'
+      ? DEMO_PLACES.find((d) => d.id === idOrAnnotation)
+      : DEMO_PLACES.find((d) => d.name === idOrAnnotation?.title);
     if (!p) throw new Error('not found');
     return asPlace(p);
   }

@@ -3,7 +3,7 @@
 // (lib/globe/world.ts) CP22B will use with real, owner-scoped data. Demo builds only.
 import type { AchievementData, ItemRow } from '@/lib/achievements/compute';
 
-export type WorldDistribution = 'empty' | 'limited' | 'substantial' | 'incomplete';
+export type WorldDistribution = 'empty' | 'limited' | 'substantial' | 'incomplete' | 'regional';
 
 type Spec = { name: string; done: boolean; field?: string; address?: string };
 
@@ -12,9 +12,12 @@ const LISTS = [
   { id: 'syn-food', icon: '🍽️', name: 'Restaurants (synthetic)', statuses: ['Want to Go', 'Been'] },
   { id: 'syn-coffee', icon: '🫘', name: 'Coffee (synthetic)', statuses: ['Want to Try', 'Tried'] },
   { id: 'syn-food-2', icon: '🍽️', name: 'Date nights (synthetic)', statuses: ['Want to Go', 'Been'] },
+  // CP26: wines, for regional highlighting (synthetic).
+  { id: 'syn-wine', icon: '🍷', name: 'Cellar (synthetic)', statuses: ['Want to Try', 'Tried'] },
+  { id: 'syn-wine-2', icon: '🍷', name: 'Wish list (synthetic)', statuses: ['Want to Try', 'Tried'] },
 ] as const;
 
-const FIELD: Record<string, string> = { 'syn-travel': 'c_country', 'syn-food': 'c_cuisine', 'syn-food-2': 'c_cuisine', 'syn-coffee': 'c_origin' };
+const FIELD: Record<string, string> = { 'syn-travel': 'c_country', 'syn-food': 'c_cuisine', 'syn-food-2': 'c_cuisine', 'syn-coffee': 'c_origin', 'syn-wine': 'c_region', 'syn-wine-2': 'c_region' };
 
 const T = (name: string, country: string | undefined, done = true): Spec => ({ name, done, field: country });
 
@@ -60,6 +63,21 @@ const TRAVEL_INCOMPLETE: Spec[] = [...TRAVEL_LIMITED, T('Somewhere sunny', undef
 const FOOD_INCOMPLETE: Spec[] = [...FOOD_LIMITED, C('Fusion Lab', 'Asian fusion'), C('Medi', 'Mediterranean'), C('No cuisine yet', undefined), C('Sushi Kaz', 'Japanese', true, 'Chicago, IL')];
 const COFFEE_INCOMPLETE: Spec[] = [...COFFEE_LIMITED, B('House Blend', 'Ethiopia & Kenya'), B('Mystery Bag', undefined), B('Espresso No. 5', 'Various')];
 
+// CP26: places below and above country level - regions, wine and coffee regions, multi-country regions.
+const TRAVEL_REGIONAL: Spec[] = [
+  T('Florence and Chianti', 'Tuscany, Italy'), T('Positano', 'Campania, Italy'), T('Big Sur', 'California, United States'),
+  T('Kyoto', 'Japan'), T('Lisbon', 'Portugal'), T('Scandinavia rail trip', 'Scandinavia'), T('Bali', 'Bali, Indonesia', false),
+];
+const FOOD_REGIONAL: Spec[] = [
+  C('Trattoria Toscana', 'Tuscany, Italy'), C('Zaytoon', 'Middle East'), C('Chengdu Taste', 'Sichuan, China'), C('Sushi Kaz', 'Japan'),
+  C('Anatolia Grill', 'Türkiye'), C('Levant Bakery', 'Levant', false),
+];
+const FOOD_REGIONAL_2: Spec[] = [C('Osteria Lupa', 'Italy'), C('Bistro Lune', 'France', false)];
+const COFFEE_REGIONAL: Spec[] = [B('Yirgacheffe Natural', 'Yirgacheffe, Ethiopia', true, 'Roasted in Portland'), B('Huila Washed', 'Huila, Colombia'), B('Colombia Supremo', 'Colombia'), B('Kona Extra Fancy', 'Kona, United States', false)];
+const W = (name: string, region: string | undefined, done = true): Spec => ({ name, done, field: region });
+const WINE_REGIONAL: Spec[] = [W('Sassicaia 2019', 'Tuscany, Italy'), W('Château Margaux 2015', 'Bordeaux, France'), W('Rioja Reserva', 'Rioja, Spain'), W('Opus One', 'Napa Valley, United States'), W('Barolo', 'Piedmont, Italy', false), W('House Pinot Noir', undefined)];
+const WINE_REGIONAL_2: Spec[] = [W('Champagne Brut', 'Champagne, France', false), W('Chablis', 'Burgundy, France')];
+
 function build(sets: Record<string, Spec[]>): AchievementData {
   const statuses = LISTS.flatMap((l) => l.statuses.map((s, i) => ({ id: `${l.id}-s${i}`, list_id: l.id, name: s })));
   const items: ItemRow[] = [];
@@ -84,6 +102,7 @@ export function syntheticWorldData(d: WorldDistribution): AchievementData {
   switch (d) {
     case 'empty': return build({});
     case 'limited': return build({ 'syn-travel': TRAVEL_LIMITED, 'syn-food': FOOD_LIMITED, 'syn-coffee': COFFEE_LIMITED });
+    case 'regional': return build({ 'syn-travel': TRAVEL_REGIONAL, 'syn-food': FOOD_REGIONAL, 'syn-food-2': FOOD_REGIONAL_2, 'syn-coffee': COFFEE_REGIONAL, 'syn-wine': WINE_REGIONAL, 'syn-wine-2': WINE_REGIONAL_2 });
     case 'incomplete': return build({ 'syn-travel': TRAVEL_INCOMPLETE, 'syn-food': FOOD_INCOMPLETE.slice(0, -1), 'syn-food-2': FOOD_INCOMPLETE.slice(-1), 'syn-coffee': COFFEE_INCOMPLETE });
     default: return build({ 'syn-travel': TRAVEL_SUBSTANTIAL, 'syn-food': FOOD_SUBSTANTIAL, 'syn-coffee': COFFEE_SUBSTANTIAL });
   }

@@ -1,0 +1,66 @@
+{
+ "totals": {
+  "eligible": 42,
+  "existing": 5,
+  "existingMapped": 4,
+  "proposed": 24,
+  "ambiguous": 2,
+  "unresolved": 11
+ },
+ "byPreset": {
+  "restaurants": {
+   "eligible": 12,
+   "existing": 2,
+   "existingMapped": 1,
+   "proposed": 6,
+   "ambiguous": 1,
+   "unresolved": 3
+  },
+  "coffee_beans": {
+   "eligible": 9,
+   "existing": 1,
+   "existingMapped": 1,
+   "proposed": 4,
+   "ambiguous": 1,
+   "unresolved": 3
+  },
+  "wines": {
+   "eligible": 11,
+   "existing": 1,
+   "existingMapped": 1,
+   "proposed": 7,
+   "ambiguous": 0,
+   "unresolved": 3
+  },
+  "travel": {
+   "eligible": 10,
+   "existing": 1,
+   "existingMapped": 1,
+   "proposed": 7,
+   "ambiguous": 0,
+   "unresolved": 2
+  }
+ },
+ "accounts": {
+  "eligible": 3,
+  "withProposals": 3
+ },
+ "ai": [
+  {
+   "model": "google/gemini-2.5-flash",
+   "requests": 13,
+   "inputTokens": 8060,
+   "outputTokens": 780,
+   "usd": 0.0044
+  },
+  {
+   "model": "google/gemini-2.5-flash-lite",
+   "requests": 13,
+   "inputTokens": 8060,
+   "outputTokens": 780,
+   "usd": 0.0011
+  }
+ ],
+ "classifier": "cp26.1-rules-2",
+ "snapshotAt": "2026-12-18T12:00:00.000Z"
+}

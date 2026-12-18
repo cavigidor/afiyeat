@@ -69,9 +69,10 @@ describe('Explore map (CP25)', () => {
   const setup = (extra: Record<string, unknown> = {}) => {
     const onSelect = vi.fn();
     const onFeatureSelect = vi.fn();
+    const onFeatureDeselect = vi.fn();
     const controllerRef = { current: null as any };
-    const view = render(<PlaceMap points={pins} rotatable onSelect={onSelect} onFeatureSelect={onFeatureSelect} controllerRef={controllerRef} fit="none" {...extra} />);
-    return { onSelect, onFeatureSelect, controllerRef, view };
+    const view = render(<PlaceMap points={pins} rotatable onSelect={onSelect} onFeatureSelect={onFeatureSelect} onFeatureDeselect={onFeatureDeselect} controllerRef={controllerRef} fit="none" {...extra} />);
+    return { onSelect, onFeatureSelect, onFeatureDeselect, controllerRef, view };
   };
 
   it('can be turned; Apple points of interest are selectable without Apple\'s own place card', async () => {
@@ -101,8 +102,8 @@ describe('Explore map (CP25)', () => {
     expect(screen.queryByRole('button', { name: 'Reset map to north' })).toBeNull();
   });
 
-  it('our pins still select by id; a tapped Apple point of interest reports its Place ID, name, coordinate and category', async () => {
-    const { onSelect, onFeatureSelect } = setup();
+  it('our pins still select by id; a tapped Apple point of interest reports its name, coordinate, category and annotation - never the annotation id as a Place ID', async () => {
+    const { onSelect, onFeatureSelect, onFeatureDeselect } = setup();
     await waitFor(() => expect(ourPins(h.maps[0])).toHaveLength(1));
     const map = h.maps[0];
     act(() => map.emit('select', { annotation: ourPins(map)[0] }));
@@ -110,16 +111,23 @@ describe('Explore map (CP25)', () => {
     expect(onFeatureSelect).not.toHaveBeenCalled();
     const feature = { id: 'I63A1', title: 'Gallery Nine', coordinate: new Coordinate(41.905, -87.64), featureType: 'PointOfInterest', pointOfInterestCategory: 'Museum' };
     act(() => map.emit('select', { annotation: feature }));
-    expect(onFeatureSelect).toHaveBeenCalledWith({ appleId: 'I63A1', name: 'Gallery Nine', latitude: 41.905, longitude: -87.64, category: 'Museum' });
+    // The annotation's own id is not Apple's documented Place ID: the page resolves it with PlaceLookup.
+    expect(onFeatureSelect).toHaveBeenCalledWith({ appleId: null, name: 'Gallery Nine', latitude: 41.905, longitude: -87.64, category: 'Museum' }, feature);
     // Not points of interest, or nothing usable: ignored.
     onFeatureSelect.mockClear();
     act(() => map.emit('select', { annotation: { ...feature, featureType: 'Territory' } }));
     act(() => map.emit('select', { annotation: { ...feature, title: '' } }));
     act(() => map.emit('select', { annotation: { title: 'Your location', coordinate: feature.coordinate, data: { userLocation: true } } }));
     expect(onFeatureSelect).not.toHaveBeenCalled();
-    // No Place ID: still reported, with appleId null (the page decides it can't be saved).
-    act(() => map.emit('select', { annotation: { ...feature, id: null } }));
-    expect(onFeatureSelect).toHaveBeenCalledWith(expect.objectContaining({ appleId: null, name: 'Gallery Nine' }));
+    // No ID of its own: still reported, with the annotation, so the page can look it up.
+    const bare = { ...feature, id: null };
+    act(() => map.emit('select', { annotation: bare }));
+    expect(onFeatureSelect).toHaveBeenCalledWith(expect.objectContaining({ appleId: null, name: 'Gallery Nine' }), bare);
+    // Deselecting an Apple feature is reported (our pins and the location dot are not).
+    act(() => map.emit('deselect', { annotation: bare }));
+    act(() => map.emit('deselect', { annotation: ourPins(map)[0] }));
+    expect(onFeatureDeselect).toHaveBeenCalledTimes(1);
+    expect(onFeatureDeselect).toHaveBeenCalledWith(bare);
   });
 
   it('the page can clear the map selection', async () => {

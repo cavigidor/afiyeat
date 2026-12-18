@@ -49,6 +49,9 @@ vi.mock('@/components/globe/GlobeRenderer', () => {
     async setTerrain(t: { quality: string }) { this.terrain.push(t.quality); this.stats.quality = t.quality; }
     setHighlights() {}
     select() {}
+    // CP26: region highlights and multi-place selection.
+    setRegionHighlights() {}
+    setSelection() {}
     setInline() {}
     getView() { return { lon: 0, lat: 0, distance: 4 }; }
     dispose() { this.disposed = true; }

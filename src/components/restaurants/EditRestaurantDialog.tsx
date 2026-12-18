@@ -161,7 +161,7 @@ export function EditRestaurantDialog({ open, onOpenChange, restaurant, folders, 
               onImagesChange={() => { onSuccess(); }} onCount={setPhotoCount} />
           </>
         ) : null },
-        { id: 'cuisine', title: 'Cuisine', content: <CuisineField value={cuisine} onChange={setCuisine} /> },
+        { id: 'cuisine', title: 'Cuisine', content: <CuisineField value={cuisine} onChange={setCuisine} restaurantName={name} /> },
       ]}
     >
       <EditorFields

@@ -476,7 +476,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
       <PhotosPage existing={[]} previews={photoPreviews} bucket={dest.kind === 'shared' ? 'shared-list-images' : isRestaurants ? 'restaurant-images' : 'custom-list-images'}
         max={MAX_IMAGES_PER_ITEM} picker={photoPicker} onRemoveExisting={() => {}} onRemoveNew={removePhoto} />
     ) },
-    { id: 'cuisine', title: 'Cuisine', content: <CuisineField value={cuisine} onChange={setCuisine} /> },
+    { id: 'cuisine', title: 'Cuisine', content: <CuisineField value={cuisine} onChange={setCuisine} restaurantName={name} /> },
   ];
 
   const settingsProblem = dest.kind !== 'restaurants' && !statusesReady && !activeQuery.isFetching && (activeQuery.isError || statusesMissing)
