@@ -151,3 +151,30 @@ export async function areaName(region: MapRegion): Promise<string | null> {
     return null;
   }
 }
+
+/**
+ * One Apple place by its Place ID (CP25: a point of interest tapped on the map), for its address and
+ * category. Shown while the place is open and kept in memory only; saving still stores just the ID.
+ * Null when Apple has nothing for the ID or the lookup isn't available.
+ */
+export async function lookupApplePlace(id: string): Promise<MapPlace | null> {
+  const mk = await loadMapKit();
+  if (!mk.PlaceLookup) return null;
+  try {
+    const place = await new mk.PlaceLookup({ language: 'en' }).getPlace(id);
+    return toMapPlace(place);
+  } catch {
+    return null;
+  }
+}
+
+/** A point of interest the person tapped on the map itself (an Apple map feature, not one of our pins). */
+export interface MapFeature {
+  /** Apple Place ID, when Apple gives one for the feature. Only this may be stored. */
+  appleId: string | null;
+  name: string;
+  latitude: number;
+  longitude: number;
+  /** MapKit PointOfInterestCategory name, e.g. "Cafe". */
+  category: string | null;
+}

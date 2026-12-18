@@ -60,6 +60,10 @@ class FakeMap {
     this.container.style.backgroundImage =
       `linear-gradient(${major} 2px, transparent 2px), linear-gradient(90deg, ${major} 2px, transparent 2px), linear-gradient(${minor} 1px, transparent 1px), linear-gradient(90deg, ${minor} 1px, transparent 1px)`;
   }
+  // CP25: Explore can turn the map; the demo map stays north-up but answers the same calls.
+  rotation = 0;
+  selectedAnnotation: any = null;
+  setRotationAnimated(deg: number) { this.rotation = deg; this.emit('rotation-end', {}); }
   emit(name: string, e: any) { (this.listeners[name] ?? []).forEach((f) => f(e)); }
   addEventListener(name: string, f: (e: any) => void) { (this.listeners[name] ??= []).push(f); }
   removeEventListener(name: string, f: (e: any) => void) { this.listeners[name] = (this.listeners[name] ?? []).filter((x) => x !== f); }
@@ -129,13 +133,22 @@ class Search {
     setTimeout(() => cb(null, { places }), 150);
   }
 }
+// CP25: a tapped point of interest's details, looked up by Place ID (demo places only).
+class PlaceLookup {
+  async getPlace(id: string) {
+    const p = DEMO_PLACES.find((d) => d.id === id);
+    if (!p) throw new Error('not found');
+    return asPlace(p);
+  }
+}
 class Geocoder { reverseLookup(_c: Coordinate, cb: (e: any, d: any) => void) { setTimeout(() => cb(null, { results: [{ locality: 'Chicago' }] }), 50); } }
 const POI_NAMES = ['Restaurant', 'Cafe', 'Bakery', 'Store', 'Museum', 'Landmark', 'Park', 'Beach', 'NationalPark', 'NationalMonument', 'Castle', 'Fortress', 'Aquarium', 'Zoo', 'AmusementPark', 'Planetarium', 'Brewery', 'Winery', 'Distillery', 'Nightlife', 'Theater', 'MovieTheater', 'MusicVenue', 'Stadium', 'Fairground', 'Bowling', 'MiniGolf', 'GoKart', 'Golf', 'Hiking', 'Kayaking', 'RockClimbing', 'Skating', 'SkatePark', 'Skiing', 'Surfing', 'Swimming'];
 
 export function installFakeMapKit() {
   (window as any).mapkit = {
     Map: FakeMap, Annotation, Coordinate, CoordinateRegion, CoordinateSpan, Padding,
-    PointsOfInterestSearch, Search, Geocoder,
+    PointsOfInterestSearch, Search, Geocoder, PlaceLookup,
+    MapFeatureType: { PointOfInterest: 'PointOfInterest', Territory: 'Territory', PhysicalFeature: 'PhysicalFeature' },
     PointOfInterestCategory: Object.fromEntries(POI_NAMES.map((n) => [n, n])),
     PointOfInterestFilter: { including: (cats: string[]) => ({ cats }) },
     FeatureVisibility: { Hidden: 'hidden', Visible: 'visible', Adaptive: 'adaptive' },
