@@ -49,7 +49,10 @@ try {
   if (!process.argv.includes('--verify-only')) {
     if ((await sql`select to_regclass('public.official_collections') as relation`)[0].relation) throw Error('Expected fresh baseline');
 
-    const seq = [...readFileSync(path.join(repo, 'tests/releaseSequence.db.test.ts'), 'utf8').matchAll(/^\s+'([^']+\.sql)', \/\/ /gm)].map((m) => m[1]);
+    // The cumulative baseline is the rehearsed sequence up to 9d. Later steps (9d.1 onwards) are
+    // applied and verified by their own suites (release-fixes, cp24) on top of this one.
+    const all = [...readFileSync(path.join(repo, 'tests/releaseSequence.db.test.ts'), 'utf8').matchAll(/^\s+'([^']+\.sql)', \/\/ /gm)].map((m) => m[1]);
+    const seq = all.slice(0, all.indexOf('guest_browsing.sql') + 1);
     if (seq.length !== 14 || seq.at(-1) !== 'guest_browsing.sql') throw Error('Review release sequence');
     for (const f of seq) await sql.unsafe(readFileSync(path.join(repo, 'db/proposals', f), 'utf8')).simple();
     await sql`NOTIFY pgrst, 'reload schema'`;

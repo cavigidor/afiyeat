@@ -28,6 +28,7 @@ export const SEQUENCE = [
   'official_collections.sql', // 9b
   'shared_lists_v2.sql', // 9c (CP15.1)
   'guest_browsing.sql', // 9d (CP17)
+  'guest_browsing_rate_limit.sql', // 9d.1 (request limits and pause switch)
 ];
 
 const U = '7f000000-0000-4000-8000-000000000001';
@@ -105,6 +106,7 @@ describe('the complete sequence', () => {
          AND has_function_privilege('anon', p.oid, 'EXECUTE') ORDER BY 1`);
     expect(rows.map((r) => r.f)).toEqual([
       'afiyeat_guest.collection_impl', 'afiyeat_guest.collection_presets_impl', 'afiyeat_guest.collections_impl', 'afiyeat_guest.list_impl', 'afiyeat_guest.profile_impl', 'afiyeat_guest.search_profiles_impl',
+      'afiyeat_guest.take_guest_request', // 9d.1 request-limit gate (schema not exposed by the Data API)
       'public.guest_collection', 'public.guest_collection_presets', 'public.guest_collections', 'public.guest_list', 'public.guest_profile', 'public.guest_search_profiles',
     ]);
     expect(await as(null, () => q(`SELECT * FROM guest_collections()`))).toEqual([]);

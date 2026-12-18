@@ -46,7 +46,7 @@ const networkError = { message: 'TypeError: Failed to fetch', details: '', hint:
 export function createFakeSupabase() {
   const objects = new Map<string, Blob>(); // `${bucket}/${path}`
   const tables: Record<string, FakeRow[]> = { restaurant_images: [], custom_list_item_images: [] };
-  const calls: { op: string; bucket?: string; table?: string; path?: string; payload?: unknown }[] = [];
+  const calls: { op: string; bucket?: string; table?: string; path?: string; payload?: unknown; options?: Record<string, unknown> }[] = [];
   const state = {
     viewer: 'user-1',
     followers: new Set<string>(), // `${follower}->${owner}` accepted follows
@@ -77,8 +77,8 @@ export function createFakeSupabase() {
 
   const storage = {
     from: (bucket: string) => ({
-      upload: vi.fn(async (path: string, file: Blob) => {
-        calls.push({ op: 'upload', bucket, path });
+      upload: vi.fn(async (path: string, file: Blob, options?: Record<string, unknown>) => {
+        calls.push({ op: 'upload', bucket, path, ...(options ? { options } : {}) });
         const key = `${bucket}/${path}`;
         const mode = state.uploadPlan.shift();
         if (mode === 'rejected') {

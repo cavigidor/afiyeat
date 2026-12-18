@@ -4,6 +4,13 @@ import { supabase } from '@/integrations/supabase/client';
 const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
 const CACHE_BUFFER_MS = 5 * 60 * 1000;
 const SHARED_PHOTO_TTL = 60;
+/**
+ * Cache lifetime stored with each shared-list photo. Supabase's CDN can keep serving a signed URL's
+ * response for as long as the object's cache-control allows, even after the token expires
+ * (https://supabase.com/docs/guides/storage/cdn/smart-cdn). Matching it to the 60-second signature
+ * keeps a revoked member's old link from outliving the signature by more than about a minute.
+ */
+export const SHARED_PHOTO_CACHE_SECONDS = String(SHARED_PHOTO_TTL);
 let imageAccount: string | null = null;
 let accountGeneration = 0;
 
