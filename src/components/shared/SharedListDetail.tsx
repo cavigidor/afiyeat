@@ -9,7 +9,7 @@ import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useQueryClient } from '@tanstack/react-query';
 import { useQuery } from '@/lib/screenQuery';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronLeft, MoreHorizontal, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
+import { ChevronLeft, Map as MapIcon, MoreHorizontal, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ListDetailSkeleton, LoadFailure, RowsSkeleton } from '@/components/loading/LoadStates';
@@ -338,6 +338,12 @@ export function SharedListDetail({ listId, onBack, onDeleted }: SharedListDetail
               <DropdownMenuItem onClick={() => setCustomizeOpen(true)}>
                 <SlidersHorizontal className="mr-2 h-4 w-4" />Customize list
               </DropdownMenuItem>
+              {/* CP27: selects the whole (filtered) list for review; "Open in Google Maps" is then in the selection bar. */}
+              {list.show_location && (
+                <DropdownMenuItem disabled={!filteredItems.length} onClick={() => { setSheetItemId(null); setFocusedItemId(null); selection.startWithAll(); }}>
+                  <MapIcon className="mr-2 h-4 w-4" />Export to Google Maps
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => setDeleteListOpen(true)} className="text-destructive focus:text-destructive">
                 <Trash2 className="mr-2 h-4 w-4" />Delete shared list

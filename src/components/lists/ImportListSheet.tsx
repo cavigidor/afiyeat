@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useQuery } from '@/lib/screenQuery';
-import { ChevronLeft, ClipboardPaste, FileText, Trash2, TriangleAlert } from 'lucide-react';
+import { Check, ChevronLeft, ClipboardPaste, ExternalLink, FileText, Search, Trash2, TriangleAlert } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,17 +24,28 @@ import {
   runImport,
   suggestMapping,
   summarize,
+  summarizeExtras,
+  GOOGLE_LINK_MAX,
   type ImportDestination,
   type ImportJob,
   type ImportRunState,
   type ReviewRow,
 } from '@/lib/notesImport/importPlan';
+import { GoogleImportInput, type GoogleInput } from '@/components/lists/GoogleImportInput';
+import { ImportAppleMatch } from '@/components/lists/ImportAppleMatch';
 
 const PRESETS: ListPresetDef[] = [...V2_PRESETS, ...MORE_PRESETS];
+/** CP27: Google Maps lists hold places, so only list types for places on a map (not wines, beans or books). */
+/** CP27: a few names, then a count, for the result's link notes. */
+const linkNames = (jobs: { name: string }[]) => (jobs.length > 3 ? `${jobs.slice(0, 3).map((j) => j.name).join(', ')} and ${jobs.length - 3} more` : jobs.map((j) => j.name).join(', '));
+const PLACE_PRESETS: ListPresetDef[] = PRESETS.filter((p) => p.config.show_location);
+/** Rows drawn at once in a long Google review; search or filter to reach the rest (select all still covers them). */
+const SHOWN_ROWS = 300;
+export type ImportSource = 'notes' | 'google';
 const MAX_FILE_BYTES = 200_000;
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(16)}-0000-4000-8000-000000000000`;
 
-type Step = 'input' | 'review' | 'importing' | 'result';
+type Step = 'input' | 'lists' | 'review' | 'importing' | 'result';
 
 /** Read a chosen file on the device (never uploaded). */
 function readFileText(file: File): Promise<string> {
@@ -50,6 +61,8 @@ function readFileText(file: File): Promise<string> {
 interface ImportListSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** CP27: where the list comes from (Apple Notes by default; "Import from Google Maps" opens on Google). */
+  initialSource?: ImportSource;
 }
 
 /**
@@ -58,7 +71,7 @@ interface ImportListSheetProps {
  * Everything before "Import N items" happens on the phone; nothing is written until then. The note
  * itself is never uploaded or logged, and all of this is forgotten on close, sign-out or account switch.
  */
-export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
+export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }: ImportListSheetProps) {
   const { user } = useAuth();
   const uid = user?.id ?? null;
   const navigate = useNavigate();
@@ -82,6 +95,20 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
   const [interrupted, setInterrupted] = useState(false);
   const [checkFailed, setCheckFailed] = useState(false);
   const [stopping, setStopping] = useState(false);
+  // CP27: Google Maps import (everything here stays on the phone until "Import").
+  const [source, setSource] = useState<ImportSource>(initialSource);
+  const [google, setGoogle] = useState<GoogleInput | null>(null);
+  const [chosenLists, setChosenLists] = useState<Set<string>>(new Set());
+  const [listFilter, setListFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [bringNotes, setBringNotes] = useState(false);
+  const [keepLinks, setKeepLinks] = useState(true);
+  const [matchingKey, setMatchingKey] = useState<string | null>(null);
+  // CP27: how many of the shown rows are drawn; "Show more" reaches every one of them.
+  const [shownRows, setShownRows] = useState(SHOWN_ROWS);
+  const isGoogle = source === 'google';
+  const initialSourceRef = useRef(initialSource);
+  initialSourceRef.current = initialSource;
   const stopRequested = useRef(false);
   const busy = useRef(false);
   const newListId = useRef(newId());
@@ -93,8 +120,14 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
     setStep('input'); setText(''); setInputError(null); setParsed(null); setRows([]); setPresetKey(null); setChoosingPreset(false);
     setDestKey('new'); setNewName(''); setWishId(null); setDoneId(null); setDoneConfirmed(false);
     setProgress({ done: 0, total: 0 }); setRun(null); setListFailed(false); setInterrupted(false);
+    setSource(initialSourceRef.current); setGoogle(null); setChosenLists(new Set()); setListFilter('all'); setSearch('');
+    setBringNotes(false); setKeepLinks(true); setMatchingKey(null); setShownRows(SHOWN_ROWS);
     newListId.current = newId();
   };
+  // Opened from "Import from Google Maps": start on Google (only while nothing has been chosen yet).
+  useEffect(() => {
+    if (open && step === 'input' && !text && !google) setSource(initialSource);
+  }, [open, initialSource]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sign-out or another account: forget the note and anything in progress at once.
   useEffect(() => {
@@ -110,7 +143,11 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
   }, [open]);
 
   const preset = presetByKey(presetKey);
-  const suggested = useMemo(() => suggestPreset(parsed?.title ?? null), [parsed]);
+  const suggested = useMemo(() => {
+    const s = suggestPreset(parsed?.title ?? null);
+    return isGoogle && s && !PLACE_PRESETS.some((p) => p.key === s) ? null : s;
+  }, [parsed, isGoogle]);
+  const presetChoices = isGoogle ? PLACE_PRESETS : PRESETS;
 
   const destinations = useQuery({
     queryKey: ['import-destinations', uid],
@@ -131,9 +168,10 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
   }, [compatible, destKey, preset]);
 
   const destInfo = useQuery({
-    queryKey: ['import-destination-info', uid, presetKey, destKey],
+    queryKey: ['import-destination-info', uid, presetKey, destKey, isGoogle],
     queryFn: async () => {
-      const [statuses, existing] = await Promise.all([fetchDestinationStatuses(dest!), fetchExistingItems(dest!, uid!)]);
+      // CP27: a Google import also reads the places' kept Google Maps links, to recognise the same place.
+      const [statuses, existing] = await Promise.all([fetchDestinationStatuses(dest!), fetchExistingItems(dest!, uid!, null, { withLinks: isGoogle })]);
       return { statuses, existing };
     },
     enabled: open && !!uid && step === 'review' && !!dest,
@@ -192,6 +230,33 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
     setStep('review');
   };
 
+  // CP27: Google Maps lists read from Takeout (or pasted links).
+  const googleLoaded = (input: GoogleInput) => {
+    setGoogle(input);
+    const keys = new Set(input.lists.filter((l) => l.places.length).map((l) => l.key));
+    setChosenLists(keys);
+    if (input.lists.length === 1) reviewGoogle(input, keys);
+    else setStep('lists');
+  };
+  const reviewGoogle = (input: GoogleInput, keys: Set<string>) => {
+    const lists = input.lists.filter((l) => keys.has(l.key));
+    const parsedRows = lists.flatMap((l) => l.places).map((p, i) => ({
+      key: p.key, line: i + 1, kind: 'item' as const, name: p.name, address: null, checked: null,
+      link: p.link, sourceList: p.listName, sourceNote: p.note,
+    }));
+    if (!parsedRows.length) return;
+    const title = lists.length === 1 ? lists[0].name : null;
+    setParsed({ title, titleRow: null, rows: parsedRows, overflow: 0, truncated: false });
+    // Saved places are places to try: nothing is ever treated as visited unless the person says so below.
+    setRows(reviewRows(parsedRows, []));
+    setNewName(title ?? '');
+    setPresetKey(null);
+    setListFilter('all');
+    setSearch('');
+    setDoneConfirmed(false);
+    setStep('review');
+  };
+
   // ---------------------------------------------------------------------------
   // Review edits
   // ---------------------------------------------------------------------------
@@ -203,6 +268,22 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
   };
   const remove = (key: string) => setRows((rs) => markDuplicates(rs.filter((r) => r.key !== key), existing));
   const chosen = rows.filter((r) => r.selected && r.name.trim());
+  // CP27: search and filter a long Google review; "select all" acts on what's shown by them.
+  const visibleRows = useMemo(() => {
+    if (!isGoogle) return rows;
+    const q = search.trim().toLocaleLowerCase();
+    return rows.filter((r) => (listFilter === 'all' || r.sourceList === listFilter)
+      && (!q || r.name.toLocaleLowerCase().includes(q) || (r.sourceNote ?? '').toLocaleLowerCase().includes(q)));
+  }, [rows, isGoogle, search, listFilter]);
+  const setVisibleSelected = (selected: boolean) => {
+    const keys = new Set(visibleRows.map((r) => r.key));
+    setRows((rs) => markDuplicates(rs.map((r) => (keys.has(r.key) ? { ...r, selected, touched: true } : r)), existing));
+  };
+  const sourceLists = useMemo(() => [...new Set(rows.map((r) => r.sourceList).filter(Boolean))] as string[], [rows]);
+  const notesCount = chosen.filter((r) => r.sourceNote).length;
+  const linksCount = chosen.filter((r) => r.link).length;
+  const notesAllowed = dest?.kind === 'restaurants' ? true : dest?.kind === 'custom' ? !!dest.list.show_notes : !!preset?.config.show_notes;
+  const linksAllowed = !!dest && dest.kind !== 'restaurants';
   // CP26: a place for each row whose name names one (Cuisine, Origin, Region or Country). Shown in the
   // review and added only for rows the person leaves ticked; untick to leave a row's place empty.
   const geoKey = preset ? GEO_KEY_BY_PRESET[preset.key] : undefined;
@@ -264,8 +345,12 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
       key: r.key,
       name: r.name.trim(),
       address: r.address?.trim() || null,
-      // Ticked items go to the completed status only when the person confirmed that mapping.
-      statusId: r.checked && doneConfirmed && doneId ? doneId : wishId!,
+      // Ticked items go to the completed status only when the person confirmed that mapping. CP27: a place
+      // saved in Google Maps is a place to try unless the person said they've been to the selected places.
+      statusId: (isGoogle ? doneConfirmed : r.checked && doneConfirmed) && doneId ? doneId : wishId!,
+      ...(isGoogle && bringNotes && notesAllowed && r.sourceNote ? { notes: r.sourceNote } : {}),
+      ...(isGoogle && keepLinks && linksAllowed && r.link ? { googleLink: r.link } : {}),
+      ...(r.picked?.applePlaceId ? { picked: { applePlaceId: r.picked.applePlaceId, appleAddress: r.picked.appleAddress } } : {}),
       outcome: 'pending',
       // CP15: fixed now, so a retry can tell whether an uncertain earlier write landed.
       rowId: newId(),
@@ -276,6 +361,7 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
   const retryFailed = () => run && void execute(run);
 
   const summary = run ? summarize(run.jobs) : null;
+  const extras = run && isGoogle ? summarizeExtras(run.jobs) : null;
   const createdOrExistingListId = dest?.kind === 'custom' ? dest.list.id : run?.createdListId ?? null;
 
   // ---------------------------------------------------------------------------
@@ -287,7 +373,17 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
         {step === 'input' && (
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4" data-testid="import-input">
             <SheetTitle className="type-title">Import a list</SheetTitle>
-            <SheetDescription>Already have a list in Apple Notes? Bring it into Afiyeat.</SheetDescription>
+            <SheetDescription>{isGoogle ? 'Bring your saved places from Google Maps into Afiyeat.' : 'Already have a list in Apple Notes? Bring it into Afiyeat.'}</SheetDescription>
+            {/* CP27: where the list comes from. */}
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" role="radiogroup" aria-label="Import from">
+              {([['notes', 'Apple Notes'], ['google', 'Google Maps']] as const).map(([k, label]) => (
+                <button key={k} type="button" role="radio" aria-checked={source === k} onClick={() => { setSource(k); setInputError(null); }}
+                  className={cn('min-h-11 rounded-lg text-sm font-medium active-press', source === k ? 'bg-background shadow-sm' : 'text-muted-foreground')}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {isGoogle ? <GoogleImportInput onLoaded={googleLoaded} /> : <>
             <div className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
               <p className="font-medium text-foreground">From Apple Notes</p>
               <p className="mt-1">Open the note, select the list (or tap and hold, then Select All), tap Copy, then paste it below. Where your Notes app offers Share › Export as Markdown, you can choose that file instead.</p>
@@ -313,19 +409,63 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
             {text.length > MAX_INPUT_CHARS && <p className="text-xs text-muted-foreground">Only the first {MAX_INPUT_CHARS.toLocaleString()} characters will be read.</p>}
             {inputError && <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">{inputError}</p>}
             <Button className="h-12 w-full rounded-xl text-base font-semibold" onClick={review} disabled={!text.trim()}>Review</Button>
+            </>}
+          </div>
+        )}
+
+        {step === 'lists' && google && (
+          <div className="flex min-h-0 flex-1 flex-col" data-testid="import-google-lists">
+            <div className="flex items-center gap-2">
+              <button type="button" aria-label="Back" className="-ml-3 inline-flex h-11 w-11 items-center justify-center rounded-full active-press" onClick={() => setStep('input')}>
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <SheetTitle className="type-title">Choose lists</SheetTitle>
+            </div>
+            <SheetDescription>{google.lists.length} saved lists found. Choose which to review; you can pick single places next.</SheetDescription>
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-3 pt-2">
+              {google.notices.map((n) => <p key={n} className="rounded-xl bg-[hsl(var(--warning-surface))] px-3 py-2 text-xs">{n}</p>)}
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" className="h-11" onClick={() => setChosenLists(new Set(google.lists.filter((l) => l.places.length).map((l) => l.key)))}>Select all</Button>
+                <Button variant="ghost" size="sm" className="h-11" disabled={!chosenLists.size} onClick={() => setChosenLists(new Set())}>Deselect all</Button>
+              </div>
+              <ul className="space-y-1.5">
+                {google.lists.map((l) => (
+                  <li key={l.key}>
+                    <label className={cn('flex min-h-12 items-center gap-3 rounded-xl border px-3 py-2', !l.places.length && 'opacity-60')}>
+                      <input type="checkbox" className="h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" disabled={!l.places.length}
+                        checked={chosenLists.has(l.key)} aria-label={`Review ${l.name}`}
+                        onChange={(e) => setChosenLists((c) => { const n = new Set(c); if (e.target.checked) n.add(l.key); else n.delete(l.key); return n; })} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-sm font-medium">{l.name}</span>
+                        <span className="block type-caption">
+                          {l.places.length} {l.places.length === 1 ? 'place' : 'places'}
+                          {l.notPlaces > 0 ? ` · ${l.notPlaces} saved ${l.notPlaces === 1 ? 'item isn’t a place' : 'items aren’t places'} (not imported)` : ''}
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="shrink-0 border-t pb-[max(env(safe-area-inset-bottom),12px)] pt-3">
+              <Button className="h-12 w-full rounded-xl text-base font-semibold" disabled={!chosenLists.size} onClick={() => reviewGoogle(google, chosenLists)}>
+                Review {google.lists.filter((l) => chosenLists.has(l.key)).reduce((n, l) => n + l.places.length, 0)} places
+              </Button>
+            </div>
           </div>
         )}
 
         {step === 'review' && parsed && (
           <div className="flex min-h-0 flex-1 flex-col" data-testid="import-review">
             <div className="flex items-center gap-2">
-              <button type="button" aria-label="Back" className="-ml-3 inline-flex h-11 w-11 items-center justify-center rounded-full active-press" onClick={() => setStep('input')}>
+              <button type="button" aria-label="Back" className="-ml-3 inline-flex h-11 w-11 items-center justify-center rounded-full active-press" onClick={() => setStep(isGoogle && (google?.lists.length ?? 0) > 1 ? 'lists' : 'input')}>
                 <ChevronLeft className="h-5 w-5" />
               </button>
-              <SheetTitle className="type-title">Review {rows.length} {rows.length === 1 ? 'line' : 'lines'}</SheetTitle>
+              <SheetTitle className="type-title">Review {rows.length} {isGoogle ? (rows.length === 1 ? 'place' : 'places') : rows.length === 1 ? 'line' : 'lines'}</SheetTitle>
             </div>
             <SheetDescription className="sr-only">Choose a list type and destination, check the items, then import.</SheetDescription>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-3 pt-2">
+              {isGoogle && google?.lists.length === 1 && google.notices.map((n) => <p key={n} className="rounded-xl bg-[hsl(var(--warning-surface))] px-3 py-2 text-xs">{n}</p>)}
               {(parsed.overflow > 0 || parsed.truncated) && (
                 <p className="rounded-xl bg-[hsl(var(--warning-surface))] px-3 py-2 text-xs">
                   Only the first {MAX_ROWS} lines are shown{parsed.overflow > 0 ? ` (${parsed.overflow} more not included)` : ''}. Import the rest separately.
@@ -346,6 +486,7 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                   <p className="text-xs text-muted-foreground">“{parsed.title}” looks like {presetByKey(suggested)?.label}. Tap it to use it, or choose another.</p>
                 )}
                 {!suggested && !presetKey && <p className="text-xs text-muted-foreground">What kind of list is this?</p>}
+                {isGoogle && !presetKey && <p className="text-xs text-muted-foreground">Google Maps lists hold places, so only list types for places are offered.</p>}
                 {preset && !choosingPreset ? (
                   <div className="flex items-center gap-2">
                     <span className="flex items-center gap-1 rounded-full border border-primary bg-primary px-3 py-1 text-xs font-medium text-primary-foreground"><span aria-hidden>{preset.icon}</span>{preset.label}</span>
@@ -353,7 +494,7 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                   </div>
                 ) : (
                 <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="List type">
-                  {PRESETS.map((p) => (
+                  {presetChoices.map((p) => (
                     <button
                       key={p.key}
                       type="button"
@@ -407,7 +548,24 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                           {statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                         </select>
                       </label>
-                      {checkedCount > 0 && (
+                      {isGoogle && (
+                        <div className="space-y-1.5 rounded-xl border p-2.5" data-testid="import-google-done">
+                          <label className="flex min-h-11 items-center gap-2.5 text-sm">
+                            <input type="checkbox" className="h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" checked={doneConfirmed} onChange={(e) => setDoneConfirmed(e.target.checked)} aria-label="I've been to the selected places" />
+                            <span>I’ve been to the selected places</span>
+                          </label>
+                          {doneConfirmed && (
+                            <select className="h-11 w-full rounded-lg border border-input bg-card px-2 text-sm" value={doneId ?? ''} onChange={(e) => setDoneId(e.target.value || null)} aria-label="Status for places you've been to">
+                              {!doneId && <option value="">Choose the done status</option>}
+                              {statuses.filter((s) => s.id !== wishId).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                            </select>
+                          )}
+                          <p className="text-xs text-muted-foreground">{doneConfirmed
+                            ? 'No visit date is added. To keep places you haven’t been to as places to try, import them separately.'
+                            : 'Google Maps doesn’t say whether you’ve been, so these are imported as places to try.'}</p>
+                        </div>
+                      )}
+                      {!isGoogle && checkedCount > 0 && (
                         <div className="space-y-1.5 rounded-xl border p-2.5">
                           <label className="flex min-h-11 items-center gap-2.5 text-sm">
                             <input type="checkbox" className="h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" checked={doneConfirmed} onChange={(e) => setDoneConfirmed(e.target.checked)} aria-label="Mark ticked items as done" />
@@ -427,10 +585,58 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                 </section>
               )}
 
+              {isGoogle && preset && dest && (notesCount > 0 || linksCount > 0) && (
+                <section className="space-y-1.5" aria-label="From Google Maps" data-testid="import-google-options">
+                  <p className="text-sm font-medium">From Google Maps</p>
+                  {notesCount > 0 && (
+                    <label className="flex min-h-11 items-start gap-2.5 text-sm">
+                      <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" checked={bringNotes && notesAllowed} disabled={!notesAllowed}
+                        onChange={(e) => setBringNotes(e.target.checked)} aria-label="Bring my Google Maps notes along" />
+                      <span>Bring my notes along ({notesCount})
+                        <span className="block text-xs text-muted-foreground">{notesAllowed ? 'Your own notes from Google Maps, into each place’s Notes. Off unless you choose it.' : 'This list doesn’t show notes, so they stay in Google Maps.'}</span>
+                      </span>
+                    </label>
+                  )}
+                  {linksCount > 0 && (
+                    <label className="flex min-h-11 items-start gap-2.5 text-sm">
+                      <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" checked={keepLinks && linksAllowed} disabled={!linksAllowed}
+                        onChange={(e) => setKeepLinks(e.target.checked)} aria-label="Keep each place's Google Maps link" />
+                      <span>Keep each place’s Google Maps link ({linksCount})
+                        <span className="block text-xs text-muted-foreground">{linksAllowed
+                          ? 'Kept in a “Google Maps” detail on each place (added to this list’s details), so the same place is recognised next time and opens straight in Google Maps.'
+                          : 'My Restaurants has no detail for links, so they stay in Google Maps. Without them, importing the same Google list again recognises places by name and address only: a place you’ve renamed in Afiyeat would be offered again.'}</span>
+                      </span>
+                    </label>
+                  )}
+                </section>
+              )}
+
               <section aria-label="Items" className="space-y-1.5">
                 <p className="text-sm font-medium">{chosen.length} of {rows.length} selected</p>
+                {isGoogle && (
+                  <div className="space-y-2" data-testid="import-google-filter">
+                    <div className="flex gap-2">
+                      <div className="relative min-w-0 flex-1">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                        <Input value={search} onChange={(e) => { setSearch(e.target.value); setShownRows(SHOWN_ROWS); }} placeholder="Search places" aria-label="Search places" className="h-11 rounded-xl pl-9 text-base" />
+                      </div>
+                      {sourceLists.length > 1 && (
+                        <select className="h-11 max-w-[45%] rounded-xl border border-input bg-card px-2 text-sm" value={listFilter} onChange={(e) => { setListFilter(e.target.value); setShownRows(SHOWN_ROWS); }} aria-label="Show places from">
+                          <option value="all">All lists</option>
+                          {sourceLists.map((l) => <option key={l} value={l}>{l}</option>)}
+                        </select>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Button variant="secondary" size="sm" className="h-11" disabled={!visibleRows.length} onClick={() => setVisibleSelected(true)}>Select all ({visibleRows.length})</Button>
+                      <Button variant="ghost" size="sm" className="h-11" disabled={!visibleRows.some((r) => r.selected)} onClick={() => setVisibleSelected(false)}>Deselect all</Button>
+                    </div>
+                    {visibleRows.length > shownRows && <p className="text-xs text-muted-foreground">Showing {shownRows.toLocaleString()} of {visibleRows.length.toLocaleString()}. “Show more” below, or search.</p>}
+                    {!visibleRows.length && <p className="py-4 text-center text-sm text-muted-foreground">No places match.</p>}
+                  </div>
+                )}
                 <ul className="space-y-1.5">
-                  {rows.map((r) => (
+                  {(isGoogle ? visibleRows.slice(0, shownRows) : rows).map((r) => (
                     <li key={r.key} className={cn('rounded-xl border p-2', !r.selected && 'opacity-70')} data-testid="import-row">
                       <div className="flex items-center gap-2">
                         <label className="-my-1 -ml-1 flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center">
@@ -453,20 +659,59 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
                           <span>🌍 {geoFieldName}: {geoFor.get(r.key)!.label} <span className="text-muted-foreground">· suggested from the name</span></span>
                         </label>
                       )}
+                      {isGoogle && (
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-7 type-caption" data-testid="import-google-row">
+                          {sourceLists.length > 1 && r.sourceList && <span>{r.sourceList}</span>}
+                          {r.link && (
+                            <a href={r.link} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-0.5 font-medium text-primary">
+                              Google Maps <ExternalLink className="h-3 w-3" aria-hidden /><span className="sr-only"> for {r.name}</span>
+                            </a>
+                          )}
+                          {r.picked ? (
+                            <span className="inline-flex items-center gap-1 text-foreground" data-testid="import-apple-picked">
+                              <Check className="h-3.5 w-3.5 text-primary" aria-hidden />Apple Maps: {r.picked.name}{r.picked.appleAddress ? ` · ${r.picked.appleAddress}` : ''}
+                              <button type="button" className="ml-1 font-medium text-primary" onClick={() => update(r.key, { picked: null })}>Remove</button>
+                            </span>
+                          ) : matchingKey !== r.key && (
+                            <button type="button" className="inline-flex min-h-8 items-center font-medium text-primary" onClick={() => setMatchingKey(r.key)}>Find on Apple Maps</button>
+                          )}
+                        </div>
+                      )}
+                      {isGoogle && matchingKey === r.key && (
+                        <ImportAppleMatch name={r.name} onCancel={() => setMatchingKey(null)}
+                          onPick={(picked) => { update(r.key, { picked }); setMatchingKey(null); }} />
+                      )}
+                      {isGoogle && r.link && r.link.length > GOOGLE_LINK_MAX && keepLinks && linksAllowed && (
+                        <p className="mt-0.5 pl-7 type-caption text-[hsl(var(--warning))]">This link is too long to keep (over {GOOGLE_LINK_MAX.toLocaleString()} characters); the place still imports.</p>
+                      )}
+                      {isGoogle && r.sourceNote && (
+                        <p className="mt-0.5 line-clamp-2 pl-7 type-caption">📝 {r.sourceNote}{!bringNotes ? ' · not imported unless you bring notes along' : ''}</p>
+                      )}
+                      {isGoogle && r.duplicate === 'similar' && !r.picked && (
+                        <Input value={r.address ?? ''} onChange={(e) => update(r.key, { address: e.target.value || null })} maxLength={200}
+                          placeholder="Add its address to keep both" aria-label={`Address for ${r.name}`} className="mt-1 ml-7 h-10 w-[calc(100%-1.75rem)] rounded-lg text-sm" />
+                      )}
                       {(r.checked !== null || r.address || r.note || r.duplicate) && (
                         <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 pl-7 type-caption">
                           {r.checked === true && <span>☑ ticked</span>}
                           {r.checked === false && <span>☐ not ticked</span>}
-                          {r.address && <span>📍 {r.address}</span>}
+                          {r.address && !(isGoogle && r.duplicate === 'similar') && <span>📍 {r.address}</span>}
                           {r.note && <span>{r.note}</span>}
                           {r.duplicate === 'existing' && <span className="text-[hsl(var(--warning))]">Already in this list · skipped</span>}
                           {r.duplicate === 'pasted' && <span className="text-[hsl(var(--warning))]">Repeated above · skipped</span>}
-                          {r.duplicate === 'similar' && <span className="text-[hsl(var(--warning))]">Same name, different address · check</span>}
+                          {r.duplicate === 'similar' && <span className="text-[hsl(var(--warning))]">{isGoogle
+                            ? 'Same name as another place · add its address or find it on Apple Maps to keep both'
+                            : 'Same name, different address · check'}</span>}
                         </div>
                       )}
                     </li>
                   ))}
                 </ul>
+                {isGoogle && visibleRows.length > shownRows && (
+                  <Button variant="outline" className="h-11 w-full rounded-xl" onClick={() => setShownRows((n) => n + SHOWN_ROWS)}>
+                    Show more ({(visibleRows.length - shownRows).toLocaleString()} more)
+                  </Button>
+                )}
               </section>
             </div>
             <div className="shrink-0 border-t pb-[max(env(safe-area-inset-bottom),12px)] pt-3">
@@ -502,14 +747,24 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
             <SheetDescription className="sr-only">Results of the import.</SheetDescription>
             {listFailed ? (
               <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">Nothing was imported. Check your connection and try again; the list won’t be made twice.</p>
-            ) : (
+            ) : (<>
               <ul className="space-y-1 text-sm">
                 <li><strong>{summary.imported}</strong> imported</li>
                 {summary.duplicates > 0 && <li><strong>{summary.duplicates}</strong> already there, skipped</li>}
                 {summary.failed > 0 && <li className="text-destructive"><strong>{summary.failed}</strong> failed</li>}
                 {summary.pending > 0 && <li><strong>{summary.pending}</strong> not attempted</li>}
+                {extras && extras.geoFailed > 0 && <li><strong>{extras.geoFailed}</strong> imported without the suggested place</li>}
               </ul>
-            )}
+              {/* CP27: every link that wasn't kept, and why. The places themselves were imported. */}
+              {extras && extras.linkFailed > 0 && (
+                <div className="mt-2 space-y-1 rounded-xl bg-[hsl(var(--warning-surface))] px-3 py-2 text-xs" data-testid="import-link-problems">
+                  <p className="font-medium">{extras.linkFailed} imported without {extras.linkFailed === 1 ? 'its' : 'their'} Google Maps link</p>
+                  {extras.linkProblems['too-long'].length > 0 && <p>{linkNames(extras.linkProblems['too-long'])}: the link is longer than {GOOGLE_LINK_MAX.toLocaleString()} characters, more than a detail holds.</p>}
+                  {extras.linkProblems['field-unavailable'].length > 0 && <p>{linkNames(extras.linkProblems['field-unavailable'])}: this list’s “Google Maps” detail is hidden or can’t be added (a list holds up to 30 details). Your hidden details weren’t changed.</p>}
+                  {extras.linkProblems['not-saved'].length > 0 && <p>{linkNames(extras.linkProblems['not-saved'])}: the link couldn’t be saved (the place’s details changed or are full, or the connection dropped).</p>}
+                </div>
+              )}
+            </>)}
             {interrupted && (
               <p className="text-xs text-muted-foreground">
                 The import stopped before finishing. Items that were already being saved when it stopped are counted above; nothing imported was removed.
@@ -519,6 +774,9 @@ export function ImportListSheet({ open, onOpenChange }: ImportListSheetProps) {
               <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 Couldn’t check what’s already in the list, so nothing was saved this time. Check your connection and try again.
               </p>
+            )}
+            {isGoogle && !listFailed && summary.duplicates > 0 && (
+              <p className="text-xs text-muted-foreground">Places already in the list were left as they are: their notes, details and statuses weren’t changed.</p>
             )}
             {summary.failed > 0 && (
               <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl border p-2 text-sm">

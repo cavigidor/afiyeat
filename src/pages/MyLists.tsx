@@ -146,6 +146,7 @@ export default function MyLists() {
   const [newListOpen, setNewListOpen] = useState(false);
   // CP12: Import a list (from the New list sheet, or /my-lists?import=1).
   const [importOpen, setImportOpen] = useState(false);
+  const [importSource, setImportSource] = useState<'notes' | 'google'>('notes');
   // CP16B: grid (default) or rows, remembered on this device.
   const [hubView, setHubView] = useState<HubView>(readHubView);
   const changeHubView = (v: HubView) => { setHubView(v); writeHubView(v); };
@@ -168,6 +169,7 @@ export default function MyLists() {
     // opens straight on that preset.
     if (params.has('import')) {
       setTab('mine');
+      setImportSource(params.get('import') === 'google' ? 'google' : 'notes');
       setImportOpen(true);
       navigate('/my-lists', { replace: true });
     }
@@ -475,10 +477,10 @@ export default function MyLists() {
         initialPresetKey={newListPreset}
         existingNames={lists.map((l) => l.name)}
         onSharedList={() => setCreateSharedOpen(true)}
-        onImport={() => setImportOpen(true)}
+        onImport={(source = 'notes') => { setImportSource(source); setImportOpen(true); }}
       />
 
-      <ImportListSheet open={importOpen} onOpenChange={setImportOpen} />
+      <ImportListSheet open={importOpen} onOpenChange={setImportOpen} initialSource={importSource} />
       <SurpriseSheet open={surpriseOpen} onOpenChange={setSurpriseOpen} />
 
       <CreateListDialog

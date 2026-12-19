@@ -33,6 +33,8 @@ export function useListSelection<T extends { id: string }>({
   return {
     enabled, allStatuses, visible, selected, ids,
     start: () => reset(true), stop: () => reset(),
+    /** CP27 (list menu "Export to Google Maps"): select every item that matches the filters, in all statuses. */
+    startWithAll: () => { setSelecting(true); setState({ scope, allStatuses: true, ids: new Set(all.map(({ id }) => id)) }); },
     setAllStatuses: (allStatuses: boolean) => setState({ scope, allStatuses, ids: new Set() }),
     selectAll: () => setState({ scope, allStatuses, ids: new Set(visibleIds) }),
     deselectAll: () => setState({ scope, allStatuses, ids: new Set() }),

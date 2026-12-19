@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckSquare, Copy, FileDown, ListPlus, Share2, Users } from 'lucide-react';
+import { CheckSquare, Copy, FileDown, ListPlus, Map as MapIcon, Share2, Users } from 'lucide-react';
+import { GoogleMapsExportDialog } from '@/components/lists/GoogleMapsExportDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -21,7 +22,7 @@ import { cn } from '@/lib/utils';
 import { sharedListPath } from '@/lib/navigation';
 
 type Selection<T extends DocumentItem> = ReturnType<typeof useListSelection<T>>;
-type Action = 'share' | 'create' | 'add';
+type Action = 'share' | 'create' | 'add' | 'google';
 
 export function SelectListButton({ active, disabled, onClick }: { active: boolean; disabled?: boolean; onClick: () => void }) {
   return <Button variant="ghost" size="sm" className="h-11 gap-1.5 px-2" aria-pressed={active} disabled={disabled} onClick={onClick}>
@@ -90,7 +91,7 @@ export function BulkListActions<T extends DocumentItem>({
     <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom,0px))] z-40 border-t bg-background md:bottom-0 motion-safe:animate-in motion-safe:slide-in-from-bottom-2">
       <div className="container px-3 py-1.5 sm:px-6">
         <p className="mb-1 text-sm font-medium">{count} selected</p>
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className={cn('grid gap-1.5', source.showLocation ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
           <Button variant="secondary" className="min-h-11 min-w-0 gap-1 whitespace-normal px-1.5 text-xs sm:text-sm" onClick={(event) => { opener.current = event.currentTarget; setDialog({ action: 'share', selection: fingerprint }); }}>
             <Share2 className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden />Share
           </Button>
@@ -100,17 +101,25 @@ export function BulkListActions<T extends DocumentItem>({
           <Button variant="secondary" className="min-h-11 min-w-0 gap-1 whitespace-normal px-1.5 text-xs sm:text-sm" onClick={(event) => { opener.current = event.currentTarget; setDialog({ action: 'add', selection: fingerprint }); }}>
             <ListPlus className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden />Add to shared list
           </Button>
+          {/* CP27: places only (lists of things such as wines or books have nothing to open in a map). */}
+          {source.showLocation && (
+            <Button variant="secondary" className="min-h-11 min-w-0 gap-1 whitespace-normal px-1.5 text-xs sm:text-sm" onClick={(event) => { opener.current = event.currentTarget; setDialog({ action: 'google', selection: fingerprint }); }}>
+              <MapIcon className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden />Open in Google Maps
+            </Button>
+          )}
         </div>
       </div>
     </div>
-    {action && <BulkActionDialog key={`${viewer}|${source.id}|${action}|${[...selection.ids].sort().join(',')}`}
+    {action === 'google' && <GoogleMapsExportDialog key={`${viewer}|${source.id}|google|${fingerprint}`}
+      source={source} items={selection.selected} viewer={viewer} onClose={() => { setDialog(null); opener.current?.focus(); }} />}
+    {action && action !== 'google' && <BulkActionDialog key={`${viewer}|${source.id}|${action}|${[...selection.ids].sort().join(',')}`}
       action={action} source={source} viewer={viewer} items={selection.selected} recheck={recheck}
       dismiss={() => setDialog(null)} restoreFocus={() => opener.current?.focus()} />}
   </>;
 }
 
 function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, items, recheck, dismiss, restoreFocus }: {
-  action: Action; source: BulkSource; viewer: string; items: T[];
+  action: Exclude<Action, 'google'>; source: BulkSource; viewer: string; items: T[];
   recheck: (ids: string[]) => Promise<T[]>; dismiss: () => void; restoreFocus: () => void;
 }) {
   const navigate = useNavigate();
