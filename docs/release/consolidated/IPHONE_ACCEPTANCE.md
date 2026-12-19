@@ -1,6 +1,6 @@
 # Afiyeat 1.1 • Cumulative iPhone acceptance
 
-**Pending physical testing.** CP1–17 and CP19–24, including CP15.1. CP18 remains deferred. Use one results copy per device and build outside any release checkout. Follow [release gates and build instructions](RELEASE_READINESS.md) first. This sheet grants no permissions.
+**Pending physical testing.** CP1–17 and CP19–27, including CP15.1. CP18 remains deferred. Build readiness for CP1–27 is in [native-build readiness](NATIVE_BUILD_READINESS.md). Use one results copy per device and build outside any release checkout. Follow [release gates and build instructions](RELEASE_READINESS.md) first. This sheet grants no permissions.
 
 | Record before testing | Value |
 |---|---|
@@ -278,7 +278,11 @@ Details are in [CP27 README](../cp27/README.md). Use a test Google account with 
 - [ ] **Takeout export.** In Safari, open takeout.google.com from the sheet's link. Deselect all, tick only **Saved**, export one .zip and download it to Files.
 - [ ] **Choose the file.** Lists › New list › **Import from Google Maps** › Choose the Takeout file. The iPhone file picker opens; the .zip is read without delay and your saved lists appear with their place counts.
 - [ ] **Unrelated or broken files.** Choosing a PDF, a photo or a full Takeout archive with no "Saved" shows a plain message and imports nothing.
+- [ ] **[corr] A full Takeout archive with Saved inside.** Only the Saved lists appear. A note says how many other files weren't opened. Nothing from Mail, Contacts or other products shows anywhere.
+- [ ] **[corr] Large archive.** Choose a Saved export of several large lists. The screen stays responsive (scroll the sheet while "Reading on this phone…" shows), and **Stop reading** returns to the start at once. Lists over 5 MB, or past 20 MB in total, are named as left out.
+- [ ] **[corr] Separate lists.** In Files, unzip the export, open `Takeout/Saved`, and choose two `.csv` lists at once. Both appear.
 - [ ] **Choose and review.** Deselect all lists, pick two, then review. Search, filter by list, Select all / Deselect all (they act on what's shown), untick single places.
+- [ ] **[corr] Every place reviewable.** With more than 300 places, **Show more** appears until every row is shown; untick the last one individually.
 - [ ] **Same place in two lists.** A place saved in two Google lists is shown once and its repeat is skipped by default.
 - [ ] **Same-name branches.** Two saved places with one name but different Google links are both kept and flagged; adding an address or "Find on Apple Maps" lets both import.
 - [ ] **Find on Apple Maps.** Match one place by hand. The row shows the Apple place; after import it opens on Apple Maps like any searched place.
@@ -286,13 +290,16 @@ Details are in [CP27 README](../cp27/README.md). Use a test Google account with 
 - [ ] **Status.** By default every place imports as Want to Go (or the list's wish status). Ticking "I've been to the selected places" and choosing Been is the only way they import as done; no visit date appears, and visit-based badges (Explorer, Foodie, Café Hopper, Globetrotter…) don't move unless done was chosen. Collector, which counts saved items, does count them, as for any saved place.
 - [ ] **Notes.** Notes are off by default. With "Bring my notes along", your Google notes appear in Notes. My Restaurants and lists with notes shown both work.
 - [ ] **Links kept.** After import, a place's details show a "Google Maps" link. Importing the same Takeout again skips every place as already there, even if you renamed one in Afiyeat.
+- [ ] **[corr] My Restaurants.** Importing into My Restaurants shows that links aren't kept there and that renamed places are then recognised only by name and address.
+- [ ] **[corr] Hidden detail.** Hide the list's "Google Maps" detail (Customize list), then import more places. The result names the places whose links weren't kept, and the detail stays hidden with its earlier values intact. Export the list: the hidden links aren't used (places appear under "Check these").
 - [ ] **Stop and retry.** Start a large import and tap Stop. The result counts are exact. Retry imports only the rest, with no duplicates and no link written twice.
 - [ ] **Export a list.** Open the imported list › ••• › **Export to Google Maps**. All items are selected for review; untick one, then tap Open in Google Maps.
 - [ ] **Shortlist.** "Places Google can identify" opens the **Google Maps app** (or Safari if it's not installed) showing those places; save them to a Google list with Google's own Save button. Afiyeat shows "Opened", never "Saved".
 - [ ] **Over 20 places.** With 21+ places that have Google links, numbered batches appear and each opens no more than 20.
-- [ ] **Places to check.** On My Restaurants (places added in Afiyeat), every place appears under "Check these in Google Maps" and each opens a Google search for its name and the address you typed. A place picked from Apple Maps is searched by name only.
+- [ ] **Places to check.** On My Restaurants (places added in Afiyeat), every place appears under "Check these in Google Maps" and each opens a Google search for its name and the address you typed. A place picked from Apple Maps is searched by name only, even if it shows an address.
 - [ ] **No other lists.** A Wines or Books list has no "Export to Google Maps" in its menu and no "Open in Google Maps" in its selection bar.
 - [ ] **Nothing else connected.** No Google sign-in or permission prompt appears anywhere in Afiyeat.
+- [ ] **[corr] Pasted lookalikes.** Paste `https://google.com.example.org/maps/search/?api=1&query=Test` and `https://maps.app.goo.gl/<a real share id>`: both are reported as unreadable, and nothing is opened.
 
 ## 14. Privacy and destructive checks • run last with D
 - [ ] **(DB 9c + 11f + 11b)** Use an email-only test account with a personal upload and shared lists with photos uploaded by both members. Delete the test account, then check that the lists, photo objects and Auth account are gone. Keep an unrelated shared list as a control and confirm both of its members can still see its photos.

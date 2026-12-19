@@ -6,16 +6,21 @@
 // ("Saved/Want to go.csv") and write the headers as "Title,Note,URL,Tags,Comment". Both spellings are read.
 // Fields vary by service, so every column but the title is optional.
 //
-// A full Takeout archive (.zip) may hold much more than saved lists. Only .csv entries are ever decompressed,
-// within size limits, and only those whose header is the Saved schema are used; nothing else is read or kept.
-import { unzipSync, type Unzipped } from 'fflate';
+// A full Takeout archive (.zip) may hold much more than saved lists. Only the "Saved" folder's .csv files are
+// ever decompressed (see zipReader.ts for how), within per-file and total limits; nothing else in the archive
+// is read or kept. Everything left out is reported to the person by kind (never logged).
+import { listZipEntries, readZipEntry, ZipError } from './zipReader';
 import { googleLinkKind, nameFromMapsUrl, placeIdFromMapsUrl, safeGoogleMapsLink } from './links';
 
 export const LIMITS = {
   /** A .zip chosen on the phone (Takeout of only "Saved" is small; a full archive is refused, not read). */
   zipBytes: 100 * 1024 * 1024,
-  /** One list's CSV, compressed or not. */
+  /** Entries in the archive's table of contents, checked before any is listed. */
+  zipEntries: 5_000,
+  /** One list's CSV, after decompression. */
   csvBytes: 5 * 1024 * 1024,
+  /** All lists together, after decompression: what's past it is reported, not read. */
+  totalBytes: 20 * 1024 * 1024,
   lists: 100,
   places: 5_000,
   nameChars: 200,
@@ -44,15 +49,30 @@ export interface GoogleList {
   notPlaces: number;
 }
 
-export interface TakeoutResult {
-  lists: GoogleList[];
-  /** CSV files in the archive that weren't Saved lists (not read beyond their header) or were too large. */
-  skippedFiles: number;
-  /** Of those, the CSV files over the size limit (never decompressed). */
-  tooLarge: number;
-  /** More places than LIMITS.places: the rest wasn't included (the person is told). */
+/** What was left out of an import, by kind. File names are the person's own list names, shown only to them. */
+export interface TakeoutReport {
+  /** Entries outside the Saved folder: never decompressed or read. */
+  otherFiles: number;
+  /** Files where a list was expected that aren't Saved lists (header checked, nothing kept). */
+  notSaved: string[];
+  /** Damaged, protected or in an unsupported format. */
+  unreadable: string[];
+  /** Over the per-list limit (LIMITS.csvBytes). */
+  tooLarge: string[];
+  /** Not read because the lists before them used up the total limit (LIMITS.totalBytes). */
+  overTotal: string[];
+  /** Lists past LIMITS.lists, not read. */
+  omittedLists: number;
+  /** Places past LIMITS.places, not included. */
   overflow: number;
 }
+
+export interface TakeoutResult {
+  lists: GoogleList[];
+  report: TakeoutReport;
+}
+
+const emptyReport = (): TakeoutReport => ({ otherFiles: 0, notSaved: [], unreadable: [], tooLarge: [], overTotal: [], omittedLists: 0, overflow: 0 });
 
 export class TakeoutError extends Error {}
 
@@ -136,17 +156,54 @@ export function listNameFromPath(path: string): string {
   return clean(base.replace(/\.csv$/i, ''), 100) || 'Saved list';
 }
 
-function finish(lists: GoogleList[], skippedFiles: number, tooLarge = 0): TakeoutResult {
-  if (lists.length > LIMITS.lists) throw new TakeoutError(`This export has more than ${LIMITS.lists} lists. Export fewer lists at a time.`);
+function finish(lists: GoogleList[], report: TakeoutReport): TakeoutResult {
   let room: number = LIMITS.places;
-  let overflow = 0;
   const kept = lists.map((l) => {
     const places = l.places.slice(0, Math.max(0, room));
-    overflow += l.places.length - places.length;
+    report.overflow += l.places.length - places.length;
     room -= places.length;
     return { ...l, places };
   });
-  return { lists: kept.sort((a, b) => a.name.localeCompare(b.name)), skippedFiles, tooLarge, overflow };
+  return { lists: kept.sort((a, b) => a.name.localeCompare(b.name)), report };
+}
+
+const utf8 = () => new TextDecoder('utf-8', { fatal: false });
+/** Lets the screen update between lists when reading on the main thread (no-op in the worker). */
+export type Yield = () => Promise<void>;
+const noYield: Yield = async () => {};
+
+/**
+ * Saved lists chosen as separate .csv files (for example from the Saved folder in Files). Each file is checked
+ * on its own, within the same per-list and total limits as an archive.
+ */
+export async function readSavedCsvFiles(files: { name: string; size: number; text: () => Promise<string> }[], pause: Yield = noYield): Promise<TakeoutResult> {
+  const report = emptyReport();
+  const lists: GoogleList[] = [];
+  let used = 0;
+  const chosen = files.filter((f) => /\.csv$/i.test(f.name));
+  report.otherFiles = files.length - chosen.length;
+  for (const [i, f] of chosen.entries()) {
+    const name = listNameFromPath(f.name);
+    if (lists.length >= LIMITS.lists) { report.omittedLists++; continue; }
+    if (f.size > LIMITS.csvBytes) { report.tooLarge.push(name); continue; }
+    if (used + f.size > LIMITS.totalBytes) { report.overTotal.push(name); continue; }
+    let list: GoogleList | null;
+    try {
+      const text = await f.text();
+      used += f.size;
+      list = parseSavedCsv(text, name, i);
+    } catch {
+      report.unreadable.push(name);
+      continue;
+    }
+    if (list) lists.push(list); else report.notSaved.push(name);
+    await pause();
+  }
+  if (!lists.length) {
+    if (report.tooLarge.length || report.overTotal.length) throw new TakeoutError('These lists are too large to read here (over 5 MB each, or 20 MB together).');
+    throw new TakeoutError("This isn't a Google Maps saved list. Choose .csv files from the Saved folder of your Takeout export, or the .zip itself.");
+  }
+  return finish(lists, report);
 }
 
 /** A single Saved list exported as .csv. */
@@ -154,39 +211,74 @@ export function readSavedCsvFile(text: string, fileName: string): TakeoutResult 
   if (text.length > LIMITS.csvBytes) throw new TakeoutError('That file is too large for one list (over 5 MB).');
   const list = parseSavedCsv(text, listNameFromPath(fileName));
   if (!list) throw new TakeoutError("This isn't a Google Maps saved list. Choose a .csv from the Saved folder of your Takeout export, or the .zip itself.");
-  return finish([list], 0);
+  return finish([list], emptyReport());
 }
 
 /**
- * A Takeout .zip: only .csv entries are decompressed (each within the size limit), and only Saved lists are
- * used. Everything else in the archive - other Google products' data - is never decompressed or read.
+ * Where Takeout puts saved lists: "Takeout/Saved/<list>.csv" (or "Saved/<list>.csv" when the folder itself was
+ * zipped). Nothing outside that folder, in a subfolder of it, or with an unsafe path qualifies.
  */
-export async function readTakeoutZip(bytes: Uint8Array): Promise<TakeoutResult> {
+export function isSavedListEntry(path: string): boolean {
+  if (path.includes('\\') || path.startsWith('/') || path.split('/').some((p) => p === '..' || p === '.')) return false;
+  return /^(?:Takeout\/)?Saved\/[^/]+\.csv$/i.test(path);
+}
+
+const ZIP_MESSAGES: Record<string, string> = {
+  'not-zip': "Couldn't open this .zip. Download the export from Google Takeout again.",
+  damaged: "Couldn't open this .zip; it looks damaged. Download the export from Google Takeout again.",
+  zip64: 'This archive is too large. In Google Takeout, choose only "Saved" and export again.',
+  'too-many-entries': 'This archive holds too many files. In Google Takeout, choose only "Saved" and export again.',
+};
+
+/**
+ * A Takeout .zip. Only Saved-list entries are decompressed, one at a time, each within the per-list limit
+ * and all within the total limit; their real size and checksum must match the archive. Other entries -
+ * other Google products' data - are never decompressed or read.
+ */
+export async function readTakeoutZip(bytes: Uint8Array, pause: Yield = noYield): Promise<TakeoutResult> {
   if (bytes.byteLength > LIMITS.zipBytes) throw new TakeoutError('That archive is too large. In Google Takeout, choose only "Saved" and export again.');
-  let tooLarge = 0;
-  let files: Unzipped;
+  let entries;
   try {
-    files = unzipSync(bytes, {
-      filter: (f) => {
-        if (!/\.csv$/i.test(f.name) || f.name.split('/').some((p) => p === '..')) return false;
-        if (f.originalSize > LIMITS.csvBytes || f.size > LIMITS.csvBytes) { tooLarge++; return false; }
-        return true;
-      },
-    });
-  } catch {
-    throw new TakeoutError("Couldn't open this .zip. Download the export from Google Takeout again.");
+    entries = listZipEntries(bytes, LIMITS.zipEntries);
+  } catch (e) {
+    throw new TakeoutError(ZIP_MESSAGES[e instanceof ZipError ? e.problem : 'damaged']);
   }
-  const decoder = new TextDecoder('utf-8', { fatal: false });
+  const report = emptyReport();
+  const files = entries.filter((e) => !e.isDirectory);
+  const saved = files.filter((e) => isSavedListEntry(e.name)).sort((a, b) => a.name.localeCompare(b.name));
+  report.otherFiles = files.length - saved.length;
+  if (!saved.length) throw new TakeoutError('No "Saved" folder was found in this archive. In Google Takeout, choose "Saved" and export again.');
+
+  const decoder = utf8();
   const lists: GoogleList[] = [];
-  let skipped = tooLarge;
-  Object.keys(files).sort().forEach((path, i) => {
-    const list = parseSavedCsv(decoder.decode(files[path]), listNameFromPath(path), i);
-    if (list) lists.push(list); else skipped++;
-    delete files[path]; // drop the decompressed bytes at once
-  });
-  if (!lists.length && tooLarge) throw new TakeoutError('The saved lists in this archive are too large to read here (over 5 MB each).');
-  if (!lists.length) throw new TakeoutError('No Google Maps saved lists were found in this archive. In Google Takeout, choose "Saved".');
-  return finish(lists, skipped, tooLarge);
+  let used = 0;
+  for (const [i, entry] of saved.entries()) {
+    const name = listNameFromPath(entry.name);
+    if (lists.length >= LIMITS.lists) { report.omittedLists++; continue; }
+    if (entry.declaredSize > LIMITS.csvBytes) { report.tooLarge.push(name); continue; }
+    const room = LIMITS.totalBytes - used;
+    if (entry.declaredSize > room) { report.overTotal.push(name); continue; }
+    // Decompress with the tighter of the two limits, whatever the archive declares.
+    const data = readZipEntry(bytes, entry, Math.min(LIMITS.csvBytes, room));
+    if (data === 'too-large') { (room < LIMITS.csvBytes ? report.overTotal : report.tooLarge).push(name); continue; }
+    if (typeof data === 'string') { report.unreadable.push(name); continue; }
+    used += data.length;
+    let list: GoogleList | null;
+    try {
+      list = parseSavedCsv(decoder.decode(data), name, i);
+    } catch {
+      report.unreadable.push(name);
+      continue;
+    }
+    if (list) lists.push(list); else report.notSaved.push(name);
+    await pause();
+  }
+  if (!lists.length) {
+    if (report.tooLarge.length || report.overTotal.length) throw new TakeoutError('The saved lists in this archive are too large to read here (over 5 MB each, or 20 MB together).');
+    if (report.unreadable.length) throw new TakeoutError("Couldn't read the saved lists in this archive; it may be damaged. Download the export from Google Takeout again.");
+    throw new TakeoutError('No Google Maps saved lists were found in this archive. In Google Takeout, choose "Saved".');
+  }
+  return finish(lists, report);
 }
 
 /**

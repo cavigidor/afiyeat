@@ -157,4 +157,14 @@ describe('CP27: the "Google Maps" detail that keeps an imported place\'s link', 
     expect(await writeEmptyOwnerText(U, target, LINK)).toBe(false);
     expect(valuesOf('I1')).toBeNull();
   });
+
+  it('within the database limits only: a value over 2,000 characters or details over 16 KB are not written', async () => {
+    h.tables.custom_list_owner_settings = [{ list_id: 'L1', fields: [CUISINE, GOOGLE_MAPS_FIELD], updated_at: stamp() }];
+    expect(await writeEmptyOwnerText(U, target, `https://www.google.com/maps/search/?api=1&query=${'x'.repeat(2000)}`)).toBe(false);
+    expect(valuesOf('I1')).toBeNull();
+    h.tables.custom_list_item_owner_values = [{ item_id: 'I1', list_id: 'L1', user_id: U, values: { c_cuisine: 'y'.repeat(15_000) }, updated_at: stamp() }];
+    expect(await writeEmptyOwnerText(U, target, LINK + 'x'.repeat(1500))).toBe(false);
+    expect(valuesOf('I1')).toEqual({ c_cuisine: 'y'.repeat(15_000) });
+  });
 });
+

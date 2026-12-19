@@ -3,10 +3,9 @@ import { ExternalLink, MapPin, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useQuery } from '@/lib/screenQuery';
-import { cardAddress } from '@/lib/appleMaps';
-import { fetchListValues } from '@/lib/itemDetails';
-import { GOOGLE_MAPS_FIELD } from '@/lib/geo/applyGeo';
-import { planGoogleExport, type ExportablePlace } from '@/lib/googleMaps/exportPlan';
+import { fetchListFields, fetchListValues } from '@/lib/itemDetails';
+import { fieldOpen, GOOGLE_MAPS_FIELD } from '@/lib/geo/applyGeo';
+import { exportableLink, exportAddress, planGoogleExport, type ExportablePlace } from '@/lib/googleMaps/exportPlan';
 import type { BulkSource } from '@/lib/copySelectedItems';
 import type { DocumentItem } from '@/lib/selectedListDocument';
 import { cn } from '@/lib/utils';
@@ -23,18 +22,26 @@ import { cn } from '@/lib/utils';
 export function GoogleMapsExportDialog<T extends DocumentItem>({ source, items, viewer, onClose }: {
   source: BulkSource; items: T[]; viewer: string; onClose: () => void;
 }) {
-  // Links kept from a Google import live in the owner's own details (personal lists only).
+  // Links kept from a Google import live in the owner's own details (personal lists only), and are used only
+  // while that detail is visible: a hidden "Google Maps" detail is neither shown nor exported (and its values
+  // are left exactly as they are).
   const ownList = source.kind === 'personal' && !!source.id;
   const links = useQuery({
     queryKey: ['cp27_google_links', viewer, source.id],
-    queryFn: () => fetchListValues(source.id!),
+    queryFn: async () => {
+      const { fields } = await fetchListFields(source.id!);
+      if (!fields || !fieldOpen(fields, GOOGLE_MAPS_FIELD.key)) return { visible: false, values: {} };
+      return { visible: true, values: await fetchListValues(source.id!) };
+    },
     enabled: ownList,
     retry: false,
   });
-  const plan = useMemo(() => planGoogleExport(items.map((item): ExportablePlace => {
-    const link = links.data?.[item.id]?.[GOOGLE_MAPS_FIELD.key];
-    return { id: item.id, name: item.name, address: cardAddress(item), googleLink: typeof link === 'string' ? link : null };
-  })), [items, links.data]);
+  const plan = useMemo(() => planGoogleExport(items.map((item): ExportablePlace => ({
+    id: item.id,
+    name: item.name,
+    address: exportAddress(item as T & { apple_place_id?: string | null }),
+    googleLink: exportableLink(links.data?.values[item.id]?.[GOOGLE_MAPS_FIELD.key], !!links.data?.visible),
+  }))), [items, links.data]);
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const markOpened = (key: string) => setOpened((s) => new Set(s).add(key));
   const loading = ownList && links.isLoading;
@@ -86,7 +93,8 @@ export function GoogleMapsExportDialog<T extends DocumentItem>({ source, items, 
               <h3 className="text-sm font-medium">Check these in Google Maps</h3>
               <p className="type-meta">
                 Afiyeat has no Google identifier for {plan.unresolved.length === 1 ? 'this place' : 'these places'}, so each opens a Google Maps search
-                for the name{plan.unresolved.some((u) => u.place.address) ? ' and the address you entered' : ''}. Make sure Google shows the right place before you save it.
+                for the name{plan.unresolved.some((u) => u.place.address) ? ' (and the address you typed, where there is one)' : ''}. Make sure Google shows the right place before you save it.
+                {plan.unresolved.some((u) => !u.place.address) && ' Places found through Apple Maps are searched by name only: Apple’s details aren’t shared with Google.'}
               </p>
               {plan.unresolved.map(({ place, url }) => (
                 <ExportLink key={place.id} href={url} opened={opened.has(place.id)} onOpen={() => markOpened(place.id)} label={place.name} detail={place.address ?? undefined} icon="search" />

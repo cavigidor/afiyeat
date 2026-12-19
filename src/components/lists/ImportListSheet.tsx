@@ -24,6 +24,8 @@ import {
   runImport,
   suggestMapping,
   summarize,
+  summarizeExtras,
+  GOOGLE_LINK_MAX,
   type ImportDestination,
   type ImportJob,
   type ImportRunState,
@@ -34,6 +36,8 @@ import { ImportAppleMatch } from '@/components/lists/ImportAppleMatch';
 
 const PRESETS: ListPresetDef[] = [...V2_PRESETS, ...MORE_PRESETS];
 /** CP27: Google Maps lists hold places, so only list types for places on a map (not wines, beans or books). */
+/** CP27: a few names, then a count, for the result's link notes. */
+const linkNames = (jobs: { name: string }[]) => (jobs.length > 3 ? `${jobs.slice(0, 3).map((j) => j.name).join(', ')} and ${jobs.length - 3} more` : jobs.map((j) => j.name).join(', '));
 const PLACE_PRESETS: ListPresetDef[] = PRESETS.filter((p) => p.config.show_location);
 /** Rows drawn at once in a long Google review; search or filter to reach the rest (select all still covers them). */
 const SHOWN_ROWS = 300;
@@ -100,6 +104,8 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
   const [bringNotes, setBringNotes] = useState(false);
   const [keepLinks, setKeepLinks] = useState(true);
   const [matchingKey, setMatchingKey] = useState<string | null>(null);
+  // CP27: how many of the shown rows are drawn; "Show more" reaches every one of them.
+  const [shownRows, setShownRows] = useState(SHOWN_ROWS);
   const isGoogle = source === 'google';
   const initialSourceRef = useRef(initialSource);
   initialSourceRef.current = initialSource;
@@ -115,7 +121,7 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
     setDestKey('new'); setNewName(''); setWishId(null); setDoneId(null); setDoneConfirmed(false);
     setProgress({ done: 0, total: 0 }); setRun(null); setListFailed(false); setInterrupted(false);
     setSource(initialSourceRef.current); setGoogle(null); setChosenLists(new Set()); setListFilter('all'); setSearch('');
-    setBringNotes(false); setKeepLinks(true); setMatchingKey(null);
+    setBringNotes(false); setKeepLinks(true); setMatchingKey(null); setShownRows(SHOWN_ROWS);
     newListId.current = newId();
   };
   // Opened from "Import from Google Maps": start on Google (only while nothing has been chosen yet).
@@ -355,6 +361,7 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
   const retryFailed = () => run && void execute(run);
 
   const summary = run ? summarize(run.jobs) : null;
+  const extras = run && isGoogle ? summarizeExtras(run.jobs) : null;
   const createdOrExistingListId = dest?.kind === 'custom' ? dest.list.id : run?.createdListId ?? null;
 
   // ---------------------------------------------------------------------------
@@ -597,7 +604,7 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
                       <span>Keep each place’s Google Maps link ({linksCount})
                         <span className="block text-xs text-muted-foreground">{linksAllowed
                           ? 'Kept in a “Google Maps” detail on each place (added to this list’s details), so the same place is recognised next time and opens straight in Google Maps.'
-                          : 'My Restaurants has no detail for links, so they stay in Google Maps.'}</span>
+                          : 'My Restaurants has no detail for links, so they stay in Google Maps. Without them, importing the same Google list again recognises places by name and address only: a place you’ve renamed in Afiyeat would be offered again.'}</span>
                       </span>
                     </label>
                   )}
@@ -611,10 +618,10 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
                     <div className="flex gap-2">
                       <div className="relative min-w-0 flex-1">
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search places" aria-label="Search places" className="h-11 rounded-xl pl-9 text-base" />
+                        <Input value={search} onChange={(e) => { setSearch(e.target.value); setShownRows(SHOWN_ROWS); }} placeholder="Search places" aria-label="Search places" className="h-11 rounded-xl pl-9 text-base" />
                       </div>
                       {sourceLists.length > 1 && (
-                        <select className="h-11 max-w-[45%] rounded-xl border border-input bg-card px-2 text-sm" value={listFilter} onChange={(e) => setListFilter(e.target.value)} aria-label="Show places from">
+                        <select className="h-11 max-w-[45%] rounded-xl border border-input bg-card px-2 text-sm" value={listFilter} onChange={(e) => { setListFilter(e.target.value); setShownRows(SHOWN_ROWS); }} aria-label="Show places from">
                           <option value="all">All lists</option>
                           {sourceLists.map((l) => <option key={l} value={l}>{l}</option>)}
                         </select>
@@ -624,12 +631,12 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
                       <Button variant="secondary" size="sm" className="h-11" disabled={!visibleRows.length} onClick={() => setVisibleSelected(true)}>Select all ({visibleRows.length})</Button>
                       <Button variant="ghost" size="sm" className="h-11" disabled={!visibleRows.some((r) => r.selected)} onClick={() => setVisibleSelected(false)}>Deselect all</Button>
                     </div>
-                    {visibleRows.length > SHOWN_ROWS && <p className="text-xs text-muted-foreground">Showing the first {SHOWN_ROWS} of {visibleRows.length}. Search or choose a list to see the rest.</p>}
+                    {visibleRows.length > shownRows && <p className="text-xs text-muted-foreground">Showing {shownRows.toLocaleString()} of {visibleRows.length.toLocaleString()}. “Show more” below, or search.</p>}
                     {!visibleRows.length && <p className="py-4 text-center text-sm text-muted-foreground">No places match.</p>}
                   </div>
                 )}
                 <ul className="space-y-1.5">
-                  {(isGoogle ? visibleRows.slice(0, SHOWN_ROWS) : rows).map((r) => (
+                  {(isGoogle ? visibleRows.slice(0, shownRows) : rows).map((r) => (
                     <li key={r.key} className={cn('rounded-xl border p-2', !r.selected && 'opacity-70')} data-testid="import-row">
                       <div className="flex items-center gap-2">
                         <label className="-my-1 -ml-1 flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center">
@@ -674,6 +681,9 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
                         <ImportAppleMatch name={r.name} onCancel={() => setMatchingKey(null)}
                           onPick={(picked) => { update(r.key, { picked }); setMatchingKey(null); }} />
                       )}
+                      {isGoogle && r.link && r.link.length > GOOGLE_LINK_MAX && keepLinks && linksAllowed && (
+                        <p className="mt-0.5 pl-7 type-caption text-[hsl(var(--warning))]">This link is too long to keep (over {GOOGLE_LINK_MAX.toLocaleString()} characters); the place still imports.</p>
+                      )}
                       {isGoogle && r.sourceNote && (
                         <p className="mt-0.5 line-clamp-2 pl-7 type-caption">📝 {r.sourceNote}{!bringNotes ? ' · not imported unless you bring notes along' : ''}</p>
                       )}
@@ -697,6 +707,11 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
                     </li>
                   ))}
                 </ul>
+                {isGoogle && visibleRows.length > shownRows && (
+                  <Button variant="outline" className="h-11 w-full rounded-xl" onClick={() => setShownRows((n) => n + SHOWN_ROWS)}>
+                    Show more ({(visibleRows.length - shownRows).toLocaleString()} more)
+                  </Button>
+                )}
               </section>
             </div>
             <div className="shrink-0 border-t pb-[max(env(safe-area-inset-bottom),12px)] pt-3">
@@ -732,16 +747,24 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
             <SheetDescription className="sr-only">Results of the import.</SheetDescription>
             {listFailed ? (
               <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">Nothing was imported. Check your connection and try again; the list won’t be made twice.</p>
-            ) : (
+            ) : (<>
               <ul className="space-y-1 text-sm">
                 <li><strong>{summary.imported}</strong> imported</li>
                 {summary.duplicates > 0 && <li><strong>{summary.duplicates}</strong> already there, skipped</li>}
                 {summary.failed > 0 && <li className="text-destructive"><strong>{summary.failed}</strong> failed</li>}
                 {summary.pending > 0 && <li><strong>{summary.pending}</strong> not attempted</li>}
-                {summary.linkFailed > 0 && <li><strong>{summary.linkFailed}</strong> imported without its Google Maps link (the list’s details couldn’t take it)</li>}
-                {summary.geoFailed > 0 && <li><strong>{summary.geoFailed}</strong> imported without the suggested place</li>}
+                {extras && extras.geoFailed > 0 && <li><strong>{extras.geoFailed}</strong> imported without the suggested place</li>}
               </ul>
-            )}
+              {/* CP27: every link that wasn't kept, and why. The places themselves were imported. */}
+              {extras && extras.linkFailed > 0 && (
+                <div className="mt-2 space-y-1 rounded-xl bg-[hsl(var(--warning-surface))] px-3 py-2 text-xs" data-testid="import-link-problems">
+                  <p className="font-medium">{extras.linkFailed} imported without {extras.linkFailed === 1 ? 'its' : 'their'} Google Maps link</p>
+                  {extras.linkProblems['too-long'].length > 0 && <p>{linkNames(extras.linkProblems['too-long'])}: the link is longer than {GOOGLE_LINK_MAX.toLocaleString()} characters, more than a detail holds.</p>}
+                  {extras.linkProblems['field-unavailable'].length > 0 && <p>{linkNames(extras.linkProblems['field-unavailable'])}: this list’s “Google Maps” detail is hidden or can’t be added (a list holds up to 30 details). Your hidden details weren’t changed.</p>}
+                  {extras.linkProblems['not-saved'].length > 0 && <p>{linkNames(extras.linkProblems['not-saved'])}: the link couldn’t be saved (the place’s details changed or are full, or the connection dropped).</p>}
+                </div>
+              )}
+            </>)}
             {interrupted && (
               <p className="text-xs text-muted-foreground">
                 The import stopped before finishing. Items that were already being saved when it stopped are counted above; nothing imported was removed.

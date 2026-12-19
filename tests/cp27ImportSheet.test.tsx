@@ -208,4 +208,46 @@ describe('Import from Google Maps', () => {
     expect(screen.getByLabelText('Your list')).toBeTruthy();
     expect(screen.queryByTestId('google-import-input')).toBeNull();
   });
+
+  it('CP27 correction: every place can be reviewed one by one - "Show more" past the first 300', async () => {
+    const rows: [string, string, string][] = Array.from({ length: 320 }, (_, i) => [`Place ${String(i).padStart(3, '0')}`, '', url(`Place ${i}`)]);
+    renderSheet();
+    choose(zipSync({ 'Takeout/Saved/Big.csv': strToU8(csv(rows)) }), 'takeout.zip');
+    await screen.findByTestId('import-review');
+    expect(screen.getAllByTestId('import-row')).toHaveLength(300);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (20 more)' }));
+    expect(screen.getAllByTestId('import-row')).toHaveLength(320);
+    // The last one can be unticked on its own.
+    fireEvent.click(screen.getByLabelText('Import Place 319'));
+    expect(screen.getByText('319 of 320 selected')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
+  }, 30_000);
+
+  it('CP27 correction: My Restaurants explains links aren\'t kept and what that means for renamed places', async () => {
+    renderSheet();
+    choose(zipSync({ 'Takeout/Saved/Want to go.csv': strToU8(csv([['Aba', '', url('Aba', 1)]])) }), 'takeout.zip');
+    await screen.findByTestId('import-review');
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'List type' })).getByRole('radio', { name: /Restaurants/ }));
+    const destination = await screen.findByLabelText('Destination list') as HTMLSelectElement;
+    await waitFor(() => expect([...destination.options].some((o) => o.value === 'restaurants')).toBe(true));
+    fireEvent.change(destination, { target: { value: 'restaurants' } });
+    const keep = await screen.findByLabelText("Keep each place's Google Maps link") as HTMLInputElement;
+    expect(keep.disabled).toBe(true);
+    expect(screen.getByText(/a place you’ve renamed in Afiyeat would be offered again/)).toBeTruthy();
+  });
+
+  it('CP27 correction: links that weren\'t kept are named in the result, with the reason', async () => {
+    h.ensure.mockResolvedValue(false);
+    renderSheet();
+    choose(zipSync({ 'Takeout/Saved/Want to go.csv': strToU8(csv([['Aba', '', url('Aba', 1)]])) }), 'takeout.zip');
+    await screen.findByTestId('import-review');
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'List type' })).getByRole('radio', { name: /Restaurants/ }));
+    const go = await screen.findByRole('button', { name: 'Import 1 item' });
+    await waitFor(() => expect((go as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(go);
+    const problems = await screen.findByTestId('import-link-problems');
+    expect(problems.textContent).toMatch(/1 imported without its Google Maps link/);
+    expect(problems.textContent).toMatch(/Aba: this list’s “Google Maps” detail is hidden or can’t be added/);
+  });
 });
+

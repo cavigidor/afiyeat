@@ -40,6 +40,17 @@ The moderate findings in the development dependency graph involve ESLint's match
 - Xcode 26.6 generated the version-3 `Package.resolved` with its origin hash. It resolved Capacitor Swift 8.4.3 at the upstream revision above, with the existing camera library 1.0.4 and geolocation library 2.1.1 pins. Xcode dropped four unused entries from the previous lockfile. The resolved Capacitor and Cordova XCFrameworks come from the vendor's 8.4.3 release.
 - The security patch leaves backend SQL and the resolved Supabase client packages unchanged from the merged CP24 release. The Mac rerun covers isolated database and local application behavior. The 89 hosted HTTP checks remain evidence from the earlier isolated staging run.
 
+## CP27 addition: fflate (18 December 2026)
+
+CP27 adds [`fflate`](https://github.com/101arrowz/fflate) 0.8.3 as a direct runtime dependency. Afiyeat already shipped this exact version transitively through jsPDF. It has no dependencies of its own and is MIT-licensed. CP27 uses only its streaming `Inflate`; Afiyeat's own bounded reader (`src/lib/googleMaps/zipReader.ts`) handles the archive structure. The declaration is consistent in `package.json`, `package-lock.json` and `bun.lock` (the only `bun.lock` change is that one line).
+
+| Check (Linux, Node 24, npm 11, Bun 1.4.4) | Result |
+| --- | --- |
+| Clean `npm ci` from the committed lock | Passed. `npm ls fflate` shows one deduplicated 0.8.3, shared with jsPDF and @types/three |
+| `bun install --frozen-lockfile` from `package.json` + `bun.lock` alone | Passed |
+| `npm audit --omit=dev` | 0 vulnerabilities |
+| `npm audit` (all) | 0 critical, 1 high (`tar`, Capacitor CLI), 13 moderate. These are the same development-only findings as above; CP27 added none |
+
 ## Release boundary
 
 The Mac checkout uses local build number `2026121602` for the unsigned replacement. Keep the prior build `2026121601` on hold. See [PR #29](https://github.com/cavigidor/afiyeat/pull/29) for native compile evidence.

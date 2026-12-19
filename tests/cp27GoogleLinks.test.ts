@@ -8,7 +8,7 @@ import {
   googleLinkKind, isGooglePlaceId, nameFromMapsUrl, placeIdFromMapsUrl, safeGoogleMapsLink, searchLink, shortlistBatches,
   shortlistLink, SHORTLIST_MAX, URL_MAX,
 } from '@/lib/googleMaps/links';
-import { isPlacePreset, planGoogleExport } from '@/lib/googleMaps/exportPlan';
+import { exportableLink, exportAddress, isPlacePreset, planGoogleExport } from '@/lib/googleMaps/exportPlan';
 
 // Synthetic IDs in the documented Place ID alphabet; not real places.
 const gid = (n: number) => `ChIJTEST${String(n).padStart(4, '0')}abcdefghij_-XYZ`;
@@ -29,8 +29,11 @@ describe('Google Place IDs', () => {
 
   it('read only from documented Maps URL parameters - never invented from a name or a /place/ path', () => {
     expect(placeIdFromMapsUrl(`https://www.google.com/maps/search/?api=1&query=Aba&query_place_id=${gid(1)}`)).toBe(gid(1));
-    expect(placeIdFromMapsUrl(`https://www.google.com/maps/dir/?api=1&destination=Aba&destination_place_id=${gid(2)}`)).toBe(gid(2));
-    expect(placeIdFromMapsUrl(`https://www.google.com/maps/@?api=1&map_action=shortlist&place_ids=${gid(3)}`)).toBe(gid(3));
+    // Directions and shortlists (even of one) are not a single verified place.
+    expect(placeIdFromMapsUrl(`https://www.google.com/maps/dir/?api=1&destination=Aba&destination_place_id=${gid(2)}`)).toBeNull();
+    expect(placeIdFromMapsUrl(`https://www.google.com/maps/@?api=1&map_action=shortlist&place_ids=${gid(3)}`)).toBeNull();
+    // Two query_place_id values: ambiguous, so none.
+    expect(placeIdFromMapsUrl(`https://www.google.com/maps/search/?api=1&query=Aba&query_place_id=${gid(1)}&query_place_id=${gid(2)}`)).toBeNull();
     // Several IDs in one shortlist: not one place.
     expect(placeIdFromMapsUrl(`https://www.google.com/maps/@?api=1&map_action=shortlist&place_ids=${gid(3)}%2C${gid(4)}`)).toBeNull();
     // Without api=1, or an undocumented URL shape: nothing.
@@ -164,5 +167,96 @@ describe('export plan', () => {
     expect(isPlacePreset({ show_location: true })).toBe(true);
     expect(isPlacePreset({ show_location: false })).toBe(false);
     expect(isPlacePreset(null)).toBe(false);
+  });
+});
+
+describe('CP27 correction: strict Google Maps hosts and paths', () => {
+  const kind = googleLinkKind;
+  it('genuine Google Maps hosts and paths', () => {
+    for (const u of [
+      'https://www.google.com/maps/place/Aba/@41.88,-87.65,17z',
+      'https://google.com/maps/search/?api=1&query=Aba',
+      'https://www.google.co.uk/maps/place/Dishoom',
+      'https://www.google.com.au/maps?q=Sydney',
+      'https://www.google.de/maps/search/?api=1&query=Caf%C3%A9',
+      'https://maps.google.com/?cid=1234567890',
+      'https://maps.google.co.jp/maps?q=Kyoto',
+      'HTTPS://WWW.GOOGLE.COM/maps/place/Aba',
+    ]) expect(kind(u), u).toBe('maps');
+  });
+
+  it('lookalike domains are not Google', () => {
+    for (const u of [
+      'https://google.com.evil.example/maps/search/?api=1&query=x',
+      'https://www.google.com.evil.example/maps',
+      'https://maps.google.co.evil/maps',
+      'https://google-maps.com/maps',
+      'https://www.googie.com/maps',
+      'https://evilgoogle.com/maps',
+      'https://maps.google.attack/maps',
+      'https://google.evil/maps',
+      'https://www.google.com.mx.evil.example/maps',
+      'https://xn--ggle-0nda.com/maps',
+      'https://mail.google.com/maps',
+      'https://www.google.com./maps',
+    ]) expect(kind(u), u).not.toBe('maps');
+  });
+
+  it('credentials, ports and odd schemes are refused', () => {
+    for (const u of [
+      'https://user:pass@www.google.com/maps/search/?api=1&query=x',
+      'https://evil.example@www.google.com/maps',
+      'https://www.google.com:8443/maps/search/?api=1&query=x',
+      'https://www.google.com:443/maps',
+      'ftp://www.google.com/maps',
+      'javascript:alert(1)//https://www.google.com/maps',
+      '//www.google.com/maps',
+      'www.google.com/maps',
+      'https://www.google.com\\@evil.example/maps',
+    ]) {
+      expect(kind(u), u).not.toBe('maps');
+      expect(safeGoogleMapsLink(u), u).toBeNull();
+    }
+  });
+
+  it('non-Maps Google pages are not places', () => {
+    for (const u of ['https://www.google.com/search?q=aba', 'https://www.google.com/shopping/product/1', 'https://www.google.com/', 'https://www.google.com/mapsevil', 'https://maps.google.com/settings'])
+      expect(kind(u), u).toBe('other');
+  });
+
+  it('short links: only Maps share links, and never resolved or named', () => {
+    expect(kind('https://maps.app.goo.gl/AbC123')).toBe('short');
+    expect(kind('https://goo.gl/maps/AbC123')).toBe('short');
+    expect(kind('https://goo.gl/AbC123')).toBe('other'); // not a Maps short link
+    expect(kind('https://maps.app.goo.gl/AbC123/extra')).toBe('other');
+    expect(nameFromMapsUrl('https://maps.app.goo.gl/AbC123')).toBeNull();
+    expect(placeIdFromMapsUrl('https://maps.app.goo.gl/AbC123')).toBeNull();
+  });
+
+  it('names and IDs only from the documented search path - not /maps/place, ?q=, ?cid= or directions', () => {
+    expect(nameFromMapsUrl('https://www.google.com/maps/dir/?api=1&query=Aba')).toBeNull();
+    expect(nameFromMapsUrl('https://www.google.com/maps/place/?api=1&query=Aba')).toBeNull();
+    expect(nameFromMapsUrl('https://www.google.com/maps?q=Aba')).toBeNull();
+    expect(placeIdFromMapsUrl('https://maps.google.com/?cid=1234567890&api=1&query_place_id=ChIJN1t_tDeuEmsRUsoyG83frY4')).toBeNull();
+    expect(placeIdFromMapsUrl('https://www.google.com/maps/search/?api=1&query=Aba&query_place_id=I63802885C8189B2B')).toBeNull();
+    expect(placeIdFromMapsUrl('https://www.google.co.uk/maps/search/?api=1&query=Dishoom&query_place_id=ChIJN1t_tDeuEmsRUsoyG83frY4')).toBe('ChIJN1t_tDeuEmsRUsoyG83frY4');
+  });
+
+  it('safe links drop the fragment and are always https', () => {
+    expect(safeGoogleMapsLink('http://maps.google.com/?cid=1#frag')).toBe('https://maps.google.com/?cid=1');
+  });
+});
+
+describe('CP27 correction: what may leave Afiyeat in an export', () => {
+  it('addresses: only ones the person entered; nothing for places linked to Apple Maps', () => {
+    expect(exportAddress({ address: ' 901 N State St ' })).toBe('901 N State St');
+    expect(exportAddress({ address: '302 N Green St', appleFilled: { address: true } })).toBeNull();
+    expect(exportAddress({ address: '120 W Kinzie St', apple_place_id: 'I0123456789ABCDEF' })).toBeNull();
+    expect(exportAddress({ address: null })).toBeNull();
+  });
+  it('kept links: only while the "Google Maps" detail is visible', () => {
+    expect(exportableLink('https://www.google.com/maps/place/x', true)).toBe('https://www.google.com/maps/place/x');
+    expect(exportableLink('https://www.google.com/maps/place/x', false)).toBeNull();
+    expect(exportableLink(42, true)).toBeNull();
   });
 });

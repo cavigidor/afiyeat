@@ -51,7 +51,8 @@ async function readSettings(listId: string): Promise<{ fields: FieldDef[]; versi
   return { fields: res.data.fields ?? [], version: res.data.updated_at };
 }
 
-const fieldOpen = (fields: FieldDef[], key: string) => fields.some((f) => f.key === key && !f.hidden && f.type === 'text');
+/** A visible text field (CP27 also uses it to decide whether a kept Google Maps link may be shown or exported). */
+export const fieldOpen = (fields: FieldDef[], key: string) => fields.some((f) => f.key === key && !f.hidden && f.type === 'text');
 
 /**
  * Writes `values` only if the row is still exactly as read (`version` = its updated_at), or - when there was
@@ -107,8 +108,11 @@ export async function writeEmptyOwnerText(userId: string, target: Extract<GeoTar
     if (!isEmpty(values[target.key])) return false;
     const version = cur.data ? cur.data.updated_at ?? null : null;
     if (cur.data && !version) return false;
+    // The database's limits for one item's details: 2,000 characters a text value, 16 KB in all.
+    const next = { ...values, [target.key]: value };
+    if (value.length > 2000 || new TextEncoder().encode(JSON.stringify(next)).length > 16_384) return false;
     const written = await guardedWrite('custom_list_item_owner_values', 'item_id', target.itemId, version,
-      { item_id: target.itemId, list_id: target.listId, user_id: userId, values: { ...values, [target.key]: value } });
+      { item_id: target.itemId, list_id: target.listId, user_id: userId, values: next });
     if (!written) return false;
 
     // The field settings changed while writing (hidden, renamed, removed...): take the value back, but only

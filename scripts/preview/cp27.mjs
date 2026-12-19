@@ -41,6 +41,17 @@ await writeFile(zipPath, zipSync({
   'Takeout/Saved/Travel plans.csv': strToU8(csv([['Old Harbour Lighthouse', '', url('Old Harbour Lighthouse', 6)]])),
   'Takeout/Mail/All mail.mbox': strToU8('not read'),
 }));
+// A large synthetic export (five ~3.5 MB lists, ~17 MB decompressed) to check the screen stays responsive.
+const bigPath = path.join(dir, 'takeout-large.zip');
+{
+  const files = {};
+  for (let f = 0; f < 5; f++) {
+    const rows = [];
+    for (let i = 0; i < 28_000; i++) rows.push([`Big place ${f}-${i}`, 'note '.repeat(12), url(`Big place ${f}-${i}`)]);
+    files[`Takeout/Saved/Big ${f}.csv`] = strToU8(csv(rows));
+  }
+  await writeFile(bigPath, zipSync(files, { level: 6 }));
+}
 async function mkdtempSafe() { const d = path.join(os.tmpdir(), `cp27-${process.pid}`); await mkdir(d, { recursive: true }); return d; }
 
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
@@ -50,6 +61,8 @@ const errors = [];
 const page = await browser.newPage();
 page.setDefaultTimeout(12000);
 page.on('pageerror', (e) => errors.push(e.message));
+const workers = [];
+page.on('workercreated', (w) => workers.push(w.url()));
 await page.setRequestInterception(true);
 page.on('request', (r) => {
   const u = r.url();
@@ -74,6 +87,9 @@ try {
   const input = await page.$('input[aria-label="Choose the Google Takeout file"]');
   await input.uploadFile(zipPath);
   await page.waitForSelector('[data-testid=import-google-lists]');
+  assert.ok(workers.some((u) => /takeout\.worker/.test(u)), 'the archive is read in a worker');
+  assert.ok(await page.evaluate(() => document.body.innerText.includes('other file in the archive wasn’t opened')));
+  console.log('PASS: archive read in a Web Worker; the file outside Saved reported, not opened');
   await shot('02-import-choose-lists');
   assert.ok(await clickText('Review 8 places'));
   await page.waitForSelector('[data-testid=import-review]');
@@ -143,6 +159,18 @@ try {
   const searches = await page.$$eval('[data-testid=google-export-link]', (as) => as.map((a) => a.href));
   assert.ok(searches.length > 0 && searches.every((h) => h.startsWith('https://www.google.com/maps/search/?api=1&query=')));
   console.log(`PASS: My Restaurants export: ${searches.length} search links, none dropped`);
+
+  // Responsiveness: while the large archive is read (in the worker), frames keep coming.
+  await page.goto(`${origin}/index.html?reset#/my-lists?import=google`, { waitUntil: 'networkidle0' });
+  await page.waitForSelector('[data-testid=google-import-input]');
+  await page.evaluate(() => { window.__gaps = []; let last = performance.now(); const tick = (t) => { window.__gaps.push(t - last); last = t; if (!window.__stopFrames) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+  const started = Date.now();
+  await (await page.$('input[aria-label="Choose the Google Takeout file"]')).uploadFile(bigPath);
+  await page.waitForSelector('[data-testid=import-google-lists]', { timeout: 60000 });
+  const took = Date.now() - started;
+  const worst = await page.evaluate(() => { window.__stopFrames = true; return Math.max(...window.__gaps); });
+  console.log(`PASS: large archive (5 lists, ~17 MB) read in ${took} ms; longest frame gap ${Math.round(worst)} ms`);
+  assert.ok(worst < 250, `UI blocked for ${worst} ms`);
 } finally {
   await browser.close();
   server.close();

@@ -80,6 +80,10 @@ export interface ReviewRow extends ParsedRow {
   picked?: (PickedPlace & { name: string }) | null;
 }
 
+/** CP27: a text detail holds at most 2,000 characters (lists_v2_owner_fields); longer links aren't kept. */
+export const GOOGLE_LINK_MAX = 2000;
+export type LinkProblem = 'too-long' | 'field-unavailable' | 'not-saved';
+
 export interface ExistingItem {
   id?: string;
   name: string;
@@ -203,6 +207,12 @@ export interface ImportJob {
   googleLink?: string;
   /** CP27: the row was imported but its Google Maps link couldn't be kept. */
   linkFailed?: boolean;
+  /**
+   * CP27: why - too long for a detail (over GOOGLE_LINK_MAX characters), the list's "Google Maps" detail
+   * isn't available (hidden by the person, 30 details already, or details not on this backend), or the save
+   * itself didn't go through (the item's details changed meanwhile, are full, or the connection failed).
+   */
+  linkProblem?: LinkProblem;
   /** CP27: the Apple Maps place the person picked (only its Place ID is stored, by the usual save rules). */
   picked?: PickedPlace | null;
 }
@@ -319,7 +329,7 @@ export async function runImport(state: ImportRunState, opts: RunOptions): Promis
   let done = 0;
 
   // CP27: Google Maps links are kept in the list's own "Google Maps" detail (added once, if allowed).
-  const linksWanted = dest.kind !== 'restaurants' && todo.some((j) => j.googleLink);
+  const linksWanted = dest.kind !== 'restaurants' && todo.some((j) => j.googleLink && j.googleLink.length <= GOOGLE_LINK_MAX);
   const linksReady = linksWanted ? await ensureGoogleMapsField(userId, custom!.list.id).catch(() => false) : false;
 
   const saveOne = async (job: ImportJob): Promise<SaveResult> => {
@@ -373,7 +383,12 @@ export async function runImport(state: ImportRunState, opts: RunOptions): Promis
             job.geoFailed = !(target && (await applyGeo(userId, target, job.geo).catch(() => false)));
           }
           if (job.googleLink && dest.kind !== 'restaurants') {
-            job.linkFailed = !(linksReady && (await writeEmptyOwnerText(userId, { kind: 'item', listId: custom!.list.id, itemId: job.rowId, key: GOOGLE_MAPS_FIELD.key }, job.googleLink).catch(() => false)));
+            // Only ever into an empty detail of the item just added: never over anything already there.
+            job.linkProblem = job.googleLink.length > GOOGLE_LINK_MAX ? 'too-long'
+              : !linksReady ? 'field-unavailable'
+              : (await writeEmptyOwnerText(userId, { kind: 'item', listId: custom!.list.id, itemId: job.rowId, key: GOOGLE_MAPS_FIELD.key }, job.googleLink).catch(() => false)) ? undefined
+              : 'not-saved';
+            job.linkFailed = !!job.linkProblem;
           }
         }
         else if (result.status === 'duplicate') {
@@ -405,8 +420,16 @@ export function summarize(jobs: ImportJob[]) {
     duplicates: jobs.filter((j) => j.outcome === 'duplicate').length,
     failed: jobs.filter((j) => j.outcome === 'failed').length,
     pending: jobs.filter((j) => j.outcome === 'pending').length,
-    /** CP27: imported, but the Google Maps link or the accepted place couldn't be added. */
-    linkFailed: jobs.filter((j) => j.outcome === 'imported' && j.linkFailed).length,
-    geoFailed: jobs.filter((j) => j.outcome === 'imported' && j.geoFailed).length,
+  };
+}
+
+/** CP27 (Google Maps import): imported rows whose Google Maps link or accepted place couldn't be added, and why. */
+export function summarizeExtras(jobs: ImportJob[]) {
+  const imported = jobs.filter((j) => j.outcome === 'imported');
+  const problem = (p: LinkProblem) => imported.filter((j) => j.linkProblem === p);
+  return {
+    linkFailed: imported.filter((j) => j.linkFailed).length,
+    linkProblems: { 'too-long': problem('too-long'), 'field-unavailable': problem('field-unavailable'), 'not-saved': problem('not-saved') } as Record<LinkProblem, ImportJob[]>,
+    geoFailed: imported.filter((j) => j.geoFailed).length,
   };
 }

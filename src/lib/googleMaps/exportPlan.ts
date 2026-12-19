@@ -58,3 +58,21 @@ export function planGoogleExport(places: ExportablePlace[]): ExportPlan {
 export function isPlacePreset(list: { show_location?: boolean | null } | null | undefined): boolean {
   return !!list?.show_location;
 }
+
+/**
+ * The address that may go into a Google search: only one the person entered themselves.
+ *  - Shown with Apple's details filled in (appleFilled.address): Apple's, never sent.
+ *  - Any place linked to Apple Maps (apple_place_id): its stored address can't be told apart from an older
+ *    copy of Apple's, so - conservatively - none is sent; the place is searched by its name.
+ *  - Otherwise the stored address is the person's own (typed, or imported from their notes or Google).
+ * Coordinates, Apple Place IDs and other provider data are never part of an export.
+ */
+export function exportAddress(item: { address?: string | null; apple_place_id?: string | null; appleFilled?: { address?: boolean } }): string | null {
+  if (item.appleFilled?.address || item.apple_place_id) return null;
+  return item.address?.trim() || null;
+}
+
+/** A kept Google Maps link may be used only when the list's "Google Maps" detail exists and isn't hidden. */
+export function exportableLink(value: unknown, fieldVisible: boolean): string | null {
+  return fieldVisible && typeof value === 'string' && value ? value : null;
+}

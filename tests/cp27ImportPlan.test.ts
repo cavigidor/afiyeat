@@ -65,7 +65,7 @@ vi.mock('@/integrations/supabase/client', () => {
 });
 
 import { presetByKey } from '@/lib/quickSave';
-import { linkIdentity, markDuplicates, reviewRows, runImport, summarize, type ImportJob, type ReviewRow } from '@/lib/notesImport/importPlan';
+import { GOOGLE_LINK_MAX, linkIdentity, markDuplicates, reviewRows, runImport, summarize, summarizeExtras, type ImportJob, type ReviewRow } from '@/lib/notesImport/importPlan';
 import type { ParsedRow } from '@/lib/notesImport/parse';
 
 const list = (id: string): CustomList => ({
@@ -151,14 +151,16 @@ describe('CP27: importing Google places', () => {
       { userId: 'me', dest, newListId: 'n', concurrency: 1 });
     expect(h.ensure).toHaveBeenCalledTimes(1);
     expect(h.writeLink.mock.calls.map((c) => [c[1].itemId, c[1].key, c[2]])).toEqual([['row-0001', 'c_google_maps', link('A', 1)]]);
-    expect(summarize(res.state.jobs)).toMatchObject({ imported: 2, duplicates: 1, linkFailed: 0 });
+    expect(summarize(res.state.jobs)).toMatchObject({ imported: 2, duplicates: 1 });
+    expect(summarizeExtras(res.state.jobs).linkFailed).toBe(0);
   });
 
   it('when the detail can\'t be added, places still import and the missing links are reported', async () => {
     h.ensure.mockResolvedValue(false);
     const res = await runImport({ createdListId: null, jobs: [job(1, { googleLink: link('A', 1) })] }, { userId: 'me', dest, newListId: 'n' });
     expect(h.writeLink).not.toHaveBeenCalled();
-    expect(summarize(res.state.jobs)).toMatchObject({ imported: 1, linkFailed: 1 });
+    expect(summarize(res.state.jobs)).toMatchObject({ imported: 1 });
+    expect(summarizeExtras(res.state.jobs)).toMatchObject({ linkFailed: 1, linkProblems: { 'field-unavailable': [expect.objectContaining({ name: 'Place 1' })] } });
   });
 
   it('no links wanted: list settings are never touched', async () => {
@@ -202,5 +204,39 @@ describe('CP27: importing Google places', () => {
     expect(h.create.mock.calls[0][3]).toEqual({ id: 'NEW', visibility: 'private' });
     expect(h.ensure).toHaveBeenCalledWith('me', 'NEW');
     expect(h.saveCustom.mock.calls[0][3].statusId).toBe('NEW-want');
+  });
+
+  it('CP27 correction: a link longer than a detail holds is reported, not written, and the place still imports', async () => {
+    const long = `https://www.google.com/maps/search/?api=1&query=${'x'.repeat(GOOGLE_LINK_MAX)}`;
+    const res = await runImport({ createdListId: null, jobs: [job(1, { googleLink: long }), job(2, { googleLink: link('B', 2) })] }, { userId: 'me', dest, newListId: 'n', concurrency: 1 });
+    expect(h.writeLink.mock.calls.map((c) => c[2])).toEqual([link('B', 2)]);
+    const extras = summarizeExtras(res.state.jobs);
+    expect(summarize(res.state.jobs).imported).toBe(2);
+    expect(extras.linkFailed).toBe(1);
+    expect(extras.linkProblems['too-long'].map((j) => j.name)).toEqual(['Place 1']);
+  });
+
+  it('CP27 correction: only too-long links: list settings are not touched for nothing', async () => {
+    const long = `https://www.google.com/maps/search/?api=1&query=${'x'.repeat(GOOGLE_LINK_MAX)}`;
+    await runImport({ createdListId: null, jobs: [job(1, { googleLink: long })] }, { userId: 'me', dest, newListId: 'n' });
+    expect(h.ensure).not.toHaveBeenCalled();
+  });
+
+  it('CP27 correction: a save that doesn\'t go through is reported as not saved', async () => {
+    h.writeLink.mockResolvedValue(false);
+    const res = await runImport({ createdListId: null, jobs: [job(1, { googleLink: link('A', 1) })] }, { userId: 'me', dest, newListId: 'n' });
+    expect(summarizeExtras(res.state.jobs).linkProblems['not-saved'].map((j) => j.name)).toEqual(['Place 1']);
+    h.writeLink.mockRejectedValue(new Error('offline'));
+    const res2 = await runImport({ createdListId: null, jobs: [job(2, { googleLink: link('B', 2) })] }, { userId: 'me', dest, newListId: 'n' });
+    expect(summarizeExtras(res2.state.jobs).linkProblems['not-saved']).toHaveLength(1);
+  });
+
+  it('CP27 correction: duplicates never touch the existing item - no save, no link written', async () => {
+    h.existing.custom_list_items = [{ id: 'old', name: 'Aba', address: null, list_id: 'L1' }];
+    h.values = { old: { c_google_maps: link('Aba', 1), c_cuisine: 'Mine' } };
+    const res = await runImport({ createdListId: null, jobs: [job(1, { name: 'Aba', googleLink: link('Aba', 1), notes: 'From Google' })] }, { userId: 'me', dest, newListId: 'n' });
+    expect(h.saveCustom).not.toHaveBeenCalled();
+    expect(h.writeLink).not.toHaveBeenCalled();
+    expect(summarize(res.state.jobs)).toEqual({ imported: 0, duplicates: 1, failed: 0, pending: 0 });
   });
 });

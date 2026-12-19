@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, FileArchive, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { LIMITS, readPastedLinks, readSavedCsvFile, readTakeoutZip, TakeoutError, type GoogleList } from '@/lib/googleMaps/takeout';
+import { readPastedLinks, TakeoutError, type GoogleList } from '@/lib/googleMaps/takeout';
+import { reportNotices } from '@/lib/googleMaps/reportNotices';
+import { readGoogleFiles, ReadCancelled } from '@/lib/googleMaps/readGoogleFiles';
 
 export const TAKEOUT_URL = 'https://takeout.google.com/';
 
@@ -12,53 +14,38 @@ export interface GoogleInput {
   notices: string[];
 }
 
-const mb = (n: number) => `${Math.round(n / 1_000_000)} MB`;
-
-/** Bytes of a chosen file, read on the device. */
-function readBytes(file: File): Promise<Uint8Array> {
-  if (typeof file.arrayBuffer === 'function') return file.arrayBuffer().then((b) => new Uint8Array(b));
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsArrayBuffer(file);
-  });
-}
-
 /**
  * CP27: the Google Maps side of "Import a list". The person exports their saved lists with Google Takeout
  * (Google's own export) and chooses the file here, or pastes Google Maps links. Everything is read on the
- * phone: only the saved-list CSVs inside the archive are opened, nothing is uploaded, and no Google account
- * is connected.
+ * phone, off the main thread where possible: only the Saved folder's lists inside the archive are opened,
+ * nothing is uploaded, and no Google account is connected. Reading can be stopped.
  */
 export function GoogleImportInput({ onLoaded }: { onLoaded: (input: GoogleInput) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [links, setLinks] = useState('');
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
 
-  const chooseFile = async (file: File | undefined) => {
+  const chooseFiles = async (files: File[]) => {
     setError(null);
-    if (!file) return;
-    const zip = /\.zip$/i.test(file.name) || /zip/.test(file.type);
-    const csv = /\.csv$/i.test(file.name) || file.type === 'text/csv';
-    if (!zip && !csv) { setError('Choose the .zip file from Google Takeout (or one .csv list from inside it).'); return; }
-    if (file.size > (zip ? LIMITS.zipBytes : LIMITS.csvBytes)) {
-      setError(`That file is too large (up to ${mb(zip ? LIMITS.zipBytes : LIMITS.csvBytes)}). In Takeout, choose only “Saved” and export again.`);
-      return;
-    }
+    if (!files.length) return;
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
     setReading(true);
     try {
-      const result = zip ? await readTakeoutZip(await readBytes(file)) : readSavedCsvFile(await file.text(), file.name);
-      const notices: string[] = [];
-      if (result.overflow) notices.push(`Only the first ${LIMITS.places.toLocaleString()} places are shown (${result.overflow.toLocaleString()} more not included). Import the rest separately.`);
-      if (result.tooLarge) notices.push(`${result.tooLarge} ${result.tooLarge === 1 ? 'list was' : 'lists were'} too large to read here and left out.`);
-      onLoaded({ lists: result.lists, notices });
+      const result = await readGoogleFiles(files, controller.signal);
+      if (controller.signal.aborted) return;
+      onLoaded({ lists: result.lists, notices: reportNotices(result.report) });
     } catch (e) {
+      if (e instanceof ReadCancelled || controller.signal.aborted) return;
       setError(e instanceof TakeoutError ? e.message : 'Couldn’t read that file. Make sure it’s the file Google Takeout made, and try again.');
     } finally {
-      setReading(false);
+      if (abort.current === controller) { abort.current = null; setReading(false); }
     }
   };
+  const stopReading = () => { abort.current?.abort(); abort.current = null; setReading(false); };
 
   const reviewLinks = () => {
     const { list, unreadable } = readPastedLinks(links);
@@ -87,10 +74,12 @@ export function GoogleImportInput({ onLoaded }: { onLoaded: (input: GoogleInput)
         <p>The file is read on this phone. Only your saved lists inside it are opened; nothing is uploaded, and your Google account isn’t connected to Afiyeat.</p>
       </div>
       <label className="flex h-11 cursor-pointer items-center justify-center rounded-xl border bg-background text-sm font-medium active-press" aria-busy={reading}>
-        <FileArchive className="mr-1.5 h-4 w-4" /> {reading ? 'Reading…' : 'Choose the Takeout file'}
-        <input type="file" accept=".zip,.csv,application/zip,application/x-zip-compressed,text/csv" className="sr-only" disabled={reading}
-          aria-label="Choose the Google Takeout file" onChange={(e) => { void chooseFile(e.target.files?.[0]); e.target.value = ''; }} />
+        <FileArchive className="mr-1.5 h-4 w-4" /> {reading ? 'Reading on this phone…' : 'Choose the Takeout file'}
+        <input type="file" multiple accept=".zip,.csv,application/zip,application/x-zip-compressed,text/csv" className="sr-only" disabled={reading}
+          aria-label="Choose the Google Takeout file" onChange={(e) => { void chooseFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
       </label>
+      {reading && <Button variant="ghost" className="h-11 w-full rounded-xl" onClick={stopReading}>Stop reading</Button>}
+      <p className="type-caption">The .zip, or one or more lists (.csv) from its Saved folder.</p>
 
       <details className="rounded-xl border px-3 py-2 text-sm">
         <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 font-medium"><Link2 className="h-4 w-4" aria-hidden />Or paste Google Maps links</summary>
