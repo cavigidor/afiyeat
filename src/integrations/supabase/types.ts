@@ -24,6 +24,7 @@ export type Database = {
           resolved_at: string | null
           step: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           created_at?: string
@@ -50,6 +51,7 @@ export type Database = {
           scans: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           day: string
           scans?: number
@@ -62,11 +64,43 @@ export type Database = {
         }
         Relationships: []
       }
+      apple_account_events: {
+        Row: {
+          action: string
+          apple_subject_sha256: string
+          event_time: string | null
+          event_type: string
+          jti: string
+          received_at: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          action?: string
+          apple_subject_sha256: string
+          event_time?: string | null
+          event_type: string
+          jti: string
+          received_at?: string
+          user_id?: string | null
+        }
+        Update: {
+          action?: string
+          apple_subject_sha256?: string
+          event_time?: string | null
+          event_type?: string
+          jti?: string
+          received_at?: string
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       apple_maps_daily_calls: {
         Row: {
           calls: number
           day: string
         }
+        ComputedFields: never
         Insert: {
           calls?: number
           day: string
@@ -83,6 +117,7 @@ export type Database = {
           day: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           count?: number
           day: string
@@ -108,6 +143,7 @@ export type Database = {
           raw: Json | null
           website: string | null
         }
+        ComputedFields: never
         Insert: {
           apple_place_id: string
           categories?: string[] | null
@@ -141,6 +177,7 @@ export type Database = {
           created_at: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           blocked_id: string
           blocker_id: string
@@ -167,6 +204,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -207,6 +245,7 @@ export type Database = {
           status: string
           via_anonymous: boolean
         }
+        ComputedFields: never
         Insert: {
           alerted_at?: string | null
           content_id?: string | null
@@ -247,6 +286,7 @@ export type Database = {
           item_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -277,21 +317,22 @@ export type Database = {
           list_id: string
           updated_at: string
           user_id: string
-          values: Json
+          values: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           item_id: string
           list_id: string
           updated_at?: string
           user_id: string
-          values?: Json
+          values?: NonNullable<Json>
         }
         Update: {
           item_id?: string
           list_id?: string
           updated_at?: string
           user_id?: string
-          values?: Json
+          values?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -333,6 +374,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           apple_place_id?: string | null
@@ -403,19 +445,20 @@ export type Database = {
       }
       custom_list_owner_settings: {
         Row: {
-          fields: Json
+          fields: NonNullable<Json>
           list_id: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          fields?: Json
+          fields?: NonNullable<Json>
           list_id: string
           updated_at?: string
           user_id: string
         }
         Update: {
-          fields?: Json
+          fields?: NonNullable<Json>
           list_id?: string
           updated_at?: string
           user_id?: string
@@ -439,6 +482,7 @@ export type Database = {
           sort_order: number | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -476,6 +520,7 @@ export type Database = {
           sort_order: number | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           color?: string
           created_at?: string
@@ -528,6 +573,7 @@ export type Database = {
           user_id: string
           visibility: string
         }
+        ComputedFields: never
         Insert: {
           color?: string
           created_at?: string
@@ -572,6 +618,28 @@ export type Database = {
         }
         Relationships: []
       }
+      daily_push_sent: {
+        Row: {
+          claimed_at: string
+          last_sent_date: string
+          push_kind: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          claimed_at?: string
+          last_sent_date: string
+          push_kind: string
+          user_id: string
+        }
+        Update: {
+          claimed_at?: string
+          last_sent_date?: string
+          push_kind?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       device_tokens: {
         Row: {
           created_at: string
@@ -581,6 +649,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -610,6 +679,7 @@ export type Database = {
           verification_attempts: number | null
           verified: boolean
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -637,6 +707,7 @@ export type Database = {
           last_sent_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           last_sent_at?: string
           user_id: string
@@ -644,6 +715,40 @@ export type Database = {
         Update: {
           last_sent_at?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      feedback_submissions: {
+        Row: {
+          app_version: string | null
+          category: string
+          client_request_id: string
+          created_at: string
+          id: string
+          message: string
+          platform: string | null
+          submitter_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          app_version?: string | null
+          category: string
+          client_request_id: string
+          created_at?: string
+          id?: string
+          message: string
+          platform?: string | null
+          submitter_id?: string
+        }
+        Update: {
+          app_version?: string | null
+          category?: string
+          client_request_id?: string
+          created_at?: string
+          id?: string
+          message?: string
+          platform?: string | null
+          submitter_id?: string
         }
         Relationships: []
       }
@@ -657,6 +762,7 @@ export type Database = {
           sort_order: number | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           color?: string | null
           created_at?: string
@@ -685,6 +791,7 @@ export type Database = {
           id: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           follower_id: string
@@ -706,6 +813,7 @@ export type Database = {
           last_sent_date: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           last_sent_date: string
           user_id: string
@@ -728,6 +836,7 @@ export type Database = {
           report_id: string | null
           target_user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           content_id?: string | null
@@ -776,6 +885,7 @@ export type Database = {
           owner_id: string | null
           reason: string
         }
+        ComputedFields: never
         Insert: {
           content_id: string
           content_type: string
@@ -807,6 +917,7 @@ export type Database = {
           title: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           city: string
           created_at?: string
@@ -842,6 +953,7 @@ export type Database = {
           label: string | null
           url: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           city: string
@@ -860,6 +972,47 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_consents: {
+        Row: {
+          consent_version: string
+          consented_at: string
+          push_kind: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          consent_version: string
+          consented_at?: string
+          push_kind: string
+          user_id: string
+        }
+        Update: {
+          consent_version?: string
+          consented_at?: string
+          push_kind?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      notification_settings: {
+        Row: {
+          push_enabled: boolean
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          push_enabled?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          push_enabled?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       otp_rate_limits: {
         Row: {
           created_at: string | null
@@ -868,6 +1021,7 @@ export type Database = {
           request_count: number | null
           window_start: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           email: string
@@ -892,6 +1046,7 @@ export type Database = {
           referral_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -928,6 +1083,7 @@ export type Database = {
           longitude: number | null
           name: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           apple_place_id: string
@@ -968,6 +1124,7 @@ export type Database = {
           user_id: string
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           avatar_color?: string
           avatar_emoji?: string
@@ -1020,6 +1177,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           cook_temp?: number | null
           cook_temp_unit?: string | null
@@ -1076,6 +1234,7 @@ export type Database = {
           source: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1117,6 +1276,7 @@ export type Database = {
           restaurant_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           caption?: string | null
           created_at?: string
@@ -1143,6 +1303,36 @@ export type Database = {
           },
         ]
       }
+      restaurant_owner_values: {
+        Row: {
+          restaurant_id: string
+          updated_at: string
+          user_id: string
+          values: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          restaurant_id: string
+          updated_at?: string
+          user_id: string
+          values?: NonNullable<Json>
+        }
+        Update: {
+          restaurant_id?: string
+          updated_at?: string
+          user_id?: string
+          values?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restaurant_owner_values_restaurant_id_fkey"
+            columns: ["restaurant_id"]
+            isOneToOne: true
+            referencedRelation: "restaurants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       restaurants: {
         Row: {
           address: string | null
@@ -1164,6 +1354,7 @@ export type Database = {
           user_id: string
           visited_at: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           apple_place_id?: string | null
@@ -1223,6 +1414,7 @@ export type Database = {
           list_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           comment: string
           created_at?: string
@@ -1274,6 +1466,7 @@ export type Database = {
           updated_at: string
           visited_at: string | null
         }
+        ComputedFields: never
         Insert: {
           added_by: string
           address?: string | null
@@ -1327,6 +1520,7 @@ export type Database = {
           user_a: string
           user_b: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1345,6 +1539,34 @@ export type Database = {
         }
         Relationships: []
       }
+      terms_acceptances: {
+        Row: {
+          accepted_at: string
+          id: string
+          method: string
+          privacy_version: string
+          terms_version: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string
+          id?: string
+          method: string
+          privacy_version: string
+          terms_version: string
+          user_id: string
+        }
+        Update: {
+          accepted_at?: string
+          id?: string
+          method?: string
+          privacy_version?: string
+          terms_version?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           granted_at: string
@@ -1352,6 +1574,7 @@ export type Database = {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           granted_at?: string
           id?: string
@@ -1386,6 +1609,7 @@ export type Database = {
           status: string | null
           total_reports_against_user: number | null
         }
+        ComputedFields: never
         Relationships: []
       }
     }
@@ -1397,6 +1621,12 @@ export type Database = {
       apple_maps_try_spend: {
         Args: { p_calls: number; p_cap: number }
         Returns: boolean
+      }
+      apple_place_ids_visible: {
+        Args: { p_ids: string[] }
+        Returns: {
+          apple_place_id: string
+        }[]
       }
       apple_place_is_referenced: {
         Args: { p_ids: string[] }
@@ -1423,6 +1653,24 @@ export type Database = {
         }
         Returns: Json
       }
+      complete_account_setup: {
+        Args: {
+          p_display_name: string
+          p_privacy_version: string
+          p_terms_version: string
+          p_username: string
+        }
+        Returns: undefined
+      }
+      complete_account_setup_unchecked: {
+        Args: {
+          p_display_name: string
+          p_privacy_version: string
+          p_terms_version: string
+          p_username: string
+        }
+        Returns: undefined
+      }
       count_custom_list_field_values: {
         Args: { p_key: string; p_list_id: string }
         Returns: number
@@ -1432,8 +1680,45 @@ export type Database = {
         Args: { p_expected_count: number; p_key: string; p_list_id: string }
         Returns: number
       }
-      export_my_list_owner_data: { Args: never; Returns: Json }
-      generate_referral_code: { Args: never; Returns: string }
+      export_my_list_owner_data: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      feedback_for_period: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          app_version: string
+          category: string
+          created_at: string
+          id: string
+          message: string
+          platform: string
+          submitter_key: string
+        }[]
+      }
+      feedback_for_week: {
+        Args: { p_day: string }
+        Returns: {
+          app_version: string
+          category: string
+          created_at: string
+          id: string
+          message: string
+          platform: string
+          submitter_key: string
+        }[]
+      }
+      feedback_week_bounds: {
+        Args: { p_day: string }
+        Returns: {
+          week_end: string
+          week_start: string
+        }[]
+      }
+      generate_referral_code: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       get_discoverable_list: { Args: { p_token: string }; Returns: Json }
       get_discovery_places: {
         Args: { p_mode?: string }
@@ -1491,7 +1776,7 @@ export type Database = {
         }[]
       }
       get_list_discovery_preview: { Args: { p_list_id: string }; Returns: Json }
-      get_passport_summary: { Args: never; Returns: Json }
+      get_passport_summary: { Args: Record<PropertyKey, never>; Returns: Json }
       get_place_comments: {
         Args: { p_mode?: string; p_place_id: string }
         Returns: {
@@ -1507,7 +1792,7 @@ export type Database = {
         }[]
       }
       get_referral_history: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           avatar_color: string
           avatar_emoji: string
@@ -1523,6 +1808,15 @@ export type Database = {
         Args: { p_id: string; p_type: string }
         Returns: Json
       }
+      handle_apple_account_event: {
+        Args: {
+          p_event_time: string
+          p_jti: string
+          p_sub: string
+          p_type: string
+        }
+        Returns: Json
+      }
       has_activated: { Args: { p_user_id: string }; Returns: boolean }
       has_role: { Args: { check_role: string }; Returns: boolean }
       is_blocked_pair: { Args: { a: string; b: string }; Returns: boolean }
@@ -1530,9 +1824,13 @@ export type Database = {
         Args: { p_id: string; p_owner: string; p_type: string }
         Returns: boolean
       }
-      is_moderator: { Args: never; Returns: boolean }
+      is_moderator: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_shared_list_member: {
         Args: { _list_id: string; _user_id: string }
+        Returns: boolean
+      }
+      jwt_session_is_live: {
+        Args: Record<PropertyKey, never>
         Returns: boolean
       }
       lv2_date_ok: { Args: { t: string }; Returns: boolean }
@@ -1590,17 +1888,64 @@ export type Database = {
           retry_after_minutes: number
         }[]
       }
-      purge_expired_place_cache: { Args: never; Returns: undefined }
+      purge_expired_place_cache: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      release_device_token: {
+        Args: { p_token: string; p_user_id: string }
+        Returns: boolean
+      }
       report_discoverable_list: {
         Args: { p_description?: string; p_reason: string; p_token: string }
         Returns: string
       }
       seed_default_folders: { Args: { p_user_id: string }; Returns: undefined }
-      send_daily_prompt: { Args: never; Returns: undefined }
-      send_good_morning_treat: { Args: never; Returns: undefined }
-      send_inactivity_reminders: { Args: never; Returns: undefined }
-      send_weekly_digest: { Args: never; Returns: undefined }
-      send_weekly_suggestions: { Args: never; Returns: undefined }
+      send_daily_prompt: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      send_daily_push_test: {
+        Args: { p_kind: string; p_user_id: string }
+        Returns: string
+      }
+      send_evening_explore: { Args: { p_now?: string }; Returns: number }
+      send_good_morning_fun_fact: { Args: { p_now?: string }; Returns: number }
+      send_good_morning_treat: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      send_inactivity_reminders: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      send_local_time_push: {
+        Args: {
+          p_bodies: string[]
+          p_hour: number
+          p_kind: string
+          p_now?: string
+          p_titles: string[]
+        }
+        Returns: number
+      }
+      send_morning_explore: { Args: { p_now?: string }; Returns: number }
+      send_weekly_digest: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      send_weekly_suggestions: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      social_account_discard_check: {
+        Args: { p_user_id: string }
+        Returns: Json
+      }
+      social_sign_in_ready: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       try_qualify_referral: {
         Args: { p_referred_user_id: string }
         Returns: boolean
