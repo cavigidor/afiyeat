@@ -1013,6 +1013,60 @@ export type Database = {
         }
         Relationships: []
       }
+      official_collections: {
+        Row: {
+          city: string | null
+          cover: string
+          created_at: string
+          created_by: string | null
+          description: string
+          list_id: string
+          preset_key: string
+          published_at: string | null
+          sort_order: number
+          status: string
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          city?: string | null
+          cover?: string
+          created_at?: string
+          created_by?: string | null
+          description: string
+          list_id: string
+          preset_key: string
+          published_at?: string | null
+          sort_order?: number
+          status?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          city?: string | null
+          cover?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          list_id?: string
+          preset_key?: string
+          published_at?: string | null
+          sort_order?: number
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "official_collections_list_id_fkey"
+            columns: ["list_id"]
+            isOneToOne: true
+            referencedRelation: "custom_lists"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       otp_rate_limits: {
         Row: {
           created_at: string | null
@@ -1405,6 +1459,59 @@ export type Database = {
           },
         ]
       }
+      shared_account_deletions: {
+        Row: {
+          list_ids: string[]
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          list_ids: string[]
+          user_id: string
+        }
+        Update: {
+          list_ids?: string[]
+          user_id?: string
+        }
+        Relationships: []
+      }
+      shared_list_conversions: {
+        Row: {
+          item_map: NonNullable<Json>
+          recipient_id: string
+          shared_id: string
+          source_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          item_map: NonNullable<Json>
+          recipient_id: string
+          shared_id: string
+          source_id: string
+        }
+        Update: {
+          item_map?: NonNullable<Json>
+          recipient_id?: string
+          shared_id?: string
+          source_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shared_list_conversions_shared_id_fkey"
+            columns: ["shared_id"]
+            isOneToOne: false
+            referencedRelation: "shared_lists"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shared_list_conversions_source_id_fkey"
+            columns: ["source_id"]
+            isOneToOne: false
+            referencedRelation: "custom_lists"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       shared_list_item_comments: {
         Row: {
           comment: string
@@ -1448,12 +1555,56 @@ export type Database = {
           },
         ]
       }
+      shared_list_item_images: {
+        Row: {
+          created_at: string
+          id: string
+          image_url: string
+          item_id: string
+          list_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          image_url: string
+          item_id: string
+          list_id: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          image_url?: string
+          item_id?: string
+          list_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shared_list_item_images_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "shared_list_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shared_list_item_images_list_id_fkey"
+            columns: ["list_id"]
+            isOneToOne: false
+            referencedRelation: "shared_lists"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       shared_list_items: {
         Row: {
           added_by: string
           address: string | null
           apple_place_id: string | null
           created_at: string
+          edit_revision: number
           id: string
           latitude: number | null
           list_id: string
@@ -1463,6 +1614,8 @@ export type Database = {
           price_level: number | null
           rating: number | null
           status: string
+          status_id: string | null
+          type_ids: string[]
           updated_at: string
           visited_at: string | null
         }
@@ -1472,6 +1625,7 @@ export type Database = {
           address?: string | null
           apple_place_id?: string | null
           created_at?: string
+          edit_revision?: number
           id?: string
           latitude?: number | null
           list_id: string
@@ -1481,6 +1635,8 @@ export type Database = {
           price_level?: number | null
           rating?: number | null
           status?: string
+          status_id?: string | null
+          type_ids?: string[]
           updated_at?: string
           visited_at?: string | null
         }
@@ -1489,6 +1645,7 @@ export type Database = {
           address?: string | null
           apple_place_id?: string | null
           created_at?: string
+          edit_revision?: number
           id?: string
           latitude?: number | null
           list_id?: string
@@ -1498,6 +1655,8 @@ export type Database = {
           price_level?: number | null
           rating?: number | null
           status?: string
+          status_id?: string | null
+          type_ids?: string[]
           updated_at?: string
           visited_at?: string | null
         }
@@ -1509,35 +1668,193 @@ export type Database = {
             referencedRelation: "shared_lists"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "shared_list_items_status_id_fkey"
+            columns: ["status_id"]
+            isOneToOne: false
+            referencedRelation: "shared_list_statuses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shared_list_statuses: {
+        Row: {
+          created_at: string
+          id: string
+          list_id: string
+          meaning: string
+          name: string
+          sort_order: number | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          list_id: string
+          meaning?: string
+          name: string
+          sort_order?: number | null
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          list_id?: string
+          meaning?: string
+          name?: string
+          sort_order?: number | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shared_list_statuses_list_id_fkey"
+            columns: ["list_id"]
+            isOneToOne: false
+            referencedRelation: "shared_lists"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shared_list_types: {
+        Row: {
+          color: string
+          created_at: string
+          icon: string | null
+          id: string
+          list_id: string
+          name: string
+          sort_order: number | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          color?: string
+          created_at?: string
+          icon?: string | null
+          id?: string
+          list_id: string
+          name: string
+          sort_order?: number | null
+          user_id?: string
+        }
+        Update: {
+          color?: string
+          created_at?: string
+          icon?: string | null
+          id?: string
+          list_id?: string
+          name?: string
+          sort_order?: number | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shared_list_types_list_id_fkey"
+            columns: ["list_id"]
+            isOneToOne: false
+            referencedRelation: "shared_lists"
+            referencedColumns: ["id"]
+          },
         ]
       }
       shared_lists: {
         Row: {
+          color: string
           created_at: string
+          icon: string
           id: string
           name: string
+          show_location: boolean
+          show_notes: boolean
+          show_photos: boolean
+          show_price: boolean
+          show_rating: boolean
           updated_at: string
           user_a: string
           user_b: string
         }
         ComputedFields: never
         Insert: {
+          color?: string
           created_at?: string
+          icon?: string
           id?: string
           name: string
+          show_location?: boolean
+          show_notes?: boolean
+          show_photos?: boolean
+          show_price?: boolean
+          show_rating?: boolean
           updated_at?: string
           user_a: string
           user_b: string
         }
         Update: {
+          color?: string
           created_at?: string
+          icon?: string
           id?: string
           name?: string
+          show_location?: boolean
+          show_notes?: boolean
+          show_photos?: boolean
+          show_price?: boolean
+          show_rating?: boolean
           updated_at?: string
           user_a?: string
           user_b?: string
         }
         Relationships: []
+      }
+      shared_photo_cleanup: {
+        Row: {
+          last_attempt_at: string | null
+          list_id: string
+          path: string
+          queued_at: string
+          removed_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          last_attempt_at?: string | null
+          list_id: string
+          path: string
+          queued_at?: string
+          removed_at?: string | null
+        }
+        Update: {
+          last_attempt_at?: string | null
+          list_id?: string
+          path?: string
+          queued_at?: string
+          removed_at?: string | null
+        }
+        Relationships: []
+      }
+      shared_photo_counts: {
+        Row: {
+          count: number
+          item_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          count: number
+          item_id: string
+        }
+        Update: {
+          count?: number
+          item_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shared_photo_counts_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: true
+            referencedRelation: "shared_list_items"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       terms_acceptances: {
         Row: {
@@ -1671,6 +1988,16 @@ export type Database = {
         }
         Returns: undefined
       }
+      convert_personal_to_shared_list: {
+        Args: {
+          p_copy_notes: boolean
+          p_meanings: Json
+          p_name: string
+          p_recipient: string
+          p_source: string
+        }
+        Returns: Json
+      }
       count_custom_list_field_values: {
         Args: { p_key: string; p_list_id: string }
         Returns: number
@@ -1776,6 +2103,21 @@ export type Database = {
         }[]
       }
       get_list_discovery_preview: { Args: { p_list_id: string }; Returns: Json }
+      get_official_collection: { Args: { p_list_id: string }; Returns: Json }
+      get_official_collections: {
+        Args: { p_preset?: string }
+        Returns: {
+          city: string
+          cover: string
+          description: string
+          item_count: number
+          list_id: string
+          preset_key: string
+          sort_order: number
+          status: string
+          title: string
+        }[]
+      }
       get_passport_summary: { Args: Record<PropertyKey, never>; Returns: Json }
       get_place_comments: {
         Args: { p_mode?: string; p_place_id: string }
@@ -1852,6 +2194,10 @@ export type Database = {
         Args: { p_limit?: number; p_status?: string }
         Returns: Json
       }
+      my_official_list_ids: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       notify_user: {
         Args: {
           p_body: string
@@ -1860,6 +2206,10 @@ export type Database = {
           p_user_id: string
         }
         Returns: undefined
+      }
+      official_collection_place_ids: {
+        Args: { p_ids: string[] }
+        Returns: string[]
       }
       otp_check_code: {
         Args: {
@@ -1888,7 +2238,16 @@ export type Database = {
           retry_after_minutes: number
         }[]
       }
+      passport_referral_count: { Args: { p_user_id: string }; Returns: number }
+      prepare_shared_account_deletion: {
+        Args: { p_user_id: string }
+        Returns: string[]
+      }
       purge_expired_place_cache: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      queue_shared_photo_orphans: {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
@@ -1896,9 +2255,25 @@ export type Database = {
         Args: { p_token: string; p_user_id: string }
         Returns: boolean
       }
+      remove_official_collection: {
+        Args: { p_list_id: string }
+        Returns: undefined
+      }
       report_discoverable_list: {
         Args: { p_description?: string; p_reason: string; p_token: string }
         Returns: string
+      }
+      save_official_collection: {
+        Args: {
+          p_city?: string
+          p_cover?: string
+          p_description: string
+          p_list_id: string
+          p_preset_key: string
+          p_sort_order?: number
+          p_title: string
+        }
+        Returns: undefined
       }
       seed_default_folders: { Args: { p_user_id: string }; Returns: undefined }
       send_daily_prompt: {
@@ -1938,6 +2313,24 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      set_official_collection_status: {
+        Args: { p_list_id: string; p_status: string }
+        Returns: undefined
+      }
+      shared_first_status: {
+        Args: { p_list: string; p_meaning: string }
+        Returns: string
+      }
+      shared_list_image_allowed: {
+        Args: { p_name: string; p_write: boolean }
+        Returns: boolean
+      }
+      shared_photo_key: { Args: { p_url: string }; Returns: string }
+      shared_photo_upload_allowed: {
+        Args: { p_name: string }
+        Returns: boolean
+      }
+      shared_status_legacy: { Args: { p_meaning: string }; Returns: string }
       social_account_discard_check: {
         Args: { p_user_id: string }
         Returns: Json
