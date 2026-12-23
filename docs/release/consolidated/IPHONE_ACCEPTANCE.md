@@ -301,6 +301,20 @@ Details are in [CP27 README](../cp27/README.md). Use a test Google account with 
 - [ ] **Nothing else connected.** No Google sign-in or permission prompt appears anywhere in Afiyeat.
 - [ ] **[corr] Pasted lookalikes.** Paste `https://google.com.example.org/maps/search/?api=1&query=Test` and `https://maps.app.goo.gl/<a real share id>`: both are reported as unreadable, and nothing is opened.
 
+## Achievement celebration and geography for every preset • 1.1 corrections (build 2026122301)
+
+Use synthetic items on a test account.
+
+- [ ] **Nice! dismisses.** Earn one new badge tier (e.g. the fifth Read book). The celebration appears; **Nice!** closes it at once and it doesn't come back after pulling to refresh or reopening the app.
+- [ ] **Several tiers at once.** Import or mark enough items done to reach two or more tiers together. One celebration says "N new badge tiers … and N more"; one **Nice!** closes all of them and nothing pops up behind it.
+- [ ] **While editing.** Keep an item's editor open (add several items in a row) and earn a tier. **Nice!**, **×** and a tap outside the card all dismiss the celebration; the editor stays open with your typing intact.
+- [ ] **Beer and spirit origin.** On a Beers item, More details › **Origin** opens the place selector: search "Bavaria", or scroll to Germany and open its states. On a Drinks item categorised Beer or Spirits the same Origin appears; on a Wine it is Region. A Beers list made before this build shows "Add 1 more Beers field" in Customize list.
+- [ ] **No style guesses.** A beer named "Belgian Tripel" gets no origin suggestion.
+- [ ] **Quick Save.** Quick Save a place into a list with a place field and tap **Choose…** on the toast: the same selector opens and the choice is saved to that item. With a suggestion, **Add** uses it and **Choose…** lets you pick another.
+- [ ] **My World filters.** Tap single presets (Travel, Cuisines, Coffee, Wines, Beers, Drinks): each looks as before. **All** shows each preset's own count (never a sum), places you've been in your colour and origins in a second colour, with the legend. **Choose several…** shows any combination; origins alone stay in one colour.
+- [ ] **Combined details.** In All, tap a country that you've both visited and eaten the food of: the sheet lists "Where you've been" and "Where things come from" separately.
+- [ ] **Unchanged totals.** My Passport's countries visited, cuisines and coffee origins and the badges are the same before and after choosing beer origins.
+
 ## 14. Privacy and destructive checks • run last with D
 - [ ] **(DB 9c + 11f + 11b)** Use an email-only test account with a personal upload and shared lists with photos uploaded by both members. Delete the test account, then check that the lists, photo objects and Auth account are gone. Keep an unrelated shared list as a control and confirm both of its members can still see its photos.
 - [ ] **(Isolated Auth + Storage)** Simulate a failed list deletion and verify the surviving list keeps its photos. Simulate a Storage cleanup failure after a committed list deletion. Check the pending message, then retry and verify that Auth deletion finishes.
