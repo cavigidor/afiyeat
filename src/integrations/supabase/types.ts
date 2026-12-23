@@ -1020,6 +1020,9 @@ export type Database = {
           created_at: string
           created_by: string | null
           description: string
+          guest_approved_at: string | null
+          guest_approved_by: string | null
+          guest_visible: boolean
           list_id: string
           preset_key: string
           published_at: string | null
@@ -1035,6 +1038,9 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           description: string
+          guest_approved_at?: string | null
+          guest_approved_by?: string | null
+          guest_visible?: boolean
           list_id: string
           preset_key: string
           published_at?: string | null
@@ -1049,6 +1055,9 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           description?: string
+          guest_approved_at?: string | null
+          guest_approved_by?: string | null
+          guest_visible?: boolean
           list_id?: string
           preset_key?: string
           published_at?: string | null
@@ -1998,6 +2007,20 @@ export type Database = {
         }
         Returns: Json
       }
+      copy_selected_shared_items: {
+        Args: {
+          p_items: string[]
+          p_kind: string
+          p_name: string
+          p_partner: string
+          p_request: string
+          p_review: string
+          p_source: string
+          p_target: string
+          p_viewer: string
+        }
+        Returns: Json
+      }
       count_custom_list_field_values: {
         Args: { p_key: string; p_list_id: string }
         Returns: number
@@ -2150,6 +2173,52 @@ export type Database = {
         Args: { p_id: string; p_type: string }
         Returns: Json
       }
+      guest_collection: {
+        Args: { p_limit?: number; p_list_id: string; p_offset?: number }
+        Returns: Json
+      }
+      guest_collection_presets: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          collection_count: number
+          preset_key: string
+        }[]
+      }
+      guest_collections: {
+        Args: { p_limit?: number; p_offset?: number; p_preset?: string }
+        Returns: {
+          city: string
+          cover: string
+          description: string
+          item_count: number
+          list_id: string
+          preset_key: string
+          title: string
+        }[]
+      }
+      guest_list: {
+        Args: {
+          p_limit?: number
+          p_list_id: string
+          p_offset?: number
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      guest_profile: {
+        Args: { p_limit?: number; p_offset?: number; p_user_id: string }
+        Returns: Json
+      }
+      guest_search_profiles: {
+        Args: { p_limit?: number; p_offset?: number; p_query: string }
+        Returns: {
+          avatar_color: string
+          avatar_emoji: string
+          display_name: string
+          user_id: string
+          username: string
+        }[]
+      }
       handle_apple_account_event: {
         Args: {
           p_event_time: string
@@ -2194,6 +2263,7 @@ export type Database = {
         Args: { p_limit?: number; p_status?: string }
         Returns: Json
       }
+      my_guest_visibility: { Args: Record<PropertyKey, never>; Returns: Json }
       my_official_list_ids: {
         Args: Record<PropertyKey, never>
         Returns: string[]
@@ -2206,6 +2276,10 @@ export type Database = {
           p_user_id: string
         }
         Returns: undefined
+      }
+      official_collection_guest_visibility: {
+        Args: { p_list_id: string }
+        Returns: boolean
       }
       official_collection_place_ids: {
         Args: { p_ids: string[] }
@@ -2263,6 +2337,18 @@ export type Database = {
         Args: { p_description?: string; p_reason: string; p_token: string }
         Returns: string
       }
+      review_selected_shared_items: {
+        Args: {
+          p_items: string[]
+          p_kind: string
+          p_name: string
+          p_partner: string
+          p_source: string
+          p_target: string
+          p_viewer: string
+        }
+        Returns: Json
+      }
       save_official_collection: {
         Args: {
           p_city?: string
@@ -2312,6 +2398,18 @@ export type Database = {
       send_weekly_suggestions: {
         Args: Record<PropertyKey, never>
         Returns: undefined
+      }
+      set_my_guest_list_visibility: {
+        Args: { p_allow: boolean; p_list_id: string }
+        Returns: boolean
+      }
+      set_my_guest_profile_visibility: {
+        Args: { p_allow: boolean }
+        Returns: boolean
+      }
+      set_official_collection_guest_visibility: {
+        Args: { p_list_id: string; p_visible: boolean }
+        Returns: boolean
       }
       set_official_collection_status: {
         Args: { p_list_id: string; p_status: string }
