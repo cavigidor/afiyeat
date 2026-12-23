@@ -53,10 +53,10 @@ describe('field catalogue', () => {
     expect(wine.map((f) => f.label)).toEqual(expect.arrayContaining(['Vineyard', 'Producer', 'Wine name', 'Grapes', 'Vintage', 'Region']));
   });
 
-  it('Beers: brewery and a style dropdown first; ABV, IBU and taste optional', () => {
+  it('Beers: brewery and a style dropdown first; ABV, IBU, taste and origin optional', () => {
     expect(mainOf('beers').map((f) => f.label)).toEqual(['Brewery', 'Style']);
     expect(def('c_beer_style').type).toBe('choice');
-    expect(fieldsForPreset('beers').filter((f) => uiOf(f).tier === 'more').map((f) => f.label)).toEqual(['ABV', 'IBU', 'Taste']);
+    expect(fieldsForPreset('beers').filter((f) => uiOf(f).tier === 'more').map((f) => f.label)).toEqual(['ABV', 'IBU', 'Taste', 'Origin']); // CP26.2: where it was brewed
   });
 
   it('Drinks shows beer fields on a beer, wine fields on a wine, and none of either otherwise', () => {

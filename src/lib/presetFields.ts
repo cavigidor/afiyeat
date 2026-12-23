@@ -125,6 +125,8 @@ export const FIELD_CATALOGUE: Record<string, CatalogueEntry> = {
   c_base_spirit: { key: 'c_base_spirit', label: 'Base spirit', type: 'choice', options: ['Gin', 'Vodka', 'Rum', 'Tequila', 'Whisky', 'Brandy', 'Other'], tier: 'main', forCategories: ['cocktail', 'cocktails'] },
   c_ingredients: { key: 'c_ingredients', label: 'Ingredients', type: 'tags', tier: 'more', forCategories: ['cocktail', 'cocktails'] },
   c_distillery: { key: 'c_distillery', label: 'Distillery', type: 'text', tier: 'main', forCategories: ['spirit', 'spirits'] },
+  // CP26.2: where a beer or spirit was made (chosen with the place selector; an origin, never a visit).
+  c_made_in: { key: 'c_made_in', label: 'Origin', type: 'text', tier: 'more', placeholder: 'Where it was made', forCategories: ['beer', 'spirit', 'spirits'], chipLabel: 'Made in' },
   c_spirit_kind: { key: 'c_spirit_kind', label: 'Kind', type: 'choice', options: ['Whisky', 'Gin', 'Rum', 'Tequila', 'Mezcal', 'Brandy', 'Liqueur', 'Other'], tier: 'main', forCategories: ['spirit', 'spirits'], chipLabel: 'Spirit kind' },
 };
 
@@ -132,9 +134,9 @@ export const FIELD_CATALOGUE: Record<string, CatalogueEntry> = {
 export const PRESET_FIELDS: Record<string, string[]> = {
   coffee_beans: ['c_roaster', 'c_roast', 'c_taste_profile', 'c_best_for', 'c_origin', 'c_process', 'c_roast_date'],
   wines: ['c_producer', 'c_vintage', 'c_wine_color', 'c_wine_style', 'c_wine_name', 'c_vineyard', 'c_grapes', 'c_region', 'c_abv'],
-  beers: ['c_brewery', 'c_beer_style', 'c_abv', 'c_ibu', 'c_beer_taste'],
+  beers: ['c_brewery', 'c_beer_style', 'c_abv', 'c_ibu', 'c_beer_taste', 'c_made_in'],
   drinks: ['c_brewery', 'c_beer_style', 'c_producer', 'c_vintage', 'c_wine_color', 'c_base_spirit', 'c_distillery', 'c_spirit_kind',
-    'c_abv', 'c_ibu', 'c_beer_taste', 'c_wine_style', 'c_wine_name', 'c_vineyard', 'c_grapes', 'c_region', 'c_ingredients'],
+    'c_abv', 'c_ibu', 'c_beer_taste', 'c_wine_style', 'c_wine_name', 'c_vineyard', 'c_grapes', 'c_region', 'c_ingredients', 'c_made_in'],
   movies: ['c_year', 'c_director', 'c_genre', 'c_runtime', 'c_where_to_watch', 'c_watched_on'],
   shows: ['c_service', 'c_seasons', 'c_genre', 'c_up_to', 'c_finished_on'],
   books: ['c_author', 'c_book_format', 'c_genre', 'c_pages', 'c_series', 'c_isbn', 'c_finished_on'],

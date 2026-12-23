@@ -21,8 +21,9 @@ import { hapticSuccess } from '@/lib/haptics';
 import { cn } from '@/lib/utils';
 import { restaurantPreset } from '@/lib/achievements/compute';
 import { loadGeoCatalog } from '@/lib/geo/catalog';
-import { GEO_KEY_BY_PRESET, suggestPlace } from '@/lib/geo/classify';
-import { applyGeo, geoTargetFor } from '@/lib/geo/applyGeo';
+import { GEO_FIELD_BY_KEY, GEO_KEY_BY_PRESET, suggestPlace, type GeoField, type GeoSuggestion } from '@/lib/geo/classify';
+import { applyGeo, geoTargetFor, GEO_CHOOSE_ONLY_KEY, type GeoTarget } from '@/lib/geo/applyGeo';
+import { GeoPicker } from '@/components/geo/GeoSelect';
 import {
   compatibleDestinations, createListAndSave, defaultStatusId, otherDestinations, presetByKey, presetForItem, quickSave, relatedDestinations, undoQuickSave,
   type QuickSaveItem,
@@ -126,30 +127,43 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
    * CP26: after a save into a list with a geographic field (Cuisine, Origin, Region, Country), offer the
    * place the item's own name points to. Nothing is written unless the person taps Add.
    */
+  // CP26.2: the place picker, opened from the toast after a save (Choose…): the same selector as the item form.
+  const [geoPick, setGeoPick] = useState<{ target: GeoTarget; field: GeoField; label: string; name: string; suggestion: GeoSuggestion | null } | null>(null);
+  const writeGeo = async (target: GeoTarget, label: string, value: string) => {
+    if (!uid) return;
+    const ok = await applyGeo(uid, target, value);
+    if (ok) {
+      toast.success(`${label} added`);
+      for (const key of [['achievements', uid], ['restaurant-cuisine']]) void queryClient.invalidateQueries({ queryKey: key });
+    } else toast.error(`Couldn't add the ${label.toLowerCase()}. You can choose it when you edit the item.`);
+  };
+
   const offerGeo = async (dest: AddDestination, id: string) => {
     if (!uid || !item || dest.kind === 'shared') return;
     const preset = dest.kind === 'restaurants' ? restaurantPreset(item.category) : presetForIcon(dest.list.icon)?.key ?? null;
-    if (!preset || !GEO_KEY_BY_PRESET[preset]) return;
-    const cat = await loadGeoCatalog().catch(() => null);
-    const suggestion = cat ? suggestPlace(cat, { preset, name: item.name, values: {} }) : null;
-    if (!suggestion) return;
+    if (!preset || !(GEO_KEY_BY_PRESET[preset] ?? GEO_CHOOSE_ONLY_KEY[preset])) return;
     const target = await geoTargetFor(dest.kind === 'restaurants' ? { kind: 'restaurants' } : { kind: 'custom', listId: dest.list.id, listIcon: dest.list.icon }, id, preset);
     if (!target) return;
-    const field = { restaurants: 'Cuisine', coffee_beans: 'Origin', wines: 'Region', travel: 'Country or region' }[preset] ?? 'Place';
-    toast(`${field}: ${suggestion.place.label}?`, {
-      description: `${suggestion.reason}. Add it to “${item.name.trim()}”?`,
-      duration: 10000,
-      action: {
-        label: 'Add',
-        onClick: async () => {
-          const ok = await applyGeo(uid, target, suggestion.place.label);
-          if (ok) {
-            toast.success(`${field} added`);
-            for (const key of [['achievements', uid], ['restaurant-cuisine']]) void queryClient.invalidateQueries({ queryKey: key });
-          } else toast.error(`Couldn't add the ${field.toLowerCase()}. You can choose it when you edit the item.`);
-        },
-      },
-    });
+    const cat = GEO_KEY_BY_PRESET[preset] ? await loadGeoCatalog().catch(() => null) : null;
+    const suggestion = cat ? suggestPlace(cat, { preset, name: item.name, values: {} }) : null;
+    const field = ({ restaurants: 'Cuisine', coffee_beans: 'Origin', wines: 'Region', travel: 'Country or region', beers: 'Origin' } as Record<string, string>)[preset] ?? 'Place';
+    const geoField: GeoField = target.kind === 'restaurant' ? 'cuisine' : GEO_FIELD_BY_KEY[target.key] ?? 'travel';
+    const name = item.name.trim();
+    const choose = { label: 'Choose…', onClick: () => setGeoPick({ target, field: geoField, label: field, name, suggestion }) };
+    if (suggestion) {
+      toast(`${field}: ${suggestion.place.label}?`, {
+        description: `${suggestion.reason}. Add it to “${name}”, or choose another.`,
+        duration: 10000,
+        action: { label: 'Add', onClick: () => void writeGeo(target, field, suggestion.place.label) },
+        cancel: choose,
+      });
+    } else {
+      toast(`Add ${/^[aeiou]/i.test(field) ? 'an' : 'a'} ${field.toLowerCase()}?`, {
+        description: `Choose a country, state, province or region for “${name}” to see it on My World.`,
+        duration: 10000,
+        action: choose,
+      });
+    }
   };
 
   /** `id`: the row this save created. Null when the item turned out to be saved already (nothing to undo). */
@@ -322,6 +336,17 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
   };
 
   return (
+    <>
+    {geoPick && (
+      <GeoPicker
+        open
+        onOpenChange={(o) => { if (!o) setGeoPick(null); }}
+        label={`${geoPick.label} · ${geoPick.name}`}
+        field={geoPick.field}
+        suggestion={geoPick.suggestion}
+        onPick={(v) => { const pick = geoPick; setGeoPick(null); void writeGeo(pick.target, pick.label, v); }}
+      />
+    )}
     <Sheet open={open} onOpenChange={(o) => !o && !working && onClose()}>
       <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-3xl px-4 pb-6 pt-3 sm:mx-auto sm:max-w-lg" showCloseButton={false} onOpenAutoFocus={(e) => e.preventDefault()}>
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted" aria-hidden />
@@ -430,5 +455,6 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
         )}
       </SheetContent>
     </Sheet>
+    </>
   );
 }
