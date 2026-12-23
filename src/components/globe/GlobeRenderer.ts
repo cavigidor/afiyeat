@@ -214,6 +214,11 @@ export class GlobeRenderer {
   private idPixels: Uint16Array | null = null;
   private highlighted = new Set<number>();
   private highlightRgb: [number, number, number] = [199, 117, 73];
+  // CP26.2: a second layer (origins, when shown with places visited), drawn in its own colour. Places in
+  // both layers take the first layer's colour.
+  private originHighlighted = new Set<number>();
+  private originAdmin = new Set<number>();
+  private originRgb: [number, number, number] = [110, 89, 168];
   private selectedId = 0;
   // CP26: subdivisions (regions) - highlight and selection palettes, the lazily loaded id texture and its
   // picking lookup, and markers for highlighted areas too small to see.
@@ -409,7 +414,7 @@ export class GlobeRenderer {
     if (signal.aborted) return;
     this.render(performance.now());
     this.stats.firstFrameMs = Math.round(performance.now() - this.t0);
-    if (this.highlightedAdmin.size || this.selectedAdmin.size) void this.ensureAdmin();
+    if (this.highlightedAdmin.size || this.originAdmin.size || this.selectedAdmin.size) void this.ensureAdmin();
     if (this.shaderFailed) throw new GlobeUnavailableError('Globe shaders could not be compiled');
   }
 
@@ -503,6 +508,16 @@ export class GlobeRenderer {
   setHighlights(a3s: Iterable<string>, hex: string) {
     this.highlighted = new Set([...a3s].map((a) => this.byA3.get(a)?.id ?? 0).filter(Boolean));
     this.highlightRgb = hexToRgb255(hex);
+    this.writeAdminPalette();
+    this.writePalette();
+  }
+
+  /** CP26.2: the second layer (countries and subdivisions) and its colour; empty clears it. Palette only. */
+  setOriginLayer(a3s: Iterable<string>, admin: Iterable<number>, hex: string) {
+    this.originHighlighted = new Set([...a3s].map((a) => this.byA3.get(a)?.id ?? 0).filter(Boolean));
+    this.originAdmin = new Set(admin);
+    this.originRgb = hexToRgb255(hex);
+    if (this.originAdmin.size) void this.ensureAdmin();
     this.writeAdminPalette();
     this.writePalette();
   }
@@ -757,6 +772,12 @@ export class GlobeRenderer {
   private writePalette() {
     const d = this.palette.image.data as Uint8Array;
     d.fill(0);
+    const [or, og, ob] = this.originRgb;
+    for (const id of this.originHighlighted) {
+      const o = id * 4;
+      if (o + 3 >= d.length) continue;
+      d[o] = or; d[o + 1] = og; d[o + 2] = ob; d[o + 3] = 255;
+    }
     const [r, g, b] = this.highlightRgb;
     for (const id of this.highlighted) {
       const o = id * 4;
@@ -787,6 +808,12 @@ export class GlobeRenderer {
   private writeAdminPalette() {
     const d = this.admPalette.image.data as Uint8Array;
     d.fill(0);
+    const [or, og, ob] = this.originRgb;
+    for (const id of this.originAdmin) {
+      const o = id * 4;
+      if (o + 3 >= d.length) continue;
+      d[o] = or; d[o + 1] = og; d[o + 2] = ob; d[o + 3] = 255;
+    }
     const [r, g, b] = this.highlightRgb;
     for (const id of this.highlightedAdmin) {
       const o = id * 4;
@@ -803,12 +830,15 @@ export class GlobeRenderer {
   /** Markers for highlighted or selected countries too small to see (a few points; rebuilt cheaply). */
   private rebuildMarkers() {
     if (!this.globe) return;
-    const countryIds = [...new Set([...this.highlighted, ...this.selectedCountries])];
+    const countryIds = [...new Set([...this.highlighted, ...this.originHighlighted, ...this.selectedCountries])];
     const tinyCountries = countryIds
       .map((id) => this.byId.get(id))
       .filter((c): c is CountryMeta => !!c && c.px < TINY_PX);
-    const tiny: Array<{ lon: number; lat: number; highlighted: boolean; selected: boolean }> = [
-      ...tinyCountries.map((c) => ({ lon: c.lon, lat: c.lat, highlighted: this.highlighted.has(c.id), selected: this.selectedCountries.has(c.id) })),
+    const tiny: Array<{ lon: number; lat: number; highlighted: boolean; selected: boolean; origin?: boolean }> = [
+      ...tinyCountries.map((c) => ({
+        lon: c.lon, lat: c.lat, highlighted: this.highlighted.has(c.id) || this.originHighlighted.has(c.id),
+        origin: !this.highlighted.has(c.id) && this.originHighlighted.has(c.id), selected: this.selectedCountries.has(c.id),
+      })),
       ...this.regionMarkers.map((m) => ({ ...m, highlighted: true, selected: false })),
       ...(this.selectionMarker ? [{ ...this.selectionMarker, highlighted: false, selected: true }] : []),
     ];
@@ -823,9 +853,10 @@ export class GlobeRenderer {
     const col = new Float32Array(tiny.length * 3);
     const sel = new Float32Array(tiny.length);
     const hl = this.highlightRgb.map((v) => v / 255);
+    const ol = this.originRgb.map((v) => v / 255);
     tiny.forEach((c, i) => {
       pos.set(lonLatToVec(c.lon, c.lat, 1.002), i * 3);
-      col.set(c.highlighted ? hl : rgb('#8C7F6A'), i * 3);
+      col.set(c.highlighted ? (c.origin ? ol : hl) : rgb('#8C7F6A'), i * 3);
       sel[i] = c.selected ? 1 : 0;
     });
     const g = new BufferGeometry();

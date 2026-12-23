@@ -11,8 +11,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { categoryDef, highlightedA3, WORLD_CATEGORIES, type WorldCategoryId, type WorldCountry, type WorldData, type WorldEntry } from '@/lib/globe/world';
-import { GEO_CATEGORIES, geoCategoryDef, placeAt, type GeoCategoryDef, type GeoCategoryId, type GeoWorldData, type GeoWorldPlace, type GeoWorldView } from '@/lib/globe/geoWorld';
-import { DEFAULT_HIGHLIGHT, HIGHLIGHT_SWATCHES, useHighlightColor } from '@/lib/globe/highlightColor';
+import {
+  combineGeoViews, GEO_CATEGORIES, geoCategoryDef, placeAt,
+  type GeoCategoryDef, type GeoCategoryId, type GeoCombinedPlace, type GeoCombinedView, type GeoWorldData, type GeoWorldPlace, type GeoWorldView,
+} from '@/lib/globe/geoWorld';
+import { DEFAULT_HIGHLIGHT, HIGHLIGHT_SWATCHES, originColorFor, useHighlightColor } from '@/lib/globe/highlightColor';
 import type { GlobeHandle, GlobeStatus } from './GlobeCanvas';
 import type { GlobeQuality } from './GlobeRenderer';
 import { QUALITY_GPU_MB, useGlobeQuality } from '@/lib/globe/quality';
@@ -49,6 +52,9 @@ type Picked =
 
 export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globeRef }: MyWorldProps) {
   const [category, setCategory] = useState<string>('travel');
+  // CP26.2: one preset, every preset, or several together. More than one shows a combined globe.
+  const [several, setSeveral] = useState<GeoCategoryId[] | null>(null);
+  const [chooseOpen, setChooseOpen] = useState(false);
   const [listId, setListId] = useState<string>(ALL_LISTS);
   const [color, setColor] = useHighlightColor();
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -83,13 +89,40 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
   const geoDef = geoMode ? geoCategoryDef(catId as GeoCategoryId) : null;
   const lists = geoCat?.lists ?? [];
   const activeList = lists.find((l) => l.id === listId) ?? null;
-  const view: GeoWorldView | null = geoCat ? (activeList?.view ?? geoCat.all) : null;
+  const singleView: GeoWorldView | null = geoCat ? (activeList?.view ?? geoCat.all) : null;
+  // CP26.2: several presets at once - each keeps its own count; places visited and origins stay apart.
+  const combined: GeoCombinedView | null = useMemo(() => {
+    if (!geo || !several || several.length < 2) return null;
+    return combineGeoViews(GEO_CATEGORIES.filter((c) => several.includes(c.id)).map((def) => ({ def, view: geo[def.id].all })));
+  }, [geo, several]);
+  const view: GeoWorldView | GeoCombinedView | null = combined ?? singleView;
+  const mixedKinds = !!combined && combined.parts.some((p) => p.def.kind === 'visit') && combined.parts.some((p) => p.def.kind === 'origin');
+  const originColor = useMemo(() => originColorFor(color), [color]);
+  const choosePresets = useCallback((ids: GeoCategoryId[]) => {
+    const keep = GEO_CATEGORIES.map((c) => c.id).filter((id) => ids.includes(id));
+    if (keep.length === 1) { setSeveral(null); setCategory(keep[0]); setListId(ALL_LISTS); }
+    else if (keep.length > 1) { setSeveral(keep); setListId(ALL_LISTS); }
+    setPicked(null);
+    setDetailOpen(false);
+  }, []);
   useEffect(() => { if (listId !== ALL_LISTS && !activeList) setListId(ALL_LISTS); }, [listId, activeList]);
 
   const def = geoDef ?? legacyDef;
   const available = geoCat ? geoCat.available : legacyCat.available;
-  const highlights = useMemo(() => (view ? view.countries : highlightedA3(legacyCat)), [view, legacyCat]);
-  const regionHighlights = useMemo(() => view?.admin ?? [], [view]);
+  // One kind on the globe: everything in the chosen colour, as before. Visits and origins together: places
+  // visited in the chosen colour, origins in a second one (with a legend).
+  const highlights = useMemo(() => {
+    if (combined) return mixedKinds ? combined.visit.countries : [...new Set([...combined.visit.countries, ...combined.origin.countries])];
+    return singleView ? singleView.countries : highlightedA3(legacyCat);
+  }, [combined, mixedKinds, singleView, legacyCat]);
+  const regionHighlights = useMemo(() => {
+    if (combined) return mixedKinds ? combined.visit.admin : [...new Set([...combined.visit.admin, ...combined.origin.admin])];
+    return singleView?.admin ?? [];
+  }, [combined, mixedKinds, singleView]);
+  const originLayer = useMemo(
+    () => (combined && mixedKinds ? { countries: combined.origin.countries, admin: combined.origin.admin, color: originColor } : null),
+    [combined, mixedKinds, originColor],
+  );
   const regionApproximate = useMemo(() => view?.approxAdmin ?? [], [view]);
   const regionMarkers = useMemo(
     () => (view ? view.completed.filter((p) => p.admin.length > 0 && p.px < TINY_REGION_PX).map((p) => ({ lon: p.lon, lat: p.lat })) : []),
@@ -98,7 +131,7 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
   // A country stays open across categories and lists (its details follow); a region or multi-country
   // region belongs to the view it was opened in.
   const pickedA3 = picked?.kind === 'country' ? picked.a3 : null;
-  const pickedPlace: GeoWorldPlace | null = view
+  const pickedPlace: GeoWorldPlace | GeoCombinedPlace | null = view
     ? (picked?.kind === 'place' ? view.places.get(picked.id) ?? null : pickedA3 ? view.places.get(`country:${pickedA3}`) ?? null : null)
     : null;
   const keepCountryOnly = useCallback(() => {
@@ -163,16 +196,16 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
   }, [expanded, detailOpen, listOpen, colorOpen]);
 
   const failed = status === 'failed' || forceFallback;
-  const count = view ? view.count : legacyCat.completedCountries.length;
-  const missing = view ? view.missing : legacyCat.missing;
-  const unclear = view ? view.unclear : legacyCat.unclear;
-  const unsupported = geoCat ? geoCat.unsupported : legacyCat.unsupported;
+  const count = singleView ? singleView.count : legacyCat.completedCountries.length;
+  const missing = combined ? 0 : singleView ? singleView.missing : legacyCat.missing;
+  const unclear = combined ? 0 : singleView ? singleView.unclear : legacyCat.unclear;
+  const unsupported = combined ? 0 : geoCat ? geoCat.unsupported : legacyCat.unsupported;
   const hints = available ? [
     missing ? `${missing} without ${/^[AEIOU]/.test(def.fieldLabel) ? 'an' : 'a'} ${def.fieldLabel} yet - choose one to count it.` : '',
     unclear ? `${unclear} ${def.fieldLabel.toLowerCase()} ${unclear === 1 ? 'value' : 'values'} didn’t name a place Afiyeat can map.` : '',
     unsupported ? `${unsupported} in My Restaurants can’t hold a ${def.fieldLabel} on this version.` : '',
-    view?.approximate.length ? `Approximate area, drawn hatched: ${view.approximate.map((p) => p.name).join(', ')} (tap for what is shaded).` : '',
-    view?.unshaded.length ? `No map boundary for ${view.unshaded.map((p) => p.name).join(', ')}: listed, not shaded, and never shown as the whole country.` : '',
+    combined ? '' : singleView?.approximate.length ? `Approximate area, drawn hatched: ${singleView.approximate.map((p) => p.name).join(', ')} (tap for what is shaded).` : '',
+    combined ? '' : singleView?.unshaded.length ? `No map boundary for ${singleView.unshaded.map((p) => p.name).join(', ')}: listed, not shaded, and never shown as the whole country.` : '',
   ].filter(Boolean) : [];
 
   return (
@@ -189,12 +222,24 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
         </div>
       </div>
 
-      <Tabs value={catId} onValueChange={(v) => { setCategory(v); setListId(ALL_LISTS); keepCountryOnly(); }}>
-        <TabsList className={cn('grid w-full', geoMode ? 'grid-cols-4' : 'grid-cols-3')}>
-          {categories.map((c) => <TabsTrigger key={c.id} value={c.id} data-testid={`world-tab-${c.id}`}>{c.label}</TabsTrigger>)}
-        </TabsList>
-      </Tabs>
+      {geoMode ? (
+        <PresetChips
+          selected={several ?? [catId as GeoCategoryId]}
+          onOne={(id) => { setSeveral(null); setCategory(id); setListId(ALL_LISTS); keepCountryOnly(); }}
+          onAll={() => choosePresets(GEO_CATEGORIES.map((c) => c.id))}
+          onChoose={() => setChooseOpen(true)}
+        />
+      ) : (
+        <Tabs value={catId} onValueChange={(v) => { setCategory(v); setListId(ALL_LISTS); keepCountryOnly(); }}>
+          <TabsList className="grid w-full grid-cols-3">
+            {categories.map((c) => <TabsTrigger key={c.id} value={c.id} data-testid={`world-tab-${c.id}`}>{c.label}</TabsTrigger>)}
+          </TabsList>
+        </Tabs>
+      )}
 
+      {combined ? (
+        <CombinedSummary view={combined} mixed={mixedKinds} color={color} originColor={originColor} />
+      ) : (<>
       {geoMode && lists.length > 1 && (
         <label className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">Showing</span>
@@ -215,14 +260,14 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
         <p className="type-number" data-testid="world-count">{available ? count : '–'}</p>
         <p className="type-meta">
           {available ? def.total(count).replace(/^\d+ /, '') : `${def.fieldLabel} details aren’t available on this version yet.`}
-          {available && view && catId === 'travel' && view.regions > 0 ? ` · ${view.regions} ${view.regions === 1 ? 'region' : 'regions'}` : ''}
-          {available && view && catId !== 'travel' && view.countryNames.length > 0
-            ? ` · from ${view.countryNames.length} ${view.countryNames.length === 1 ? 'country' : 'countries'}`
+          {available && singleView && catId === 'travel' && singleView.regions > 0 ? ` · ${singleView.regions} ${singleView.regions === 1 ? 'region' : 'regions'}` : ''}
+          {available && singleView && catId !== 'travel' && singleView.countryNames.length > 0
+            ? ` · from ${singleView.countryNames.length} ${singleView.countryNames.length === 1 ? 'country' : 'countries'}`
             : ''}
         </p>
-        {available && view && view.regional > 0 && (
+        {available && singleView && singleView.regional > 0 && (
           <p className="type-caption mt-0.5" data-testid="world-regional">
-            {view.regional} {view.regional === 1 ? 'is' : 'are'} filed under a multi-country region, shown on the globe but not counted as {catId === 'travel' ? 'a country visited' : 'a country'}.
+            {singleView.regional} {singleView.regional === 1 ? 'is' : 'are'} filed under a multi-country region, shown on the globe but not counted as {catId === 'travel' ? 'a country visited' : 'a country'}.
           </p>
         )}
         {available && count === 0 && <p className="type-caption mt-0.5">{def.empty}</p>}
@@ -233,10 +278,13 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
             : 'Each is counted on its own: a Japanese restaurant adds a cuisine, not a country visited.'}
         </p>
       </div>
+      </>)}
 
       {failed ? (
-        geoMode && view
-          ? <PlaceFallback view={view} def={geoDef!} onOpen={(wp) => openPlace(wp, false)} />
+        combined
+          ? <CombinedFallback view={combined} onOpen={(wp) => openPlace(wp, false)} />
+          : geoMode && singleView
+          ? <PlaceFallback view={singleView} def={geoDef!} onOpen={(wp) => openPlace(wp, false)} />
           : <CountryFallback world={world} category={catId as WorldCategoryId} onOpen={(a3) => openCountry(a3, false)} />
       ) : (
         <div
@@ -250,7 +298,7 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
           {expanded && (
             <div className="flex items-center justify-between px-2 py-1">
               <IconButton label="Close globe" onClick={() => setExpanded(false)}><Minimize2 className="h-5 w-5" /></IconButton>
-              <p className="type-meta">{def.label} · {def.total(count)}</p>
+              <p className="type-meta">{combined ? combinedTitle(combined) : `${def.label} · ${def.total(count)}`}</p>
               <IconButton label={geoMode ? 'Find a place' : 'Find a country'} onClick={() => setListOpen(true)}><Search className="h-5 w-5" /></IconButton>
             </div>
           )}
@@ -269,7 +317,7 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
               <div
                 className="absolute inset-0"
                 role="img"
-                aria-label={`Globe: ${def.total(count)}. Use ${geoMode ? 'Find a place' : 'Find a country'} for the full list.`}
+                aria-label={`Globe: ${combined ? combinedTitle(combined) : def.total(count)}. Use ${geoMode ? 'Find a place' : 'Find a country'} for the full list.`}
               >
                 <GlobeCanvas
                   ref={handle}
@@ -280,6 +328,7 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
                   regionHighlights={regionHighlights}
                   regionMarkers={regionMarkers}
                   regionApproximate={regionApproximate}
+                  origin={originLayer}
                   color={color}
                   selected={selectedA3}
                   selection={selection}
@@ -316,7 +365,24 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
         </div>
       )}
 
-      {geoMode && view ? (
+      {combined ? (
+        <>
+          <CombinedPlaceSheet
+            open={detailOpen}
+            onOpenChange={(o) => { setDetailOpen(o); if (!o) setPicked(null); }}
+            place={(pickedPlace as GeoCombinedPlace | null) ?? null}
+            a3={pickedA3}
+            onOpenEntry={onOpenEntry}
+          />
+          <CombinedPlaceListSheet
+            open={listOpen}
+            onOpenChange={setListOpen}
+            view={combined}
+            onPickPlace={(wp) => { setListOpen(false); openPlace(wp); }}
+            onPickCountry={(a3) => { setListOpen(false); openCountry(a3); }}
+          />
+        </>
+      ) : geoMode && singleView ? (
         <>
           <PlaceSheet
             open={detailOpen}
@@ -331,7 +397,7 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
           <PlaceListSheet
             open={listOpen}
             onOpenChange={setListOpen}
-            view={view}
+            view={singleView}
             def={geoDef!}
             onPickPlace={(wp) => { setListOpen(false); openPlace(wp); }}
             onPickCountry={(a3) => { setListOpen(false); openCountry(a3); }}
@@ -350,6 +416,9 @@ export function MyWorld({ world, geo, account, onOpenEntry, forceFallback, globe
           />
           <CountryListSheet open={listOpen} onOpenChange={setListOpen} world={world} category={catId as WorldCategoryId} onPick={(a3) => { setListOpen(false); openCountry(a3); }} />
         </>
+      )}
+      {geoMode && (
+        <ChoosePresetsSheet open={chooseOpen} onOpenChange={setChooseOpen} selected={several ?? [catId as GeoCategoryId]} onApply={(ids) => { setChooseOpen(false); choosePresets(ids); }} />
       )}
       <AppearanceSheet
         open={colorOpen} onOpenChange={setColorOpen} color={color} onChange={setColor}
@@ -738,3 +807,240 @@ function AppearanceSheet({ open, onOpenChange, color, onChange, quality, quality
 }
 
 export default MyWorld;
+
+// ---------------------------------------------------------------------------------------- CP26.2
+
+const VISIT_LABEL = 'Where you’ve been';
+const ORIGIN_LABEL = 'Where things come from';
+
+/** "Travel, Cuisines and Wines" */
+function combinedTitle(view: GeoCombinedView) {
+  const names = view.parts.map((p) => p.def.label);
+  return names.length === GEO_CATEGORIES.length ? 'All presets' : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
+}
+
+/**
+ * CP26.2: which presets the globe shows. A tap shows one preset (with its own lists, counts and map, as
+ * before); All shows every preset; Choose several picks any combination. Places visited (Travel) and origins
+ * (Cuisines, Coffee, Wines, Beers, Drinks) are grouped apart.
+ */
+function PresetChips({ selected, onOne, onAll, onChoose }: {
+  selected: GeoCategoryId[]; onOne: (id: GeoCategoryId) => void; onAll: () => void; onChoose: () => void;
+}) {
+  const all = selected.length === GEO_CATEGORIES.length;
+  const chip = (on: boolean) => cn(
+    'h-9 shrink-0 rounded-full border px-3 text-sm font-medium active-press',
+    on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground',
+  );
+  const group = (kind: 'visit' | 'origin') => GEO_CATEGORIES.filter((c) => c.kind === kind);
+  return (
+    <div className="space-y-1.5" role="group" aria-label="Show on the globe" data-testid="world-presets">
+      <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:px-0">
+        <button type="button" className={chip(all)} aria-pressed={all} onClick={onAll} data-testid="world-tab-all">All</button>
+        {(['visit', 'origin'] as const).map((kind) => (
+          <span key={kind} className="flex shrink-0 items-center gap-1.5" data-kind={kind}>
+            <span className="ml-1 shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{kind === 'visit' ? 'Been' : 'From'}</span>
+            {group(kind).map((c) => {
+              const on = selected.includes(c.id);
+              return (
+                <button key={c.id} type="button" className={chip(on && !all)} aria-pressed={on} onClick={() => onOne(c.id)} data-testid={`world-tab-${c.id}`}
+                  data-state={on && selected.length === 1 ? 'active' : 'inactive'}
+                  aria-label={`${c.label} (${kind === 'visit' ? 'places visited' : 'origins'})`}>
+                  {c.label}
+                </button>
+              );
+            })}
+          </span>
+        ))}
+        <button type="button" className={chip(selected.length > 1 && !all)} onClick={onChoose} data-testid="world-choose">Choose several…</button>
+      </div>
+    </div>
+  );
+}
+
+/** CP26.2: pick any combination of presets (at least one). */
+function ChoosePresetsSheet({ open, onOpenChange, selected, onApply }: {
+  open: boolean; onOpenChange: (o: boolean) => void; selected: GeoCategoryId[]; onApply: (ids: GeoCategoryId[]) => void;
+}) {
+  const [draft, setDraft] = useState<GeoCategoryId[]>(selected);
+  useEffect(() => { if (open) setDraft(selected); }, [open, selected]);
+  const toggle = (id: GeoCategoryId) => setDraft((d) => (d.includes(id) ? d.filter((x) => x !== id) : [...d, id]));
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="bottom" className="rounded-t-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:mx-auto sm:max-w-lg" data-testid="world-choose-sheet">
+        <SheetTitle className="text-xl">Show on the globe</SheetTitle>
+        <SheetDescription className="mt-1">Each preset is counted on its own. Places you’ve been and where things come from are drawn in different colours.</SheetDescription>
+        {(['visit', 'origin'] as const).map((kind) => (
+          <fieldset key={kind} className="mt-4">
+            <legend className="text-sm font-semibold">{kind === 'visit' ? VISIT_LABEL : ORIGIN_LABEL}</legend>
+            <div className="mt-1 divide-y">
+              {GEO_CATEGORIES.filter((c) => c.kind === kind).map((c) => (
+                <label key={c.id} className="flex min-h-12 items-center gap-3 py-2 text-sm">
+                  <input type="checkbox" className="h-5 w-5 accent-[hsl(var(--primary))]" checked={draft.includes(c.id)} onChange={() => toggle(c.id)} data-testid={`world-choose-${c.id}`} />
+                  <span className="flex-1">{c.label}<span className="block text-xs text-muted-foreground">{c.fieldLabel}</span></span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+        <div className="mt-4 flex gap-2">
+          <Button type="button" variant="outline" className="flex-1" onClick={() => setDraft(GEO_CATEGORIES.map((c) => c.id))}>Select all</Button>
+          <Button type="button" className="flex-1" disabled={draft.length === 0} onClick={() => onApply(draft)} data-testid="world-choose-apply">Show</Button>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** CP26.2: the counts of a combined view - one line per preset, places visited and origins apart. Never a sum. */
+function CombinedSummary({ view, mixed, color, originColor }: { view: GeoCombinedView; mixed: boolean; color: string; originColor: string }) {
+  const kinds = (['visit', 'origin'] as const).map((kind) => ({ kind, parts: view.parts.filter((p) => p.def.kind === kind) })).filter((k) => k.parts.length);
+  return (
+    <div aria-live="polite" className="space-y-2" data-testid="world-combined">
+      {kinds.map(({ kind, parts }) => (
+        <div key={kind} data-kind={kind}>
+          <p className="flex items-center gap-1.5 text-sm font-semibold">
+            <span className="h-3 w-3 rounded-sm" style={{ backgroundColor: mixed && kind === 'origin' ? originColor : color }} aria-hidden />
+            {kind === 'visit' ? VISIT_LABEL : ORIGIN_LABEL}
+          </p>
+          <ul className="mt-0.5 space-y-0.5">
+            {parts.map(({ def, view: v }) => (
+              <li key={def.id} className="type-meta" data-testid={`world-count-${def.id}`}>
+                <span className="font-medium text-foreground">{def.label}</span> · {def.total(v.count)}
+                {def.id === 'travel' && v.regions > 0 ? ` · ${v.regions} ${v.regions === 1 ? 'region' : 'regions'}` : ''}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <p className="type-caption">
+        {mixed
+          ? 'Places you’ve been and where things come from are drawn in different colours and never added together: a Japanese restaurant shades Japan as a cuisine, not a place visited.'
+          : 'Each preset is counted on its own; nothing here is added together.'}
+      </p>
+      {view.approximate.length > 0 && <p className="type-caption">Approximate area, drawn hatched: {view.approximate.map((p) => p.name).join(', ')}.</p>}
+      {view.unshaded.length > 0 && <p className="type-caption">No map boundary for {view.unshaded.map((p) => p.name).join(', ')}: listed, not shaded.</p>}
+    </div>
+  );
+}
+
+/** CP26.2: a place in a combined view - each preset's things there, visits and origins apart. */
+function CombinedPlaceSheet({ open, onOpenChange, place, a3, onOpenEntry }: {
+  open: boolean; onOpenChange: (o: boolean) => void; place: GeoCombinedPlace | null; a3: string | null; onOpenEntry?: (e: WorldEntry) => void;
+}) {
+  const p = place?.place;
+  const title = p ? p.label : a3 ? PLACE_BY_A3.get(a3)?.name ?? 'Country' : 'Place';
+  const parts = place?.parts ?? [];
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} modal={false}>
+      <SheetContent
+        side="bottom"
+        className="flex max-h-[52dvh] flex-col rounded-t-3xl px-4 pt-3 sm:mx-auto sm:max-w-lg"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
+        data-testid="country-sheet"
+      >
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <SheetTitle className="text-xl">{title}</SheetTitle>
+          <SheetDescription className="mt-1" data-testid="place-context">{[p?.typeLabel ?? (a3 ? 'Country' : null), 'Several presets'].filter(Boolean).join(' · ')}</SheetDescription>
+          {p?.note && <p className="mt-2 type-caption" data-testid="place-note">{p.noBoundary ? '' : 'Approximate area, drawn hatched on the globe. '}{p.note}</p>}
+          {parts.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Nothing here yet for the presets shown.</p>}
+          {(['visit', 'origin'] as const).map((kind) => {
+            const here = parts.filter((x) => x.def.kind === kind);
+            if (!here.length) return null;
+            return (
+              <section key={kind} className="mt-3" data-kind={kind} aria-label={kind === 'visit' ? VISIT_LABEL : ORIGIN_LABEL}>
+                <p className="type-label">{kind === 'visit' ? VISIT_LABEL : ORIGIN_LABEL}</p>
+                {here.map((x) => (
+                  <div key={x.def.id} className="mt-1.5" data-testid={`place-part-${x.def.id}`}>
+                    <p className="text-sm font-semibold">{x.def.label} · {x.def.done(x.completed.length)}</p>
+                    {x.saved.length > 0 && <p className="text-sm text-muted-foreground">{x.def.saved(x.saved.length)}</p>}
+                    <EntryList title="Completed" entries={x.completed} onOpenEntry={onOpenEntry} />
+                    <EntryList title="Saved for later" entries={x.saved} onOpenEntry={onOpenEntry} />
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+const partsLine = (wp: GeoCombinedPlace) => wp.parts.map((x) => `${x.def.label}: ${x.completed.length ? x.def.done(x.completed.length) : x.def.saved(x.saved.length)}`).join(' · ');
+
+/** CP26.2: every place in a combined view, and every country. */
+function CombinedPlaceListSheet({ open, onOpenChange, view, onPickPlace, onPickCountry }: {
+  open: boolean; onOpenChange: (o: boolean) => void; view: GeoCombinedView;
+  onPickPlace: (wp: GeoCombinedPlace) => void; onPickCountry: (a3: string) => void;
+}) {
+  const [q, setQ] = useState('');
+  useEffect(() => { if (!open) setQ(''); }, [open]);
+  const f = q.trim().toLowerCase();
+  const mine = [...view.places.values()]
+    .filter((wp) => !f || wp.place.label.toLowerCase().includes(f))
+    .sort((a, b) => b.completed.length - a.completed.length || a.place.label.localeCompare(b.place.label));
+  const countries = searchPlaces(q).filter((r) => !mine.some((wp) => wp.place.kind === 'country' && wp.place.countries[0] === r.a3));
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="bottom" className="flex h-[85dvh] flex-col rounded-t-3xl px-4 pt-3 sm:mx-auto sm:max-w-lg" data-testid="country-list-sheet">
+        <SheetTitle className="text-xl">Places</SheetTitle>
+        <SheetDescription className="mt-1">{combinedTitle(view)}</SheetDescription>
+        <div className="relative mt-3">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search places and countries" aria-label="Search places and countries" className="h-11 pl-9" data-testid="country-search" />
+        </div>
+        <ul className="mt-2 min-h-0 flex-1 divide-y overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="country-results">
+          {mine.map((wp) => (
+            <li key={wp.place.id}>
+              <button type="button" className="flex min-h-12 w-full items-center gap-3 py-2 text-left active-press" onClick={() => onPickPlace(wp)} data-testid="place-row" data-id={wp.place.id}>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm">{wp.place.label}</span>
+                  <span className="block text-xs text-muted-foreground">{[wp.place.typeLabel, partsLine(wp)].join(' · ')}</span>
+                </span>
+                {wp.completed.length > 0 && <Check className="h-4 w-4 shrink-0 text-primary" aria-label="Completed" />}
+              </button>
+            </li>
+          ))}
+          {mine.length > 0 && <li className="pt-3 pb-1 text-xs font-medium text-muted-foreground">All countries</li>}
+          {countries.map((r) => (
+            <li key={r.a3}>
+              <button type="button" className="flex min-h-12 w-full items-center gap-3 py-2 text-left active-press" onClick={() => onPickCountry(r.a3)} data-testid="country-row" data-a3={r.a3}>
+                <span className="min-w-0 flex-1 truncate text-sm">{r.name}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** CP26.2, without WebGL: a combined view as a list. */
+function CombinedFallback({ view, onOpen }: { view: GeoCombinedView; onOpen: (wp: GeoCombinedPlace) => void }) {
+  const rows = [...view.places.values()].sort((a, b) => b.completed.length - a.completed.length || a.place.label.localeCompare(b.place.label));
+  return (
+    <div data-testid="globe-fallback">
+      <p className="type-caption">The 3D globe isn’t available on this device, so your places are listed instead.</p>
+      {rows.length === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">Nothing yet for the presets shown.</p>
+      ) : (
+        <ul className="mt-2 divide-y border-y border-border">
+          {rows.map((wp) => (
+            <li key={wp.place.id}>
+              <button type="button" className="flex min-h-12 w-full items-center gap-3 py-2 text-left active-press" onClick={() => onOpen(wp)} data-testid="fallback-row">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm">{wp.place.label}</span>
+                  <span className="block text-xs text-muted-foreground">{partsLine(wp)}</span>
+                </span>
+                {wp.completed.length > 0 && <Check className="h-4 w-4 shrink-0 text-primary" aria-label="Completed" />}
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

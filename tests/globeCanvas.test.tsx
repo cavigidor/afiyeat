@@ -51,6 +51,7 @@ vi.mock('@/components/globe/GlobeRenderer', () => {
     select() {}
     // CP26: region highlights and multi-place selection.
     setRegionHighlights() {}
+    setOriginLayer() {}
     setSelection() {}
     setInline() {}
     getView() { return { lon: 0, lat: 0, distance: 4 }; }

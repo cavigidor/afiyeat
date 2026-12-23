@@ -65,6 +65,7 @@ const KIND_FITS: Record<GeoField, (p: GeoPlace) => boolean> = {
   coffee: (p) => p.kind !== 'wine' && p.kind !== 'group',
   wine: (p) => p.kind !== 'coffee' && p.kind !== 'group',
   travel: (p) => p.kind !== 'wine' && p.kind !== 'coffee' && p.kind !== 'group',
+  product: (p) => p.kind !== 'wine' && p.kind !== 'coffee',
 };
 
 export function judgeAiAnswer(cat: GeoCatalog, field: GeoField, payload: { name: string; details?: Record<string, string> }, answer: AiAnswer | null | undefined): AiVerdict {

@@ -21,7 +21,9 @@ const h = vi.hoisted(() => ({
   create: vi.fn(),
   lists: {} as Record<string, unknown>,
   deletes: [] as unknown[][],
-  toasts: [] as { kind: string; msg: string; opts?: { action?: { onClick: () => void }; cancel?: { onClick: () => Promise<void> | void } } }[],
+  toasts: [] as { kind: string; msg: string; opts?: { action?: { label?: string; onClick: () => void }; cancel?: { label?: string; onClick: () => Promise<void> | void } } }[],
+  geoTarget: null as unknown,
+  applyGeo: vi.fn(),
 }));
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' }, loading: false }) }));
@@ -39,6 +41,18 @@ vi.mock('@/lib/addDestinations', async (orig) => ({
 }));
 vi.mock('@/lib/listItemSave', () => ({ saveRestaurant: h.saveRestaurant, saveCustomListItem: h.saveCustom, saveSharedListItem: h.saveShared }));
 vi.mock('@/lib/listCreate', () => ({ createListFromPreset: h.create }));
+// CP26.2: where a saved item's place would go (null for most tests: no offer), and the guarded write.
+vi.mock('@/lib/geo/applyGeo', async (orig) => ({
+  ...(await orig<typeof import('@/lib/geo/applyGeo')>()),
+  geoTargetFor: async () => h.geoTarget,
+  applyGeo: h.applyGeo,
+}));
+vi.mock('@/hooks/useGeoCatalog', async () => {
+  const { buildCatalog } = await import('@/lib/geo/catalog');
+  const admin1 = (await import('@/components/globe/assets/admin1.json')).default;
+  const cat = buildCatalog(admin1 as never);
+  return { useGeoCatalog: () => cat, useGeoSuggestion: () => null };
+});
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: (table: string) => ({
@@ -93,6 +107,9 @@ beforeEach(() => {
   h.lists = {};
   h.deletes = [];
   h.toasts = [];
+  h.geoTarget = null;
+  h.applyGeo.mockReset();
+  h.applyGeo.mockResolvedValue(true);
   h.saveRestaurant.mockResolvedValue({ status: 'saved', id: 'rest-1', photos: { uploaded: 0, failed: 0 } });
   h.saveCustom.mockResolvedValue({ status: 'saved', id: 'item-1', photos: { uploaded: 0, failed: 0 } });
   h.saveShared.mockResolvedValue({ status: 'saved', id: 'shared-1', photos: { uploaded: 0, failed: 0 } });
@@ -481,5 +498,53 @@ describe('CP5 fix: a save that went through although its answer was lost', () =>
     expect(h.create.mock.calls[0][3].id).toBe(h.create.mock.calls[1][3].id);
     expect(h.saveCustom).toHaveBeenCalledWith('me', expect.anything(), expect.anything(), { statusId: 'w', typeIds: [] });
     expect(h.toasts.find((x) => x.kind === 'success')?.msg).toBe('Saved to Wines');
+  });
+});
+
+// ---------------------------------------------------------------------------- CP26.2: place after a quick save
+describe('choosing a place right after a quick save', () => {
+  it('a beer saved to a Beers list offers Choose…; the selector writes the chosen origin to that item only', async () => {
+    const beers = list('bz', 'Beers', '🍺');
+    h.dests = { custom: [custom(beers)], shared: [] };
+    h.statuses = { bz: [{ id: 'bz-want', name: 'Want to Try' }, { id: 'bz-tried', name: 'Tried' }] };
+    h.geoTarget = { kind: 'item', listId: 'bz', itemId: 'item-1', key: 'c_made_in' };
+    renderSheet(place({ name: 'Weissbier', appleId: null, latitude: null, longitude: null, address: null, category: null, presetKey: 'beers' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Beers' }));
+    await waitFor(() => expect(h.toasts.some((t) => t.msg === 'Add an origin?')).toBe(true));
+    const offer = h.toasts.find((t) => t.msg === 'Add an origin?')!;
+    expect(offer.opts?.action?.label).toBe('Choose…');
+    act(() => offer.opts!.action!.onClick());
+    const picker = await screen.findByTestId('geo-picker');
+    fireEvent.change(within(picker).getAllByRole('textbox')[0], { target: { value: 'Bavaria' } });
+    fireEvent.click((await within(picker).findByText('Bavaria')).closest('button')!);
+    await waitFor(() => expect(h.applyGeo).toHaveBeenCalledWith('me', h.geoTarget, 'Bavaria, Germany'));
+    expect(h.toasts.find((t) => t.kind === 'success' && t.msg === 'Origin added')).toBeTruthy();
+  });
+
+  it('with a suggestion, Add uses it and Choose… opens the selector instead; nothing is written without a tap', async () => {
+    const wines = list('w', 'Wines', '🍷');
+    h.dests = { custom: [custom(wines)], shared: [] };
+    h.statuses = { w: [{ id: 'w-want', name: 'Want to Try' }] };
+    h.geoTarget = { kind: 'item', listId: 'w', itemId: 'item-1', key: 'c_region' };
+    renderSheet(place({ name: 'Chianti Classico', appleId: null, latitude: null, longitude: null, address: null, category: null, presetKey: 'wines' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Wines' }));
+    await waitFor(() => expect(h.toasts.some((t) => /^Region: /.test(t.msg))).toBe(true));
+    const offer = h.toasts.find((t) => /^Region: /.test(t.msg))!;
+    expect(offer.opts?.cancel?.label).toBe('Choose…');
+    expect(h.applyGeo).not.toHaveBeenCalled();
+    act(() => { void offer.opts!.cancel!.onClick(); });
+    expect(await screen.findByTestId('geo-picker')).toBeTruthy();
+    expect(h.applyGeo).not.toHaveBeenCalled();
+  });
+
+  it('a list without the place field offers nothing', async () => {
+    const beers = list('bz', 'Beers', '🍺');
+    h.dests = { custom: [custom(beers)], shared: [] };
+    h.statuses = { bz: [{ id: 'bz-want', name: 'Want to Try' }] };
+    renderSheet(place({ name: 'Weissbier', appleId: null, latitude: null, longitude: null, address: null, category: null, presetKey: 'beers' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Beers' }));
+    await waitFor(() => expect(h.toasts.some((t) => t.kind === 'success')).toBe(true));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(h.toasts.some((t) => /origin/i.test(t.msg))).toBe(false);
   });
 });

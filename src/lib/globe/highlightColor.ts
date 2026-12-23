@@ -77,3 +77,23 @@ export function useHighlightColor(): [string, (hex: string | null) => void] {
   );
   return [value, useCallback((hex: string | null) => setHighlightColor(hex), [])];
 }
+
+function hue(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max === min) return 0;
+  const d = max - min;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
+/**
+ * CP26.2: the colour origins are painted in when they share the globe with places visited - the swatch
+ * whose hue is furthest from the chosen highlight, so the two layers never look alike.
+ */
+export function originColorFor(highlight: string): string {
+  const h = hue(highlight);
+  const dist = (x: string) => { const d = Math.abs(hue(x) - h) % 360; return Math.min(d, 360 - d); };
+  return [...HIGHLIGHT_SWATCHES].sort((a, b) => dist(b.hex) - dist(a.hex))[0].hex;
+}
