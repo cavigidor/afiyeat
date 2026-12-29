@@ -20,7 +20,7 @@ export function BadgeDetailSheet({ progress: p, onClose, action }: BadgeDetailSh
   const navigate = useNavigate();
   return (
     <Sheet open={!!p} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="bottom" className="max-h-[88dvh] overflow-y-auto rounded-t-3xl px-5 pb-8 pt-3 sm:mx-auto sm:max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
+      <SheetContent side="bottom" className="max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-3xl px-5 pb-8 pt-3 sm:mx-auto sm:max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted" aria-hidden />
         {p && (
           <div className="space-y-5" data-testid="badge-detail">

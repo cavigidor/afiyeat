@@ -315,6 +315,20 @@ Use synthetic items on a test account.
 - [ ] **Combined details.** In All, tap a country that you've both visited and eaten the food of: the sheet lists "Where you've been" and "Where things come from" separately.
 - [ ] **Unchanged totals.** My Passport's countries visited, cuisines and coffee origins and the badges are the same before and after choosing beer origins.
 
+## Scrolling stays on its axis • 1.1 correction (build 2026122901)
+
+Reported 29 Dec on Explore: the horizontal filter row could be dragged down, leaving a gap under the search field and the chips clipped at the header's edge. **The issue stays open until these rows pass on a physical iPhone.** Use Light and Dark mode, and repeat the first three rows with Larger Text and with Reduce Motion on.
+
+- [ ] **Explore chips: the reported case.** Map view in Chicago. Put a finger on the chips and drag straight down, then straight up, slowly and fast. Nothing moves: no gap opens under the search field, the chips are never clipped, and nothing bounces.
+- [ ] **Explore chips: sideways.** Swipe the chips left and right, including diagonally and hard past either end. They move sideways only, stop at the ends without the screen going back, and the map does not pan.
+- [ ] **Explore chips: choosing one.** Tap the last chip (scroll to it first), then **All Places**. Each selected chip slides into view sideways; the header, search field and map don't move or change height.
+- [ ] **Explore list view.** Choose a preset that shows a list. The list scrolls up and down; pulling past its top or bottom doesn't drag the header, the chips or the tab bar.
+- [ ] **Map gestures kept.** On the map: pan, pinch, double-tap and rotate still work, and dragging on the map never moves the chips or the page.
+- [ ] **Other chip and card rows.** Repeat "drag down, drag up, swipe sideways" on: Home's rows; Afiyeat Picks (type chips and the collection rows); a list's status and category chips; Quick Add's categories; an item editor's chips and photo strip; Add Item's recent lists; My Passport › My World's preset chips. Each moves sideways only, and a vertical drag that starts on it scrolls the page or sheet behind it normally.
+- [ ] **Sheets and dialogs.** In Quick Save, place details, Surprise Me, Import, bulk actions, Customize list, Google Maps export, shared list create and convert, a badge's details and the recipe dialogs: scrolling inside the sheet to its end never scrolls the screen behind it, and the sheet still swipes down to close where it did before.
+- [ ] **Pages still scroll, native navigation kept.** Home, My Lists, a list, Afiyeat Picks, My Passport, Profile and sign-in scroll normally top to bottom with no sideways wobble. The edge back-swipe still goes back from a list, Picks collection and Profile, including when the swipe starts on a chip row.
+- [ ] **No layout shift.** Compare with build 2026122301: the Explore header, Picks and a list's chips sit at the same height and position, and chips are no harder to tap.
+
 ## 14. Privacy and destructive checks • run last with D
 - [ ] **(DB 9c + 11f + 11b)** Use an email-only test account with a personal upload and shared lists with photos uploaded by both members. Delete the test account, then check that the lists, photo objects and Auth account are gone. Keep an unrelated shared list as a control and confirm both of its members can still see its photos.
 - [ ] **(Isolated Auth + Storage)** Simulate a failed list deletion and verify the surviving list keeps its photos. Simulate a Storage cleanup failure after a committed list deletion. Check the pending message, then retry and verify that Auth deletion finishes.

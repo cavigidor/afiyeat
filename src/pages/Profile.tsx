@@ -656,7 +656,7 @@ export default function Profile() {
           <DialogHeader>
             <DialogTitle>Followers</DialogTitle>
           </DialogHeader>
-          <div className="max-h-[400px] overflow-y-auto">
+          <div className="max-h-[400px] overflow-y-auto overscroll-contain">
             {followersLoading ? (
               <RowsSkeleton rows={4} />
             ) : followers.length === 0 ? (
@@ -693,7 +693,7 @@ export default function Profile() {
           <DialogHeader>
             <DialogTitle>Following</DialogTitle>
           </DialogHeader>
-          <div className="max-h-[400px] overflow-y-auto">
+          <div className="max-h-[400px] overflow-y-auto overscroll-contain">
             {followingLoading ? (
               <RowsSkeleton rows={4} />
             ) : following.length === 0 ? (
@@ -730,7 +730,7 @@ export default function Profile() {
           <DialogHeader>
             <DialogTitle>Follow Requests</DialogTitle>
           </DialogHeader>
-          <div className="max-h-[400px] overflow-y-auto">
+          <div className="max-h-[400px] overflow-y-auto overscroll-contain">
             {pendingRequests.length === 0 ? (
               <p className="text-center py-8 text-muted-foreground">No pending requests</p>
             ) : (

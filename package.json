@@ -17,7 +17,8 @@
     "design:preview": "node scripts/design-preview/launch.mjs",
     "design:compare": "node scripts/preview/design-compare.mjs",
     "globe:check": "node scripts/globe/acceptance.mjs",
-    "motion:check": "node scripts/motion/acceptance.mjs"
+    "motion:check": "node scripts/motion/acceptance.mjs",
+    "axis:check": "node scripts/layout/axis-check.mjs"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.0",

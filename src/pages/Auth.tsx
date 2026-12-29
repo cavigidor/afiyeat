@@ -614,7 +614,7 @@ export default function Auth() {
             </TabsContent>
 
             <TabsContent value="about" className="mt-6">
-              <div className="space-y-4 text-sm text-muted-foreground max-h-[400px] overflow-y-auto pr-2">
+              <div className="space-y-4 text-sm text-muted-foreground max-h-[400px] overflow-y-auto overscroll-contain pr-2">
                 <p className="text-foreground font-medium">
                   In Turkish, there is a beautiful phrase often shared at the beginning or end of a meal: <span className="italic">"Afiyet olsun."</span> While it is the Turkish equivalent of bon appétit, its literal meaning is much deeper. It translates to "may it be health." It is a wish that the food you consume brings you not just pleasure, but wellness and vitality. That spirit of health, joy, and connection is the heartbeat of this platform.
                 </p>

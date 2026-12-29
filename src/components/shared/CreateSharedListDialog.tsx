@@ -113,7 +113,7 @@ export function CreateSharedListDialog({
                 Follow someone first to share a list with them.
               </p>
             ) : (
-              <div className="max-h-[260px] overflow-y-auto space-y-1 rounded-md border p-1">
+              <div className="max-h-[260px] overflow-y-auto overscroll-contain space-y-1 rounded-md border p-1">
                 {following.map((profile) => (
                   <button
                     key={profile.id}

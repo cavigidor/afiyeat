@@ -5,6 +5,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ChevronRight, Maximize2, Minimize2, Minus, Palette, Plus, RotateCcw, Search, X } from 'lucide-react';
+import { useSelectionMotion } from '@/lib/motion/selection';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
@@ -447,7 +448,7 @@ function PlaceSheet({ open, onOpenChange, place, a3, def, listName, available, o
         onInteractOutside={(e) => e.preventDefault()}
         data-testid="country-sheet"
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
           <SheetTitle className="text-xl">{title}</SheetTitle>
           <SheetDescription className="mt-1" data-testid="place-context">
             {[p?.typeLabel ?? (a3 ? 'Country' : null), def.label, listName].filter(Boolean).join(' · ')}
@@ -509,7 +510,7 @@ function PlaceListSheet({ open, onOpenChange, view, def, onPickPlace, onPickCoun
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search places and countries" aria-label="Search places and countries" className="h-11 pl-9" data-testid="country-search" />
           {q && <button type="button" aria-label="Clear search" onClick={() => setQ('')} className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center"><X className="h-4 w-4" /></button>}
         </div>
-        <ul className="mt-2 min-h-0 flex-1 divide-y overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="country-results">
+        <ul className="mt-2 min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="country-results">
           {mine.map((wp) => (
             <li key={wp.place.id}>
               <button type="button" className="flex min-h-12 w-full items-center gap-3 py-2 text-left active-press" onClick={() => onPickPlace(wp)} data-testid="place-row" data-id={wp.place.id}>
@@ -635,7 +636,7 @@ function CountrySheet({ open, onOpenChange, a3, country, category, available, on
         onInteractOutside={(e) => e.preventDefault()}
         data-testid="country-sheet"
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
           <SheetTitle className="text-xl">{place?.name ?? 'Country'}</SheetTitle>
           <SheetDescription className="mt-1">{def.label}</SheetDescription>
           {!available ? (
@@ -687,7 +688,7 @@ function CountryListSheet({ open, onOpenChange, world, category, onPick }: {
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search countries" aria-label="Search countries" className="h-11 pl-9" data-testid="country-search" />
           {q && <button type="button" aria-label="Clear search" onClick={() => setQ('')} className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center"><X className="h-4 w-4" /></button>}
         </div>
-        <ul className="mt-2 min-h-0 flex-1 divide-y overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="country-results">
+        <ul className="mt-2 min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="country-results">
           {results.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">No country matches “{q}”.</li>}
           {results.map((r) => {
             const c = cat.countries.get(r.name);
@@ -833,12 +834,16 @@ function PresetChips({ selected, onOne, onAll, onChoose }: {
     on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground',
   );
   const group = (kind: 'visit' | 'origin') => GEO_CATEGORIES.filter((c) => c.kind === kind);
+  // The newly selected chip settles in like every other pill row (CP23); one observer per level of chips.
+  const rowMotion = useSelectionMotion<HTMLDivElement>();
+  const visitMotion = useSelectionMotion<HTMLSpanElement>();
+  const originMotion = useSelectionMotion<HTMLSpanElement>();
   return (
     <div className="space-y-1.5" role="group" aria-label="Show on the globe" data-testid="world-presets">
-      <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:px-0">
+      <div ref={rowMotion} data-motion-chips="" className="-mx-4 flex items-center gap-1.5 scroll-x px-4 pb-0.5 sm:mx-0 sm:px-0">
         <button type="button" className={chip(all)} aria-pressed={all} onClick={onAll} data-testid="world-tab-all">All</button>
         {(['visit', 'origin'] as const).map((kind) => (
-          <span key={kind} className="flex shrink-0 items-center gap-1.5" data-kind={kind}>
+          <span key={kind} ref={kind === 'visit' ? visitMotion : originMotion} data-motion-chips="" className="flex shrink-0 items-center gap-1.5" data-kind={kind}>
             <span className="ml-1 shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{kind === 'visit' ? 'Been' : 'From'}</span>
             {group(kind).map((c) => {
               const on = selected.includes(c.id);
@@ -940,7 +945,7 @@ function CombinedPlaceSheet({ open, onOpenChange, place, a3, onOpenEntry }: {
         onInteractOutside={(e) => e.preventDefault()}
         data-testid="country-sheet"
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
           <SheetTitle className="text-xl">{title}</SheetTitle>
           <SheetDescription className="mt-1" data-testid="place-context">{[p?.typeLabel ?? (a3 ? 'Country' : null), 'Several presets'].filter(Boolean).join(' · ')}</SheetDescription>
           {p?.note && <p className="mt-2 type-caption" data-testid="place-note">{p.noBoundary ? '' : 'Approximate area, drawn hatched on the globe. '}{p.note}</p>}
@@ -991,7 +996,7 @@ function CombinedPlaceListSheet({ open, onOpenChange, view, onPickPlace, onPickC
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search places and countries" aria-label="Search places and countries" className="h-11 pl-9" data-testid="country-search" />
         </div>
-        <ul className="mt-2 min-h-0 flex-1 divide-y overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="country-results">
+        <ul className="mt-2 min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="country-results">
           {mine.map((wp) => (
             <li key={wp.place.id}>
               <button type="button" className="flex min-h-12 w-full items-center gap-3 py-2 text-left active-press" onClick={() => onPickPlace(wp)} data-testid="place-row" data-id={wp.place.id}>

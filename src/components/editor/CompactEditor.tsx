@@ -159,7 +159,7 @@ export function EditorSection({ children, className, field }: { children: ReactN
 /** Status: one tap, every option visible. Scrolls sideways when a list has many statuses. */
 export function Segmented<T extends string>({ options, value, onChange, label }: { options: { value: T; label: string }[]; value: T | null; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
+    <div role="radiogroup" aria-label={label} className="-mx-4 flex gap-1.5 scroll-x px-4">
       <div className="flex min-w-full gap-1 rounded-lg bg-muted p-1" data-motion-segments="">
         {options.map((o) => (
           <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
@@ -178,7 +178,7 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
 export function ChipPicker({ options, value, onChange, label }: { options: { id: string; name: string; icon?: string | null }[]; value: string[]; onChange: (v: string[]) => void; label: string }) {
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   return (
-    <div role="group" aria-label={label} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 no-scrollbar">
+    <div role="group" aria-label={label} className="-mx-4 flex gap-2 scroll-x px-4 pb-0.5">
       {options.map((o) => {
         const on = value.includes(o.id);
         return (

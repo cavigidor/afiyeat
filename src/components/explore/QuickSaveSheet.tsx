@@ -348,7 +348,7 @@ export function QuickSaveSheet({ item, filterId = null, savedKeys = [], onClose,
       />
     )}
     <Sheet open={open} onOpenChange={(o) => !o && !working && onClose()}>
-      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-3xl px-4 pb-6 pt-3 sm:mx-auto sm:max-w-lg" showCloseButton={false} onOpenAutoFocus={(e) => e.preventDefault()}>
+      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-3xl px-4 pb-6 pt-3 sm:mx-auto sm:max-w-lg" showCloseButton={false} onOpenAutoFocus={(e) => e.preventDefault()}>
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted" aria-hidden />
         {item && (
           <div className="space-y-4" data-testid="quick-save">

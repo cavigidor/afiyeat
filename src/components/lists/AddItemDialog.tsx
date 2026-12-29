@@ -552,7 +552,7 @@ export function AddItemDialog({ open, onOpenChange, preferredDestination = null,
         </p>
         {destinationsFailed && <p className="mt-1 text-xs text-muted-foreground">Couldn’t load your lists - you can still add to My Restaurants.</p>}
         {shortcuts.length > 1 && (
-          <div role="group" aria-label="Recent lists" className="no-scrollbar -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4">
+          <div role="group" aria-label="Recent lists" className="-mx-4 mt-2 flex gap-1.5 scroll-x px-4">
             {shortcuts.map((d) => (
               <button key={d.key} type="button" aria-pressed={d.key === dest.key} disabled={saving} onClick={() => setDestKey(d.key)}
                 className={`flex h-11 max-w-[11rem] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors ${
