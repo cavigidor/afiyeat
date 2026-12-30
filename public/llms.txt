@@ -1,10 +1,11 @@
 # Afiyeat
 
-> Afiyeat is a free restaurant tracker and recipe sharing app. Track restaurants you want to visit, save places you've been, share recipes, and discover new food spots with friends.
+> Afiyeat is a free lifestyle app for discovering new favorites and keeping track of what you love: places, travel, books, movies, shows, concerts, coffee, wine and more. Browse curated Afiyeat Picks, keep your own lists, and see what friends recommend.
 
 ## Pages
 
-- [Home](/): Overview of Afiyeat — a free restaurant tracker and recipe sharing app.
+- [Home](/): What Afiyeat is and how to sign up.
+- [Sign in or create an account](/auth)
 
 ## Optional
 

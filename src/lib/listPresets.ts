@@ -158,6 +158,19 @@ export const MORE_PRESETS: ListPresetDef[] = [
 /** All 14 presets in their usual order (the homepage shows them all). */
 export const ALL_PRESETS: ListPresetDef[] = [...V2_PRESETS, ...MORE_PRESETS];
 
+/**
+ * The public homepage's order (29 Dec 2026): every preset, with interests (movies, shows, books) and
+ * travel before places, and tastings (drinks, coffee beans, wines, beers) last, so the first row reads as
+ * a lifestyle app rather than a food list. Derived from each preset's layout, so a new preset appears
+ * automatically; within a layout the shared order is kept. The app's own order (ALL_PRESETS) is unchanged.
+ */
+const HOME_LAYOUT_RANK: Record<LayoutKind, number> = { collection: 0, travel: 1, places: 2, tasting: 3 };
+export function presetsForHomepage(): ListPresetDef[] {
+  return ALL_PRESETS.map((p, i) => ({ p, i }))
+    .sort((a, b) => (HOME_LAYOUT_RANK[a.p.layout] ?? 2) - (HOME_LAYOUT_RANK[b.p.layout] ?? 2) || a.i - b.i)
+    .map(({ p }) => p);
+}
+
 /** Lists created before V2 used the same icon for Coffee Shops; older "📋" lists have no preset. */
 export function presetForIcon(icon: string | null | undefined): ListPresetDef | null {
   if (!icon) return null;

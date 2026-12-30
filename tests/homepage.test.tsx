@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ALL_PRESETS } from '@/lib/listPresets';
+import { ALL_PRESETS, presetsForHomepage } from '@/lib/listPresets';
 
 const h = vi.hoisted(() => ({
   auth: { user: null as { id: string } | null, loading: false },
@@ -93,8 +93,10 @@ describe('CP19 homepage', () => {
     const list = screen.getByRole('heading', { name: 'Explore your interests' }).nextElementSibling as HTMLElement;
     const links = within(list).getAllByRole('link');
     expect(ALL_PRESETS).toHaveLength(14);
-    expect(links.map((a) => a.textContent)).toEqual(ALL_PRESETS.map((p) => `${p.icon}${p.label}`));
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(ALL_PRESETS.map((p) => `/picks?preset=${p.key}`));
+    // Every shared preset, in the homepage order (interests first, tastings last; 29 Dec 2026).
+    expect(links.map((a) => a.textContent)).toEqual(presetsForHomepage().map((p) => `${p.icon}${p.label}`));
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(presetsForHomepage().map((p) => `/picks?preset=${p.key}`));
+    expect(presetsForHomepage()).toHaveLength(ALL_PRESETS.length);
     fireEvent.click(within(list).getByRole('link', { name: /Things to Do/ }));
     expect(where()).toBe('/picks?preset=things_to_do');
     expect(readFileSync('src/pages/Index.tsx', 'utf8')).not.toMatch(/'restaurants'|'coffee_shops'|🍷/);

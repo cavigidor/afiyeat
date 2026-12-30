@@ -10,7 +10,7 @@ import { isNative } from '@/lib/native';
 import { launchRevealEnabled } from '@/components/layout/LaunchReveal';
 import { HOME_PATH } from '@/lib/navigation';
 import { fetchGuestCollections, GUEST_HOME, guestKeys } from '@/lib/guest';
-import { ALL_PRESETS } from '@/lib/listPresets';
+import { presetsForHomepage } from '@/lib/listPresets';
 import type { CollectionStatus } from '@/lib/officialCollections';
 import logo from '@/assets/logo.png';
 
@@ -18,6 +18,9 @@ import logo from '@/assets/logo.png';
 // until there is a real listing.
 
 const HOME_PICKS = 3;
+
+// Every preset, interests and travel first (29 Dec 2026): see presetsForHomepage.
+const HOME_PRESETS = presetsForHomepage();
 
 /** Up to three real guest-approved collections. Nothing to show (or no reader yet) -> no section. */
 function HomePicks() {
@@ -66,7 +69,7 @@ export default function Index() {
     <div className="flex min-h-screen flex-col bg-background">
       <Seo
         title="Afiyeat — Make more out of your everyday life"
-        description="Discover new favorites and keep track of what you love: restaurants, coffee, wines, books, movies, shows, travel and more. Browse Afiyeat Picks free."
+        description="Discover new favorites and keep track of what you love: places, travel, books, movies, shows, coffee, wine and more."
         path="/"
       />
 
@@ -103,7 +106,7 @@ export default function Index() {
         <section aria-labelledby="home-interests" className="mx-auto mt-14 max-w-5xl sm:mt-20">
           <h2 id="home-interests" className="type-title">Explore your interests</h2>
           <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
-            {ALL_PRESETS.map((p) => (
+            {HOME_PRESETS.map((p) => (
               <li key={p.key}>
                 <Link
                   to={`${GUEST_HOME}?preset=${p.key}`}
