@@ -21,8 +21,6 @@ verify_jwt = true
 [functions.reset-password]
 verify_jwt = false
 
-# Ticketmaster (CP1 removed it from the app). Retained, unchanged, for older app builds and the website
-# until it is safely retired (docs/release/cp15/PRODUCTION_CHECKLIST.md, section 0). Not called by this app.
 [functions.search-events]
 verify_jwt = false
 
@@ -31,11 +29,6 @@ verify_jwt = true
 
 [functions.report-alert]
 verify_jwt = true
-
-[functions.apple-account-events]
-# Called by Apple (server-to-server notifications), which sends no Supabase JWT;
-# the function verifies Apple's signed payload itself.
-verify_jwt = false
 
 [functions.shared-photo-cleanup]
 verify_jwt = true
