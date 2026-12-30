@@ -73,6 +73,7 @@ vi.mock('@/lib/accountDeletion', () => ({
 import { toast } from 'sonner';
 import { AccountSetupProvider } from '@/contexts/AccountSetupContext';
 import { AccountSetupGate } from '@/components/auth/AccountSetupGate';
+import { PRIVACY_VERSION, TERMS_VERSION } from '@/lib/socialAuth/config';
 
 function renderGate(path = '/foodie') {
   return render(
@@ -175,7 +176,7 @@ describe('AccountSetupGate', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(h.calls.rpc).toHaveBeenCalled());
     expect(h.calls.rpc).toHaveBeenCalledWith('complete_account_setup', {
-      p_username: 'grace', p_display_name: 'Grace Hopper', p_terms_version: '2026-10-07', p_privacy_version: '2026-10-07',
+      p_username: 'grace', p_display_name: 'Grace Hopper', p_terms_version: TERMS_VERSION, p_privacy_version: PRIVACY_VERSION,
     });
     // No direct profile write and nothing in the account's own metadata.
     expect(h.calls.profileUpdate).not.toHaveBeenCalled();

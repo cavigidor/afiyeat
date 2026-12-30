@@ -1,5 +1,48 @@
 # Public website rollout (CP16/CP19 and the 29 Dec copy pass): prepared, NOT published
 
+**Updated 29 Dec 2026, evening:** a separate rollout candidate branch was added, the Lovable support request was drafted, and the founder note and Terms/Privacy were resolved. The new sections come first.
+
+## Rollout candidate: `release/1.1-web-rollout`
+
+This branch is `release/1.1-cp26.2` merged with `main`. A merge into `main` would fast-forward. Nothing is merged, deployed or published.
+
+- **Backend left exactly as on `main`:**
+  - **Identical to `main`:**
+    - `supabase/functions` and `supabase/config.toml`, so no function is added, changed or re-configured;
+    - `drizzle/` (Lovable's migration journal) and `.lovable/`;
+    - the generated Supabase client and types. These are Lovable's production-generated `types.ts` from after step 11a, and the app typechecks against them.
+  - **Nothing under `supabase/` or `drizzle/` is deleted.**
+  - **`supabase/migrations` gains only six recorded copies** of migrations already applied in production (drizzle 0006–0011). Each is the same SQL apart from blank lines and whitespace. This follows the existing 0001/0004/0005 convention. Lovable doesn't apply synced migration files by itself.
+  - **Held back on the release branch for their own approvals:**
+    - `apple-account-events` (step 11c);
+    - `classify-geography` (the CP26 proposal; the AI fallback is off);
+    - their config block and test.
+- **Kept from `main`:** Lovable's two dev-server plugins (`package.json`, locks from the public npm registry).
+- **Check before any merge:** `bash scripts/release/check-web-rollout.sh`, which is read-only.
+- **Database objects the 1.1 frontend needs:** all already applied (Path A 3a–11a). Apple and Google sign-in stay off, so their buttons stay hidden.
+- **Security restrictions:** the merge doesn't touch the database. Re-check the 14 `sandbox_exec` restrictions after Lovable syncs the merge, and again after Publish.
+- **Checks:** typecheck, lint (0 errors), full suite, build and build:demo all pass.
+
+## Lovable support
+
+The request is drafted in `LOVABLE_SUPPORT_REQUEST.md` and **not sent**. It goes to lovable.dev/support once the owner approves the text. No speculative change to `main` (such as registering the plugins) until support answers.
+
+## Founder's About note
+
+Removing it isn't necessary. The issue was length and its food-only framing, not that it exists. Options, for the owner to choose:
+
+1. **Keep it, shortened,** as the About tab on sign-in. Suggested text, in the founder's voice:
+   > In Turkish, people say "Afiyet olsun" at the start or end of a meal. It is the Turkish bon appétit, but it literally means "may it be health": a wish that what you enjoy is good for you.
+   >
+   > I built Afiyeat because I'm indecisive, and I trust my friends' favorites more than strangers' reviews. It started with restaurants and recipes and now covers the places, books, shows and trips that make everyday life better.
+   >
+   > So dive in, explore, and afiyet olsun!
+2. **Move it to a short About page** linked from the footer. Sign-in then stays two tabs.
+3. **Leave it removed,** as in the current branches.
+
+The original full text is in `e241628:src/pages/Auth.tsx`.
+
+
 ## Where things stand (29 Dec 2026)
 
 | Layer | State |
@@ -45,7 +88,10 @@
 
 ## Left as is, needs your decision
 
-- **Privacy Policy wording:** its first sentence reads "an app and website for saving the restaurants, recipes and places you love". It is legal text dated 8 Dec 2026. Changing it changes the policy version, and the Terms/Privacy versions are already release blocker 1. A suggested replacement, to make with the Terms reconciliation: "an app and website for discovering new favorites and keeping track of the places, books, movies, shows, travel and other things you love, and sharing them with friends."
+- **Privacy Policy wording:** done on the branches, together with the Terms version reconciliation (`db/proposals/social_sign_in/terms_privacy_versions_2026_12.sql`, not applied).
+  - The first sentence now describes a general lifestyle app.
+  - The page is dated December 30, 2026; Terms stay December 8, 2026.
+  - The app and the backend proposal both use 2026-12-08 for Terms and 2026-12-30 for Privacy.
 - **Logo:** the tea and simit illustration was kept as approved in CP16 ("original logo and wordmark").
 - **In-app names:** "Foodie" badges and "Local Foodie" Passport tiers are in-app achievement names, not website marketing.
 - **Sign In / Sign Up tabs:** they are 40 pt tall, a CP16 hit-area exception that predates this pass.
