@@ -8,10 +8,18 @@
 import { fold, type GeoCatalog, type GeoPlace } from './catalog';
 import { GROUPS, REGIONAL_CUISINES, TRAVEL_AREAS, WINE_NAMES } from './curated';
 
-/** The four kinds of geography Afiyeat records, and the item field each one lives in. */
-export type GeoField = 'cuisine' | 'coffee' | 'wine' | 'travel';
+/**
+ * The kinds of geography Afiyeat records, and the item field each one lives in. CP26.2: Travel is where you
+ * went (a visit); the others say where something comes from (an origin) - a cuisine, a coffee's growing
+ * region, a wine region, and where a beer or spirit was made ('product'). Visits and origins are never
+ * counted together.
+ */
+export type GeoField = 'cuisine' | 'coffee' | 'wine' | 'travel' | 'product';
 
-export const GEO_FIELD_BY_KEY: Record<string, GeoField> = { c_cuisine: 'cuisine', c_origin: 'coffee', c_region: 'wine', c_country: 'travel' };
+export const GEO_FIELD_BY_KEY: Record<string, GeoField> = { c_cuisine: 'cuisine', c_origin: 'coffee', c_region: 'wine', c_country: 'travel', c_made_in: 'product' };
+
+/** CP26.2: a visit (where you went) or an origin (where it comes from). */
+export const GEO_FIELD_KIND: Record<GeoField, 'visit' | 'origin'> = { travel: 'visit', cuisine: 'origin', coffee: 'origin', wine: 'origin', product: 'origin' };
 export const GEO_KEY_BY_PRESET: Record<string, string> = { restaurants: 'c_cuisine', coffee_beans: 'c_origin', wines: 'c_region', travel: 'c_country' };
 
 /** Country cuisines and demonyms ("Italian" -> Italy), as achievements/normalize.ts reads Cuisine. */
@@ -185,6 +193,9 @@ export function resolvePlace(cat: GeoCatalog, value: unknown, field?: GeoField):
   if (field === 'wine') return mostSpecific([...findPhrases(text, tables(cat).wine), ...namedInside(cat, text)]);
   if (field === 'coffee') return mostSpecific(coffeeFound(cat, text));
   if (field === 'travel') return mostSpecific(namedInside(cat, text));
+  // CP26.2: where a beer or spirit was made. Only place names - never style words ("Belgian Tripel",
+  // "Czech Pilsner", "Irish Stout" are styles brewed anywhere).
+  if (field === 'product') return mostSpecific(namedInside(cat, text));
   return null;
 }
 

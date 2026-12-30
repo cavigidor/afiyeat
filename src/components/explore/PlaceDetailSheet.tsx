@@ -71,7 +71,7 @@ export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: Pla
 
   return (
     <Sheet open={!!place} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-2xl">
+      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl">
         {displayPlace && (
           <>
             <SheetHeader className="text-left">

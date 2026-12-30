@@ -117,7 +117,7 @@ function SurpriseBody({ listId, listName, onClose }: { listId?: string; listName
   const title = fixed ? `Surprise me from ${listName ?? 'this list'}` : 'Surprise me';
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
       <SheetTitle className="text-xl">{title}</SheetTitle>
       <SheetDescription className="mt-1">Something you’ve saved and haven’t done yet.</SheetDescription>
 

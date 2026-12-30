@@ -361,7 +361,9 @@ try {
   await sleep(500);
   check('My World: tabs slide and sheets animate, but the globe is the same renderer, same camera', (await H(p3.page, () => document.querySelector('canvas[data-testid=globe-canvas]')?.dataset.mark)) === 'm'
     && JSON.stringify(await H(p3.page, () => window.__afiyeatGlobe.current.view())) === JSON.stringify(g0)
-    && (await H(p3.page, () => !!document.querySelector('[data-testid=my-world] [data-motion-indicator]'))));
+    // CP26.2 replaced My World's segmented tabs (sliding indicator) with a scrolling row of preset chips
+    // (one, several or all presets); those chips take the pill-row selection motion instead.
+    && (await H(p3.page, () => !!document.querySelector('[data-testid=world-presets] [data-motion-chips]'))));
   const terrainLoads = requests.slice(reqStart).filter((r) => /assets\/(normal|elevation|land|countries|borders)-/.test(r));
   check('…and no terrain reloaded (each file once, on opening)', terrainLoads.length === new Set(terrainLoads).size, terrainLoads.join(' '));
   await p3.page.close();

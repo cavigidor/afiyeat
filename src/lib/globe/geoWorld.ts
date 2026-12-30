@@ -12,14 +12,21 @@ import { resolvePlace, type GeoField } from '@/lib/geo/classify';
 import type { GeoCatalog, GeoPlace } from '@/lib/geo/catalog';
 import type { WorldEntry } from './world';
 
-export type GeoCategoryId = 'travel' | 'cuisines' | 'coffee' | 'wines';
+export type GeoCategoryId = 'travel' | 'cuisines' | 'coffee' | 'wines' | 'beers' | 'drinks';
+
+/** CP26.2: where you went, or where something comes from. Never counted together. */
+export type GeoKind = 'visit' | 'origin';
 
 export interface GeoCategoryDef {
   id: GeoCategoryId;
   label: string;
   preset: string;
+  /** The primary field (and its kind of geography). */
   field: string;
   geoField: GeoField;
+  /** CP26.2: every field read, in order; the first that names a place decides (Drinks: Region, then Origin). */
+  fields?: { key: string; geoField: GeoField }[];
+  kind: GeoKind;
   fieldLabel: string;
   /** "3 regions explored" */
   total: (n: number) => string;
@@ -32,34 +39,52 @@ export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 
 
 export const GEO_CATEGORIES: readonly GeoCategoryDef[] = [
   {
-    id: 'travel', label: 'Travel', preset: 'travel', field: 'c_country', geoField: 'travel', fieldLabel: 'Country',
+    id: 'travel', label: 'Travel', preset: 'travel', field: 'c_country', geoField: 'travel', kind: 'visit', fieldLabel: 'Country',
     total: (n) => plural(n, 'country visited', 'countries visited'),
     done: (n) => plural(n, 'visited destination', 'visited destinations'),
     saved: (n) => `${plural(n, 'destination', 'destinations')} saved for later`,
     empty: 'Mark Travel places as Visited and choose their country or region.',
   },
   {
-    id: 'cuisines', label: 'Cuisines', preset: 'restaurants', field: 'c_cuisine', geoField: 'cuisine', fieldLabel: 'Cuisine',
+    id: 'cuisines', label: 'Cuisines', preset: 'restaurants', field: 'c_cuisine', geoField: 'cuisine', kind: 'origin', fieldLabel: 'Cuisine',
     total: (n) => plural(n, 'cuisine explored', 'cuisines explored'),
     done: (n) => plural(n, 'restaurant tried', 'restaurants tried'),
     saved: (n) => `${plural(n, 'restaurant', 'restaurants')} saved`,
     empty: 'Choose a Cuisine on restaurants you’ve been to.',
   },
   {
-    id: 'coffee', label: 'Coffee', preset: 'coffee_beans', field: 'c_origin', geoField: 'coffee', fieldLabel: 'Origin',
+    id: 'coffee', label: 'Coffee', preset: 'coffee_beans', field: 'c_origin', geoField: 'coffee', kind: 'origin', fieldLabel: 'Origin',
     total: (n) => plural(n, 'coffee origin explored', 'coffee origins explored'),
     done: (n) => plural(n, 'coffee tried', 'coffees tried'),
     saved: (n) => `${plural(n, 'coffee', 'coffees')} saved`,
     empty: 'Choose the Origin of coffees you’ve tried.',
   },
   {
-    id: 'wines', label: 'Wines', preset: 'wines', field: 'c_region', geoField: 'wine', fieldLabel: 'Region',
+    id: 'wines', label: 'Wines', preset: 'wines', field: 'c_region', geoField: 'wine', kind: 'origin', fieldLabel: 'Region',
     total: (n) => plural(n, 'wine region explored', 'wine regions explored'),
     done: (n) => plural(n, 'wine tried', 'wines tried'),
     saved: (n) => `${plural(n, 'wine', 'wines')} saved`,
     empty: 'Choose the Region of wines you’ve tried.',
   },
+  {
+    id: 'beers', label: 'Beers', preset: 'beers', field: 'c_made_in', geoField: 'product', kind: 'origin', fieldLabel: 'Origin',
+    total: (n) => plural(n, 'beer origin explored', 'beer origins explored'),
+    done: (n) => plural(n, 'beer tried', 'beers tried'),
+    saved: (n) => `${plural(n, 'beer', 'beers')} saved`,
+    empty: 'Choose the Origin of beers you’ve tried (where they were brewed).',
+  },
+  {
+    id: 'drinks', label: 'Drinks', preset: 'drinks', field: 'c_made_in', geoField: 'product', kind: 'origin', fieldLabel: 'Origin or Region',
+    fields: [{ key: 'c_region', geoField: 'wine' }, { key: 'c_made_in', geoField: 'product' }],
+    total: (n) => plural(n, 'drink origin explored', 'drink origins explored'),
+    done: (n) => plural(n, 'drink tried', 'drinks tried'),
+    saved: (n) => `${plural(n, 'drink', 'drinks')} saved`,
+    empty: 'Choose where drinks you’ve tried were made (Origin) or, for wine, its Region.',
+  },
 ];
+
+/** The fields a category reads, in order. */
+export const fieldsOf = (def: GeoCategoryDef) => def.fields ?? [{ key: def.field, geoField: def.geoField }];
 
 export const geoCategoryDef = (id: GeoCategoryId) => GEO_CATEGORIES.find((c) => c.id === id)!;
 
@@ -113,8 +138,11 @@ export type GeoWorldData = Record<GeoCategoryId, GeoWorldCategory>;
 
 /** The one country reader per category, shared with My Passport and Achievements (achievements/normalize). */
 export const COUNTRY_READER: Record<GeoCategoryId, (v: unknown) => string | null> = {
-  travel: travelCountry, cuisines: cuisineCountry, coffee: coffeeOrigin, wines: travelCountry,
+  travel: travelCountry, cuisines: cuisineCountry, coffee: coffeeOrigin, wines: travelCountry, beers: travelCountry, drinks: travelCountry,
 };
+
+/** Categories added in CP26.2 count countries from the places chosen (no badge or Passport rule reads them). */
+const PLACE_COUNTED = new Set<GeoCategoryId>(['beers', 'drinks']);
 const ANY_SOURCE = new Set<Experience['source']>(['list', 'restaurants']);
 
 const MY_RESTAURANTS = 'my-restaurants';
@@ -135,11 +163,14 @@ function buildView(cat: GeoCatalog, def: GeoCategoryDef, inPreset: Experience[],
       let place: GeoPlace | null = null;
       let first: Experience | null = null;
       for (const c of copies) {
-        const p = resolvePlace(cat, c.values[def.field], def.geoField);
-        if (p) { place = p; first = c; break; }
+        for (const f of fieldsOf(def)) {
+          const p = resolvePlace(cat, c.values[f.key], f.geoField);
+          if (p) { place = p; first = c; break; }
+        }
+        if (place) break;
       }
       if (!place || !first) {
-        const anyValue = copies.some((c) => typeof c.values[def.field] === 'string' && (c.values[def.field] as string).trim());
+        const anyValue = copies.some((c) => fieldsOf(def).some((f) => typeof c.values[f.key] === 'string' && (c.values[f.key] as string).trim()));
         if (anyValue) unclear += 1; else missing += 1;
         continue;
       }
@@ -169,7 +200,9 @@ function buildView(cat: GeoCatalog, def: GeoCategoryDef, inPreset: Experience[],
   }
   for (const id of exactAdmin) approxAdmin.delete(id);
   // Countries: exactly My Passport's rule on exactly its records (the caller passes the same sources).
-  const byCountry = countryStats(done, def.field, COUNTRY_READER[def.id], ANY_SOURCE);
+  const byCountry = PLACE_COUNTED.has(def.id)
+    ? placeCountries([...places.values()])
+    : countryStats(done, def.field, COUNTRY_READER[def.id], ANY_SOURCE);
   let count = completed.length;
   let regions = 0;
   if (def.id === 'travel') {
@@ -183,6 +216,18 @@ function buildView(cat: GeoCatalog, def: GeoCategoryDef, inPreset: Experience[],
     countries: [...countries], admin: [...admin], approxAdmin: [...approxAdmin],
     approximate: completed.filter(isApproximate), unshaded: completed.filter((p) => p.noBoundary),
   };
+}
+
+/** CP26.2 categories: the countries of the places completed (a multi-country region is never a country). */
+function placeCountries(places: GeoWorldPlace[]): { found: string[]; regional: number } {
+  const found = new Set<string>();
+  let regional = 0;
+  for (const wp of places) {
+    if (!wp.completed.length) continue;
+    if (wp.place.kind === 'group' || !wp.place.country) regional += wp.completed.length;
+    else found.add(wp.place.country);
+  }
+  return { found: [...found].sort(), regional };
 }
 
 /** A wine or coffee region shaded through the subdivisions that contain it (Bordeaux as Gironde). */
@@ -220,11 +265,78 @@ export function computeGeoWorld(data: AchievementData, cat: GeoCatalog): GeoWorl
     return { id: def.id, available: true, all: buildView(cat, def, inPreset, copiesOf), lists, unsupported };
   };
 
+  return Object.fromEntries(GEO_CATEGORIES.map((def) => [def.id, build(def)])) as GeoWorldData;
+}
+
+/** CP26.2: one category's contribution to a place in a combined view. */
+export interface GeoWorldPart {
+  def: GeoCategoryDef;
+  completed: WorldEntry[];
+  saved: WorldEntry[];
+}
+
+/** CP26.2: a place in a combined view: the place, and each selected category's things there. */
+export interface GeoCombinedPlace extends GeoWorldPlace {
+  parts: GeoWorldPart[];
+}
+
+/** CP26.2: several categories on one globe - each counted on its own, visits and origins kept apart. */
+export interface GeoCombinedView {
+  /** The views combined, in category order, each with its own count. */
+  parts: { def: GeoCategoryDef; view: GeoWorldView }[];
+  places: Map<string, GeoCombinedPlace>;
+  /** Shading for places visited (Travel) and for origins, each its own layer. */
+  visit: GeoLayer;
+  origin: GeoLayer;
+  /** Approximate areas (hatched) across both layers. */
+  approxAdmin: number[];
+  approximate: GeoPlace[];
+  unshaded: GeoPlace[];
+  completed: GeoPlace[];
+}
+
+export interface GeoLayer {
+  countries: string[];
+  admin: number[];
+}
+
+/**
+ * Combine the selected categories into one view of the globe. Nothing is added up: each part keeps its own
+ * count, and a place shows which categories are behind it. Places visited and places things come from are
+ * separate layers (the globe draws them in different colours), so a Japanese restaurant never reads as a
+ * visit to Japan. Each view is the category's own - shading, approximation and per-place details are
+ * exactly what that category alone shows.
+ */
+export function combineGeoViews(parts: { def: GeoCategoryDef; view: GeoWorldView }[]): GeoCombinedView {
+  const places = new Map<string, GeoCombinedPlace>();
+  const layer = { visit: { countries: new Set<string>(), admin: new Set<number>() }, origin: { countries: new Set<string>(), admin: new Set<number>() } };
+  const approx = new Set<number>();
+  const exact = new Set<number>();
+  for (const { def, view } of parts) {
+    for (const [id, wp] of view.places) {
+      const existing = places.get(id) ?? { place: wp.place, completed: [], saved: [], parts: [] };
+      existing.completed = [...existing.completed, ...wp.completed];
+      existing.saved = [...existing.saved, ...wp.saved];
+      existing.parts = [...existing.parts, { def, completed: wp.completed, saved: wp.saved }];
+      places.set(id, existing);
+    }
+    const l = layer[def.kind];
+    for (const a3 of view.countries) l.countries.add(a3);
+    for (const id of view.admin) l.admin.add(id);
+    for (const id of view.approxAdmin) approx.add(id);
+    for (const id of view.admin) if (!view.approxAdmin.includes(id)) exact.add(id);
+  }
+  for (const id of exact) approx.delete(id);
+  const uniq = (xs: GeoPlace[]) => [...new Map(xs.map((p) => [p.id, p])).values()];
   return {
-    travel: build(GEO_CATEGORIES[0]),
-    cuisines: build(GEO_CATEGORIES[1]),
-    coffee: build(GEO_CATEGORIES[2]),
-    wines: build(GEO_CATEGORIES[3]),
+    parts,
+    places,
+    visit: { countries: [...layer.visit.countries], admin: [...layer.visit.admin] },
+    origin: { countries: [...layer.origin.countries], admin: [...layer.origin.admin] },
+    approxAdmin: [...approx],
+    approximate: uniq(parts.flatMap((p) => p.view.approximate)),
+    unshaded: uniq(parts.flatMap((p) => p.view.unshaded)),
+    completed: uniq(parts.flatMap((p) => p.view.completed)),
   };
 }
 
@@ -232,12 +344,12 @@ export function computeGeoWorld(data: AchievementData, cat: GeoCatalog): GeoWorl
  * The place a tap on the globe refers to in a view: the most specific place shown there that covers the
  * point (Tuscany before Italy before the Mediterranean), or null.
  */
-export function placeAt(view: GeoWorldView, a3: string | null, admin: number): GeoWorldPlace | null {
+export function placeAt<T extends GeoWorldPlace>(view: { places: Map<string, T> }, a3: string | null, admin: number): T | null {
   const hits = [...view.places.values()].filter(({ place }) =>
     (admin > 0 && place.admin.includes(admin)) || (!!a3 && place.countries.includes(a3)));
   if (!hits.length) return null;
   // What's highlighted there first (completed), then the most specific: a region, a country, a multi-country region.
   const rank = (p: GeoPlace) => (p.admin.length ? 0 : p.kind === 'country' ? 1 : 2);
-  const done = (w: GeoWorldPlace) => (w.completed.length ? 0 : 1);
+  const done = (w: T) => (w.completed.length ? 0 : 1);
   return hits.sort((x, y) => done(x) - done(y) || rank(x.place) - rank(y.place) || x.place.px - y.place.px)[0];
 }

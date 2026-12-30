@@ -371,7 +371,7 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
         <div className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-muted" aria-hidden />
 
         {step === 'input' && (
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4" data-testid="import-input">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pb-4" data-testid="import-input">
             <SheetTitle className="type-title">Import a list</SheetTitle>
             <SheetDescription>{isGoogle ? 'Bring your saved places from Google Maps into Afiyeat.' : 'Already have a list in Apple Notes? Bring it into Afiyeat.'}</SheetDescription>
             {/* CP27: where the list comes from. */}
@@ -422,7 +422,7 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
               <SheetTitle className="type-title">Choose lists</SheetTitle>
             </div>
             <SheetDescription>{google.lists.length} saved lists found. Choose which to review; you can pick single places next.</SheetDescription>
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-3 pt-2">
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pb-3 pt-2">
               {google.notices.map((n) => <p key={n} className="rounded-xl bg-[hsl(var(--warning-surface))] px-3 py-2 text-xs">{n}</p>)}
               <div className="flex gap-2">
                 <Button variant="secondary" size="sm" className="h-11" onClick={() => setChosenLists(new Set(google.lists.filter((l) => l.places.length).map((l) => l.key)))}>Select all</Button>
@@ -464,7 +464,7 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
               <SheetTitle className="type-title">Review {rows.length} {isGoogle ? (rows.length === 1 ? 'place' : 'places') : rows.length === 1 ? 'line' : 'lines'}</SheetTitle>
             </div>
             <SheetDescription className="sr-only">Choose a list type and destination, check the items, then import.</SheetDescription>
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-3 pt-2">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pb-3 pt-2">
               {isGoogle && google?.lists.length === 1 && google.notices.map((n) => <p key={n} className="rounded-xl bg-[hsl(var(--warning-surface))] px-3 py-2 text-xs">{n}</p>)}
               {(parsed.overflow > 0 || parsed.truncated) && (
                 <p className="rounded-xl bg-[hsl(var(--warning-surface))] px-3 py-2 text-xs">
@@ -740,7 +740,7 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
         )}
 
         {step === 'result' && run && summary && (
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4" data-testid="import-result">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pb-4" data-testid="import-result">
             <SheetTitle className="type-title">
               {listFailed ? 'The list couldn’t be created' : summary.failed || summary.pending ? 'Import incomplete' : 'Import complete'}
             </SheetTitle>
@@ -779,7 +779,7 @@ export function ImportListSheet({ open, onOpenChange, initialSource = 'notes' }:
               <p className="text-xs text-muted-foreground">Places already in the list were left as they are: their notes, details and statuses weren’t changed.</p>
             )}
             {summary.failed > 0 && (
-              <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl border p-2 text-sm">
+              <ul className="max-h-40 space-y-1 overflow-y-auto overscroll-contain rounded-xl border p-2 text-sm">
                 {run.jobs.filter((j) => j.outcome === 'failed').map((j) => (
                   <li key={j.key} className="flex items-center gap-1.5"><TriangleAlert className="h-3.5 w-3.5 shrink-0 text-destructive" /><span className="truncate">{j.name}</span></li>
                 ))}

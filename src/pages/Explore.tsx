@@ -647,7 +647,7 @@ export default function Explore() {
           </div>
 
           {isMap && resultsView === 'list' && (
-            <div className="absolute inset-0 overflow-y-auto">
+            <div className="absolute inset-0 overflow-y-auto overscroll-contain">
               <div className="container space-y-2 px-4 pb-6 sm:px-6 lg:px-8">
                 <div className="sticky top-0 z-10 flex items-center justify-between bg-background py-2">
                   <p className="text-sm text-muted-foreground">
@@ -692,7 +692,7 @@ export default function Explore() {
           )}
 
           {!isMap && (
-            <div className="absolute inset-0 overflow-y-auto">
+            <div className="absolute inset-0 overflow-y-auto overscroll-contain">
               <div className="container px-4 pt-1 sm:px-6 lg:px-8">
                 <ListDiscovery filter={filter} query={query} saved={savedEntries} savedLoading={saved.isLoading}
                   savedFailed={savedFailed} onRetrySaved={() => void saved.refetch()} onQuickSave={(q) => { setQuickFilterId(filter.id); setQuickItem(q); }} />

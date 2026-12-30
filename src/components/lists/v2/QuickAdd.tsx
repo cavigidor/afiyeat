@@ -160,7 +160,7 @@ export function QuickAddSheet({ open, onOpenChange, list, types, statuses, statu
           </div>
 
           {types.length > 0 && (
-            <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar" aria-label="Categories">
+            <div className="-mx-4 mt-3 flex gap-2 scroll-x px-4 pb-1" aria-label="Categories">
               {types.map((t) => (
                 <Chip key={t.id} active={typeIds.includes(t.id)} onClick={() => toggleType(t.id)} className="h-11">
                   {t.icon && <span className="mr-1.5" aria-hidden>{t.icon}</span>}{t.name}

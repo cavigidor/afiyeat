@@ -19,6 +19,9 @@ import type { FieldDef } from '@/lib/presetFields';
 import { CUISINE_MAX } from '@/lib/restaurantDetails';
 import { GEO_KEY_BY_PRESET } from './classify';
 
+/** CP26.2: presets whose place is only ever chosen by the person (never suggested): Beers' Origin. */
+export const GEO_CHOOSE_ONLY_KEY: Record<string, string> = { beers: 'c_made_in' };
+
 export type GeoTarget =
   | { kind: 'restaurant'; restaurantId: string }
   | { kind: 'item'; listId: string; itemId: string; key: string };
@@ -27,7 +30,7 @@ export type GeoTarget =
 export async function geoTargetFor(dest: { kind: 'restaurants' } | { kind: 'custom'; listId: string; listIcon: string | null }, id: string, restaurantPreset?: string): Promise<GeoTarget | null> {
   if (dest.kind === 'restaurants') return restaurantPreset === 'restaurants' ? { kind: 'restaurant', restaurantId: id } : null;
   const preset = presetForIcon(dest.listIcon)?.key ?? null;
-  const key = preset ? GEO_KEY_BY_PRESET[preset] : undefined;
+  const key = preset ? GEO_KEY_BY_PRESET[preset] ?? GEO_CHOOSE_ONLY_KEY[preset] : undefined;
   if (!key) return null;
   try {
     const state = await fetchListFields(dest.listId);

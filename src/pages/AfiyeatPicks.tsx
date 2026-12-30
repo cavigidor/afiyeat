@@ -114,27 +114,30 @@ export function AfiyeatPicksPage() {
         {isGuest && <GuestBrowseBar />}
 
         {presets.length > 1 && (
-          <div ref={typePills} role="tablist" aria-label="Afiyeat Picks by type" data-motion-chips="" className="rail gap-2 -mx-4 px-4 sm:mx-0 sm:px-0">
-            {[null, ...presets].map((key) => {
-              const p = key ? presetByKey(key) : null;
-              const active = (preset ?? null) === key;
-              return (
-                <button
-                  key={key ?? 'all'}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setPreset(key)}
-                  className={cn(
-                    "relative flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[0.9375rem] font-medium active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']",
-                    active ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground hover:bg-accent',
-                  )}
-                >
-                  {p && <span aria-hidden>{p.icon}</span>}
-                  {p?.label ?? 'All'}
-                </button>
-              );
-            })}
+          <div>
+            {/* Plain wrapper: the row's halo-room margins combine with the spacing around it instead of being overridden by it (no layout shift). */}
+            <div ref={typePills} role="tablist" aria-label="Afiyeat Picks by type" data-motion-chips="" className="rail gap-2 -mx-4 -my-0.5 px-4 py-0.5 sm:mx-0 sm:px-0">
+              {[null, ...presets].map((key) => {
+                const p = key ? presetByKey(key) : null;
+                const active = (preset ?? null) === key;
+                return (
+                  <button
+                    key={key ?? 'all'}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setPreset(key)}
+                    className={cn(
+                      "relative flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[0.9375rem] font-medium active-press after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-['']",
+                      active ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground hover:bg-accent',
+                    )}
+                  >
+                    {p && <span aria-hidden>{p.icon}</span>}
+                    {p?.label ?? 'All'}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 

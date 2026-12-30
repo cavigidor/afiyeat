@@ -20,6 +20,7 @@ const FIELD_HINT: Record<GeoField, string> = {
   coffee: 'Where the beans were grown - not where they were roasted.',
   wine: 'Where the wine was made.',
   travel: 'The country, state, province or region you went to.',
+  product: 'Where it was made or brewed - not where you bought or drank it.',
 };
 
 export interface GeoSelectProps {
@@ -120,6 +121,17 @@ export function GeoSelect({ id, label, field, value, onChange, suggestFor, maxLe
   );
 }
 
+
+/**
+ * CP26.2: the place picker on its own, without the field (Quick Save opens it straight after a save).
+ * Same search, browsing and countries/states/provinces/regions as the field.
+ */
+export function GeoPicker({ open, onOpenChange, label, field, suggestion = null, onPick }: {
+  open: boolean; onOpenChange: (o: boolean) => void; label: string; field: GeoField; suggestion?: GeoSuggestion | null; onPick: (value: string) => void;
+}) {
+  const cat = useGeoCatalog();
+  return <GeoPickerSheet open={open} onOpenChange={onOpenChange} title={label} field={field} cat={cat} value="" suggestion={suggestion} maxLength={200} onPick={onPick} />;
+}
 
 function secondary(p: GeoPlace): string {
   if (p.kind === 'country') return 'Country';

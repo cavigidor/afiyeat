@@ -49,7 +49,7 @@ export function GoogleMapsExportDialog<T extends DocumentItem>({ source, items, 
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[86dvh] w-[calc(100%-24px)] overflow-y-auto rounded-2xl p-4 sm:p-6" data-testid="google-export">
+      <DialogContent className="max-h-[86dvh] w-[calc(100%-24px)] overflow-y-auto overscroll-contain rounded-2xl p-4 sm:p-6" data-testid="google-export">
         <DialogHeader>
           <DialogTitle>Open in Google Maps</DialogTitle>
           <DialogDescription>{items.length} selected from {source.name}</DialogDescription>

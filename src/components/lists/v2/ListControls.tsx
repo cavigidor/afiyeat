@@ -39,12 +39,15 @@ export function StatusSegments({ segments, value, onChange }: { segments: Segmen
     );
   }
   return (
-    <div ref={pills} role="tablist" aria-label="Status" data-motion-chips="" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar">
-      {segments.map((s) => (
-        <Chip key={s.id} active={s.id === value} onClick={() => onChange(s.id)} role="tab" ariaLabel={s.count === null ? s.label : `${s.label}, ${s.count}`}>
-          {s.label} {s.count !== null && <span className="ml-1 tabular-nums opacity-70">{s.count}</span>}
-        </Chip>
-      ))}
+    <div>
+      {/* Plain wrapper: the row's halo-room margins combine with the spacing around it instead of being overridden by it (no layout shift). */}
+      <div ref={pills} role="tablist" aria-label="Status" data-motion-chips="" className="-mx-4 -mt-0.5 flex gap-2 scroll-x px-4 pb-1 pt-0.5">
+        {segments.map((s) => (
+          <Chip key={s.id} active={s.id === value} onClick={() => onChange(s.id)} role="tab" ariaLabel={s.count === null ? s.label : `${s.label}, ${s.count}`}>
+            {s.label} {s.count !== null && <span className="ml-1 tabular-nums opacity-70">{s.count}</span>}
+          </Chip>
+        ))}
+      </div>
     </div>
   );
 }
@@ -70,15 +73,18 @@ export interface CategoryChip { id: string; label: string; icon?: string | null 
 export function CategoryChips({ chips, value, onChange, trailing }: { chips: CategoryChip[]; value: string | null; onChange: (id: string | null) => void; trailing?: React.ReactNode }) {
   const pills = useSelectionMotion<HTMLDivElement>();
   return (
-    <div ref={pills} data-motion-chips="" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar" aria-label="Filter by category">
-      <Chip active={value === null} onClick={() => onChange(null)}>All</Chip>
-      {chips.map((c) => (
-        <Chip key={c.id} active={value === c.id} onClick={() => onChange(value === c.id ? null : c.id)}>
-          {c.icon && <span className="mr-1.5" aria-hidden>{c.icon}</span>}
-          {c.label}
-        </Chip>
-      ))}
-      {trailing}
+    <div>
+      {/* Plain wrapper: the row's halo-room margins combine with the spacing around it instead of being overridden by it (no layout shift). */}
+      <div ref={pills} data-motion-chips="" className="-mx-4 -mt-0.5 flex gap-2 scroll-x px-4 pb-1 pt-0.5" aria-label="Filter by category">
+        <Chip active={value === null} onClick={() => onChange(null)}>All</Chip>
+        {chips.map((c) => (
+          <Chip key={c.id} active={value === c.id} onClick={() => onChange(value === c.id ? null : c.id)}>
+            {c.icon && <span className="mr-1.5" aria-hidden>{c.icon}</span>}
+            {c.label}
+          </Chip>
+        ))}
+        {trailing}
+      </div>
     </div>
   );
 }

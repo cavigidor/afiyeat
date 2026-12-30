@@ -242,7 +242,12 @@ All colors MUST be HSL.
   }
 
   #root {
+    /* Clip sideways overflow without making #root a scroll container of its own: overflow-x hidden
+       alone turns overflow-y into auto, adding a nested vertical scroller between the page and every
+       screen. clip (iOS 16+) doesn't; on iOS 15 the fallback stays, kept from chaining or bouncing. */
     overflow-x: hidden;
+    overflow-x: clip;
+    overscroll-behavior-y: none;
     width: 100%;
   }
 
@@ -338,6 +343,10 @@ All colors MUST be HSL.
   .rail {
     display: flex;
     overflow-x: auto;
+    /* Sideways only: never a vertical scroller of its own (an overflowing tap halo, a focus ring or a
+       press animation could otherwise let it scroll or rubber-band vertically on iPhone), so a vertical
+       swipe that starts on it moves the page or sheet behind it instead. */
+    overflow-y: hidden;
     overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory;
     -webkit-overflow-scrolling: touch;
@@ -425,6 +434,20 @@ All colors MUST be HSL.
 }
 
 @layer utilities {
+  /* Sideways-scrolling rows (chips, thumbnails): sideways only, like .rail without snapping. A vertical
+     swipe goes to the page or sheet behind; a hard swipe at either end never turns into a back-swipe or
+     scrolls a parent. Use this (or .rail) for every horizontal row - never bare overflow-x-auto, which
+     also makes the row a vertical scroller (tests/scrollAxis.test.ts). */
+  .scroll-x {
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .scroll-x::-webkit-scrollbar {
+    display: none;
+  }
   /* Sideways-scrolling chip rows: scrollable by touch, no visible bar. */
   .no-scrollbar {
     scrollbar-width: none;

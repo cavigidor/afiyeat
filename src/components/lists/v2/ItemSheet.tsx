@@ -145,7 +145,7 @@ export function ItemSheet({ item: current, list, types, statuses, onClose, onEdi
         onAnimationEnd={(e) => { if (e.target === e.currentTarget && !current) setExit(null); }} className="max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-3xl px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:max-w-lg">
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-muted" aria-hidden />
         {photos.length > 0 && (
-          <div className="-mx-4 mb-3 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 no-scrollbar">
+          <div className="-mx-4 mb-3 flex snap-x snap-mandatory gap-2 scroll-x px-4">
             {photos.map((p, i) => (
               <span key={p.id} className={cn('block aspect-[4/3] shrink-0 snap-center overflow-hidden rounded-2xl bg-muted', photos.length > 1 ? 'w-[85%]' : 'w-full')}>
                 {signedUrls[i] && <FadeImg src={signedUrls[i]!} alt="" className="h-full w-full object-cover" />}

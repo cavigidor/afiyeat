@@ -270,7 +270,7 @@ function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, item
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) dismiss(); }}>
-      <DialogContent className="max-h-[86dvh] w-[calc(100%-24px)] overflow-y-auto rounded-2xl p-4 sm:p-6" onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
+      <DialogContent className="max-h-[86dvh] w-[calc(100%-24px)] overflow-y-auto overscroll-contain rounded-2xl p-4 sm:p-6" onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{review && destinationAvailable
@@ -294,7 +294,7 @@ function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, item
                 onChange={(event) => { setCopied(false); setManualCopy(null); setOptions({ ...options, [key]: event.target.checked }); }} />{label}
             </label>)}
           </fieldset>}
-          <section aria-label="Document preview" className="max-h-64 overflow-y-auto rounded-xl border bg-muted/30 p-3">
+          <section aria-label="Document preview" className="max-h-64 overflow-y-auto overscroll-contain rounded-xl border bg-muted/30 p-3">
             <h3 className="break-words font-semibold">{document.title}</h3><p className="type-meta">{document.count}</p>
             <ol className="ml-5 mt-2 list-decimal space-y-1 text-sm">
               {document.lines.map((item) => <li key={item.id} className="break-words">{item.name}
@@ -320,7 +320,7 @@ function BulkActionDialog<T extends DocumentItem>({ action, source, viewer, item
           <p className="type-meta">{review.selection.ids.length} items · {presetForIcon(review.plan.icon)?.label ?? 'Same list type'}. Existing completion status is preserved without recording a new visit.</p>
           {!!missingItems && <p className="text-sm">{missingItems} selected items are unavailable. {action === 'create' ? 'Update your selection before creating this list.' : 'Only the available items can be added.'}</p>}
           {!!missingStatuses && <p className="text-sm">{missingStatuses} items have no compatible status and will be skipped unless they are already present.</p>}
-          <ol className="max-h-52 list-decimal overflow-y-auto rounded-xl border py-2 pl-8 pr-3 text-sm">
+          <ol className="max-h-52 list-decimal overflow-y-auto overscroll-contain rounded-xl border py-2 pl-8 pr-3 text-sm">
             {review.plan.items.map((item) => <li key={item.id} className="break-words py-0.5">
               {item.name}
               <p className="type-meta">

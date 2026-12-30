@@ -44,12 +44,30 @@ export function AchievementWatcher() {
   useEffect(() => {
     if (!userId || !data) return;
     const fresh = reconcileUnlocks(userId, data.badges);
-    if (fresh.length) setQueue((q) => [...q, ...fresh.map((u) => ({ ...u, userId }))]);
+    if (!fresh.length) return;
+    // A badge that climbs again before its celebration is dismissed shows its newest tier only.
+    setQueue((q) => {
+      const next = q.filter((u) => u.userId !== userId || !fresh.some((f) => f.badgeId === u.badgeId));
+      return [...next, ...fresh.map((u) => ({ ...u, userId }))];
+    });
   }, [userId, data]);
 
-  const dismiss = useCallback(() => setQueue((q) => (userId ? q.filter((u, i) => i !== q.findIndex((x) => x.userId === userId)) : [])), [userId]);
-  const current = userId ? queue.find((u) => u.userId === userId) : undefined;
-  const badge = current ? badgeById(current.badgeId) : null;
-  if (!current || !badge) return null;
-  return <UnlockCelebration key={`${current.badgeId}-${current.tier}`} badge={badge} tier={current.tier} onDismiss={dismiss} />;
+  // Everything earned for this account and not yet dismissed is shown as one celebration (the first badge,
+  // then "and N more"). Dismissing removes exactly the unlocks that were on screen, by identity, so a
+  // repeated or late dismiss can never skip an unlock that arrived afterwards and was never seen.
+  const shown = userId ? queue.filter((u) => u.userId === userId) : [];
+  const shownKeys = shown.map(unlockKey).join('|');
+  const dismiss = useCallback(() => {
+    const keys = new Set(shownKeys.split('|'));
+    setQueue((q) => q.filter((u) => u.userId !== userId || !keys.has(unlockKey(u))));
+  }, [shownKeys, userId]);
+  const items = shown.flatMap((u) => {
+    const b = badgeById(u.badgeId);
+    return b ? [{ badge: b, tier: u.tier, key: unlockKey(u) }] : [];
+  });
+  if (!items.length) return null;
+  const [first, ...more] = items;
+  return <UnlockCelebration key={first.key} badge={first.badge} tier={first.tier} more={more} onDismiss={dismiss} />;
 }
+
+const unlockKey = (u: Unlock) => `${u.badgeId}-${u.tier}`;
