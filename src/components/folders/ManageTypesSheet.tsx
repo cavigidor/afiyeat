@@ -49,7 +49,7 @@ export function ManageTypesSheet({ open, onOpenChange, folders, onFoldersChange 
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-2xl" showCloseButton={false}>
+      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl" showCloseButton={false}>
         <SheetHeader className="text-left">
           <div className="flex items-center justify-between">
             <SheetTitle>Edit Types</SheetTitle>
@@ -137,7 +137,7 @@ export function ManageTypesSheet({ open, onOpenChange, folders, onFoldersChange 
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8"
+                    
                     onClick={() => moveFolder(folder.id, 'up')}
                     disabled={index === 0}
                     aria-label="Move up"
@@ -147,7 +147,7 @@ export function ManageTypesSheet({ open, onOpenChange, folders, onFoldersChange 
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8"
+                    
                     onClick={() => moveFolder(folder.id, 'down')}
                     disabled={index === sortedFolders.length - 1}
                     aria-label="Move down"
@@ -157,7 +157,7 @@ export function ManageTypesSheet({ open, onOpenChange, folders, onFoldersChange 
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8"
+                    
                     onClick={() => startEditing(folder)}
                     aria-label="Edit type"
                   >
@@ -166,7 +166,7 @@ export function ManageTypesSheet({ open, onOpenChange, folders, onFoldersChange 
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 text-destructive hover:text-destructive"
+                    className="text-destructive hover:text-destructive"
                     onClick={() => handleDeleteFolder(folder.id)}
                     aria-label="Delete type"
                   >

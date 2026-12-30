@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as z from 'zod';
+import { signInSchema, signUpSchema, resetPasswordSchema, type SignInValues, type SignUpValues, type ResetPasswordValues } from '@/lib/formValidation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -25,42 +25,14 @@ import { supabase } from '@/integrations/supabase/client';
 import { getEdgeFunctionErrorMessage } from '@/lib/edgeFunctionError';
 import logo from '@/assets/logo.png';
 import { Seo } from '@/components/Seo';
-import { postAuthDestination } from '@/lib/passport';
+import { clearReturnTo, peekReturnTo, postAuthDestination } from '@/lib/passport';
+import { clearGuestIntent, GUEST_HOME } from '@/lib/guest';
 import { Spinner } from '@/components/ui/spinner';
 import { errorMessage } from '@/lib/utils';
-
-const signInSchema = z.object({
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-});
-
-const resetPasswordSchema = z.object({
-  code: z.string().length(6, 'Enter the 6-digit code'),
-  newPassword: z.string().min(6, 'Password must be at least 6 characters'),
-  confirmNewPassword: z.string(),
-}).refine((data) => data.newPassword === data.confirmNewPassword, {
-  message: "Passwords don't match",
-  path: ['confirmNewPassword'],
-});
-type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;
-
-const signUpSchema = z.object({
-  username: z.string().min(3, 'Username must be at least 3 characters').max(20),
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-  confirmPassword: z.string(),
-  // App Store guideline 1.2: users of an app with user-generated content
-  // must agree to terms that rule out objectionable content and abuse.
-  acceptTerms: z.boolean().refine((v) => v, {
-    message: 'Please agree to the Terms and Privacy Policy to continue',
-  }),
-}).refine((data) => data.password === data.confirmPassword, {
-  message: "Passwords don't match",
-  path: ['confirmPassword'],
-});
-
-type SignInValues = z.infer<typeof signInSchema>;
-type SignUpValues = z.infer<typeof signUpSchema>;
+import { SocialSignInButtons } from '@/components/auth/SocialSignInButtons';
+import { useSocialProviders } from '@/lib/socialAuth/providers';
+import { signInWithProvider } from '@/lib/socialAuth/socialAuth';
+import { useAuthTypography } from '@/design/useAuthTypography';
 
 interface PendingSignUp {
   email: string;
@@ -69,6 +41,7 @@ interface PendingSignUp {
 }
 
 export default function Auth() {
+  useAuthTypography(); // CP16: sign-in/sign-up keep Poppins
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
@@ -78,6 +51,11 @@ export default function Auth() {
   );
   const [showOTPVerification, setShowOTPVerification] = useState(false);
   const [pendingSignUp, setPendingSignUp] = useState<PendingSignUp | null>(null);
+  // Sign in with Apple / Continue with Google. Only providers switched on
+  // in the backend are listed, so this is empty until they're set up.
+  // Success needs no handling here: the user effect below moves on, and a
+  // brand-new account is sent through AccountSetupGate first.
+  const socialProviders = useSocialProviders();
 
   useEffect(() => {
     if (user) {
@@ -326,6 +304,14 @@ export default function Auth() {
     }
   };
 
+  // CP17: cancelling sign-in forgets the action that led here and returns to the page they came from.
+  const continueBrowsing = () => {
+    clearGuestIntent();
+    const back = peekReturnTo();
+    clearReturnTo();
+    navigate(back && !back.startsWith('/auth') ? back : GUEST_HOME, { replace: true });
+  };
+
   const handleBackToSignUp = () => {
     setShowOTPVerification(false);
     setPendingSignUp(null);
@@ -333,7 +319,7 @@ export default function Auth() {
 
   if (showOTPVerification && pendingSignUp) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-accent/20 to-background p-4">
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
           <div className="flex justify-center mb-4">
@@ -356,10 +342,10 @@ export default function Auth() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-accent/20 to-background p-4">
+    <main className="min-h-screen flex flex-col items-center justify-center gap-2 bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
       <Seo
         title="Sign In or Sign Up | Afiyeat"
-        description="Sign in or create your free Afiyeat account to track restaurants, save places you've been, and share recipes with friends."
+        description="Sign in or create your free Afiyeat account to keep track of what you love and discover new favorites."
         path="/auth"
       />
       <Card className="w-full max-w-md">
@@ -370,16 +356,13 @@ export default function Auth() {
           <CardTitle className="text-2xl">
             <h1 className="text-2xl font-semibold leading-none">Welcome to Afiyeat</h1>
           </CardTitle>
-          <CardDescription>
-            Track your favorite restaurants and discover new ones with friends
-          </CardDescription>
+          <CardDescription>Discover new favorites. Keep track of what you love.</CardDescription>
         </CardHeader>
         <CardContent>
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid w-full grid-cols-3">
+            <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="signin">Sign In</TabsTrigger>
               <TabsTrigger value="signup">Sign Up</TabsTrigger>
-              <TabsTrigger value="about">About</TabsTrigger>
             </TabsList>
 
             <TabsContent value="signin" className="mt-6">
@@ -480,7 +463,13 @@ export default function Auth() {
                 )
               ) : (
               <Form {...signInForm}>
-                <form onSubmit={signInForm.handleSubmit(handleSignIn)} className="space-y-4">
+                <SocialSignInButtons
+                  mode="signin"
+                  providers={socialProviders}
+                  onSignIn={signInWithProvider}
+                  disabled={loading}
+                />
+                <form onSubmit={signInForm.handleSubmit(handleSignIn)} className={socialProviders.length ? 'space-y-4 mt-4' : 'space-y-4'}>
                   <FormField
                     control={signInForm.control}
                     name="email"
@@ -528,7 +517,13 @@ export default function Auth() {
 
             <TabsContent value="signup" className="mt-6">
               <Form {...signUpForm}>
-                <form onSubmit={signUpForm.handleSubmit(handleSignUpSubmit)} className="space-y-4">
+                <SocialSignInButtons
+                  mode="signup"
+                  providers={socialProviders}
+                  onSignIn={signInWithProvider}
+                  disabled={loading}
+                />
+                <form onSubmit={signUpForm.handleSubmit(handleSignUpSubmit)} className={socialProviders.length ? 'space-y-4 mt-4' : 'space-y-4'}>
                   <FormField
                     control={signUpForm.control}
                     name="username"
@@ -536,7 +531,7 @@ export default function Auth() {
                       <FormItem>
                         <FormLabel>Username</FormLabel>
                         <FormControl>
-                          <Input placeholder="foodlover123" {...field} />
+                          <Input placeholder="yourname" {...field} />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -615,40 +610,13 @@ export default function Auth() {
               </Form>
             </TabsContent>
 
-            <TabsContent value="about" className="mt-6">
-              <div className="space-y-4 text-sm text-muted-foreground max-h-[400px] overflow-y-auto pr-2">
-                <p className="text-foreground font-medium">
-                  In Turkish, there is a beautiful phrase often shared at the beginning or end of a meal: <span className="italic">"Afiyet olsun."</span> While it is the Turkish equivalent of bon appétit, its literal meaning is much deeper. It translates to "may it be health." It is a wish that the food you consume brings you not just pleasure, but wellness and vitality. That spirit of health, joy, and connection is the heartbeat of this platform.
-                </p>
-
-                <div>
-                  <h4 className="font-semibold text-foreground mb-2">Why I Built This</h4>
-                  <p>
-                    Afiyeat was born out of my own love and hate relationship with dining out. Like many food lovers, I am incredibly indecisive when it comes to choosing where to eat. I would find myself scrolling endlessly through generic reviews, never quite sure what I was in the mood for or if a place was actually worth the trip.
-                  </p>
-                  <p className="mt-2">
-                    I wanted a place where I could keep track of my own food journey visually. I wanted a digital scrapbook of the flavors I have discovered and the places I want to go. More than that, I wanted a way to see what my friends actually like. There is no better recommendation than one from someone you trust, and having a visual dashboard of their favorites makes those "where should we eat?" decisions a whole lot easier.
-                  </p>
-                </div>
-
-                <div>
-                  <h4 className="font-semibold text-foreground mb-2">More Than Just Restaurants</h4>
-                  <p>
-                    Food is not just about going out. It is about what we create in our own kitchens. I added the Recipe Section because I have always loved the process of trying new things, making my own culinary creations, and sharing them with a community.
-                  </p>
-                  <p className="mt-2">
-                    Whether you are here to document your favorite local hidden gems or to learn a new dish from someone else's kitchen, Afiyeat is a space for us to learn from each other. It is a community built for the curious, the indecisive, and the hungry.
-                  </p>
-                </div>
-
-                <p className="text-foreground font-medium italic text-center pt-2">
-                  So, dive in, explore, and as they say in Turkey: Afiyet olsun!
-                </p>
-              </div>
-            </TabsContent>
           </Tabs>
         </CardContent>
       </Card>
+      {/* CP17: leave without signing in - back to what they were browsing (or Afiyeat Picks). */}
+      <Button variant="ghost" className="text-primary" onClick={continueBrowsing}>
+        Continue browsing
+      </Button>
     </main>
   );
 }

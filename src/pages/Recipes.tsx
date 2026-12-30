@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Plus, Search, ChefHat, ScanLine } from 'lucide-react';
 import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
+import { QueryBoundary, RowsSkeleton } from '@/components/loading/LoadStates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -88,7 +90,16 @@ async function fetchRecipesFor(userId: string, activeTab: string): Promise<Recip
   return recipesWithProfiles;
 }
 
-export default function Recipes() {
+interface RecipesProps {
+  /**
+   * Rendered inside another screen (Explore -> Food -> Recipes) rather
+   * than as a page of its own: no page container, and the heading is left
+   * to the host screen (kept for screen readers).
+   */
+  embedded?: boolean;
+}
+
+export default function Recipes({ embedded = false }: RecipesProps) {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -163,14 +174,12 @@ export default function Recipes() {
     }
   }, [user, authLoading, navigate]);
 
-  const {
-    data: recipes = [],
-    isLoading: loading,
-  } = useQuery({
+  const recipesQuery = useQuery({
     queryKey: ['recipes', user?.id, activeTab],
     queryFn: () => fetchRecipesFor(user!.id, activeTab),
     enabled: !!user,
   });
+  const recipes = recipesQuery.data ?? [];
 
   const invalidateRecipes = () =>
     queryClient.invalidateQueries({ queryKey: ['recipes', user?.id] });
@@ -212,21 +221,17 @@ export default function Recipes() {
       }
     });
 
-  if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
+  const Root = embedded ? 'div' : 'main';
 
   return (
     <>
-      <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8">
+      <Root className={embedded ? undefined : 'container py-4 sm:py-8 px-4 sm:px-6 lg:px-8'}>
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6">
-          <h1 className="text-2xl sm:text-3xl font-bold">Recipes</h1>
-          <div className="flex items-center gap-3 w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-64">
+          <h1 className={embedded ? 'sr-only' : 'type-page-title'}>Recipes</h1>
+          {/* On phones the search gets its own row - three controls side by
+              side squeezed the field down to just its icon. */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+            <div className="relative basis-full sm:basis-auto flex-1 sm:w-64">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Search recipes, ingredients..."
@@ -235,7 +240,7 @@ export default function Recipes() {
                 className="pl-9"
               />
             </div>
-            <Button variant="outline" onClick={startScan} disabled={scanning}>
+            <Button variant="outline" className="flex-1 sm:flex-initial" onClick={startScan} disabled={scanning}>
               {scanning ? (
                 <Spinner className="h-4 w-4 mr-2 animate-spin" />
               ) : (
@@ -260,7 +265,7 @@ export default function Recipes() {
                 setAddDialogOpen(true);
               }}
             />
-            <Button onClick={() => { setScanInitialData(null); setAddDialogOpen(true); }}>
+            <Button className="flex-1 sm:flex-initial" onClick={() => { setScanInitialData(null); setAddDialogOpen(true); }}>
               <Plus className="h-4 w-4 mr-2" />
               Add Recipe
             </Button>
@@ -278,7 +283,7 @@ export default function Recipes() {
           <div className="flex flex-wrap items-center gap-2">
             {availableTags.length > 0 && (
               <Select value={tagFilter ?? 'all'} onValueChange={(v) => setTagFilter(v === 'all' ? null : v)}>
-                <SelectTrigger className="w-[130px] h-9">
+                <SelectTrigger className="h-11 w-auto min-w-[120px] gap-1.5 rounded-full border-0 bg-muted px-3.5 font-medium">
                   <SelectValue placeholder="Tag" />
                 </SelectTrigger>
                 <SelectContent>
@@ -292,7 +297,7 @@ export default function Recipes() {
               </Select>
             )}
             <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
-              <SelectTrigger className="w-[140px] h-9">
+              <SelectTrigger className="h-11 w-auto min-w-[120px] gap-1.5 rounded-full border-0 bg-muted px-3.5 font-medium">
                 <SelectValue placeholder="Sort" />
               </SelectTrigger>
               <SelectContent>
@@ -305,9 +310,10 @@ export default function Recipes() {
           </div>
         </div>
 
-        {loading ? (
-          <CardGridSkeleton />
-        ) : filteredRecipes.length === 0 ? (
+        {/* CP20: the chosen layout's shape while loading; failures are never "No recipes yet". */}
+        <QueryBoundary query={recipesQuery} pending={authLoading} what="recipes"
+          skeleton={viewMode === 'list' ? <RowsSkeleton rows={5} /> : <CardGridSkeleton />}>
+        {filteredRecipes.length === 0 ? (
           <div className="text-center py-12 bg-card rounded-xl">
             <ChefHat className="h-12 w-12 mx-auto text-muted-foreground/50 mb-4" />
             <h3 className="text-lg font-medium mb-2">
@@ -350,7 +356,8 @@ export default function Recipes() {
             ))}
           </div>
         )}
-      </main>
+        </QueryBoundary>
+      </Root>
 
       <AddRecipeDialog
         open={addDialogOpen}

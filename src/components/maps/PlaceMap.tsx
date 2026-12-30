@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { Map as MapIcon } from 'lucide-react';
+import { Map as MapIcon, Navigation2 } from 'lucide-react';
 import { loadMapKit, type MapKit } from '@/lib/appleMaps';
+import { featureFromAnnotation, isTurned, normalizedRotation } from '@/lib/mapFeatures';
+import type { MapFeature } from '@/lib/mapSearch';
 import { createPinElement } from '@/lib/mapPin';
 import { getDirectionsPopupHtml } from '@/lib/directions';
 import { useLocationPermission } from '@/hooks/useLocationPermission';
@@ -32,6 +34,14 @@ export interface MapViewport {
   northEast: { lat: number; lng: number };
 }
 
+/** Move the map from the page, and read where it is (Explore's area search). */
+export interface MapController {
+  setRegion: (region: { lat: number; lng: number; latDelta: number; lngDelta: number }, animated?: boolean) => void;
+  getRegion: () => { lat: number; lng: number; latDelta: number; lngDelta: number } | null;
+  /** Closes whatever is selected on the map (one of our pins or an Apple point of interest). */
+  clearSelection?: () => void;
+}
+
 interface PlaceMapProps {
   points: MapPoint[];
   /** Where to look before there are pins (e.g. the user's location). */
@@ -50,6 +60,29 @@ interface PlaceMapProps {
   onViewportChange?: (viewport: MapViewport) => void;
   /** Rendered over the map (e.g. a "Search this area" button). */
   children?: ReactNode;
+  /**
+   * 'auto' (default) frames the pins whenever they change. 'none' leaves the view to the page and the
+   * person - Explore, where the pins follow the area searched, not the other way round.
+   */
+  fit?: 'auto' | 'none';
+  controllerRef?: MutableRefObject<MapController | null>;
+  /** Called once the map is drawn and controllerRef is usable. */
+  onReady?: () => void;
+  /**
+   * CP25: the person can turn the map with two fingers. A compass button appears while the map is turned
+   * and puts north back up when tapped.
+   */
+  rotatable?: boolean;
+  /**
+   * CP25: Apple's own points of interest on the map can be tapped. The tapped feature (name, coordinate
+   * and category, held in memory only) and MapKit's MapFeatureAnnotation are passed to onFeatureSelect;
+   * the page identifies the place with PlaceLookup.getPlace(annotation).
+   */
+  onFeatureSelect?: (feature: MapFeature, annotation: unknown) => void;
+  /** CP25: the tapped Apple point of interest was deselected (MapKit removes its annotation then). */
+  onFeatureDeselect?: (annotation: unknown) => void;
+  /** CP25: a "you are here" dot. Pass coordinates only when the person has allowed location. */
+  userLocation?: { latitude: number; longitude: number } | null;
   className?: string;
 }
 
@@ -103,6 +136,20 @@ function calloutElement(point: MapPoint): HTMLElement {
   return box;
 }
 
+function userDotElement(): HTMLElement {
+  const el = document.createElement('div');
+  el.setAttribute('aria-label', 'Your location');
+  el.setAttribute('role', 'img');
+  el.style.width = '18px';
+  el.style.height = '18px';
+  el.style.borderRadius = '9999px';
+  el.style.background = '#0A84FF';
+  el.style.border = '3px solid white';
+  el.style.boxShadow = '0 0 0 6px rgba(10,132,255,0.22), 0 1px 4px rgba(0,0,0,0.35)';
+  el.style.pointerEvents = 'none';
+  return el;
+}
+
 function dotElement(dot: NonNullable<MapPoint['dot']>): HTMLElement {
   const el = document.createElement('div');
   el.style.width = '32px';
@@ -142,6 +189,13 @@ export function PlaceMap({
   onViewportChange,
   children,
   className = 'w-full h-full',
+  fit = 'auto',
+  controllerRef,
+  onReady,
+  rotatable = false,
+  onFeatureSelect,
+  onFeatureDeselect,
+  userLocation,
 }: PlaceMapProps) {
   const { requestLocation } = useLocationPermission();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -150,6 +204,9 @@ export function PlaceMap({
   const annotationsRef = useRef(new globalThis.Map<string, MapKit>());
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   const hasFitted = useRef(false);
+  const userAnnotationRef = useRef<MapKit>(null);
+  const [rotation, setRotation] = useState(0);
+  const selectableFeatures = !!onFeatureSelect;
 
   // Keep the latest callbacks without rebuilding the map.
   const onSelectRef = useRef(onSelect);
@@ -158,20 +215,32 @@ export function PlaceMap({
   onDeniedRef.current = onLocationDenied;
   const onViewportRef = useRef(onViewportChange);
   onViewportRef.current = onViewportChange;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+  const onFeatureRef = useRef(onFeatureSelect);
+  onFeatureRef.current = onFeatureSelect;
+  const onFeatureDeselectRef = useRef(onFeatureDeselect);
+  onFeatureDeselectRef.current = onFeatureDeselect;
 
   // Create the map once.
   useEffect(() => {
     let cancelled = false;
+    let schemeObserver: MutationObserver | null = null;
     loadMapKit()
       .then((mk) => {
         if (cancelled || !containerRef.current || mapRef.current) return;
         mkRef.current = mk;
+        // CP25: Apple's own compass stays hidden; the page shows one compass button (below) that works the
+        // same on touch screens and desktops. Apple's place card (selection accessory) stays off: the page
+        // shows its own preview with Add to list.
+        const featureTypes = selectableFeatures && mk.MapFeatureType?.PointOfInterest ? [mk.MapFeatureType.PointOfInterest] : [];
         const map = new mk.Map(containerRef.current, {
           showsCompass: mk.FeatureVisibility?.Hidden ?? 'hidden',
           showsMapTypeControl: false,
           showsZoomControl: true,
           showsPointsOfInterest: true,
-          isRotationEnabled: false,
+          isRotationEnabled: rotatable,
+          ...(featureTypes.length ? { selectableMapFeatures: featureTypes } : {}),
         });
         if (center) {
           map.region = {
@@ -181,9 +250,20 @@ export function PlaceMap({
         }
         map.addEventListener('select', (event: { annotation?: { data?: { id?: string } } }) => {
           const id = event.annotation?.data?.id;
-          if (id) onSelectRef.current?.(id);
+          if (id) {
+            onSelectRef.current?.(id);
+            return;
+          }
+          const feature = featureFromAnnotation(event.annotation, mk.MapFeatureType?.PointOfInterest);
+          if (feature) onFeatureRef.current?.(feature, event.annotation);
         });
+        map.addEventListener('deselect', (event: { annotation?: { data?: { id?: string; userLocation?: boolean } } }) => {
+          const a = event.annotation;
+          if (a && !a.data?.id && !a.data?.userLocation) onFeatureDeselectRef.current?.(a);
+        });
+        map.addEventListener('rotation-end', () => setRotation(normalizedRotation(map.rotation)));
         map.addEventListener('region-change-end', () => {
+          setRotation(normalizedRotation(map.rotation));
           const region = map.region;
           if (!region) return;
           const lat = region.center.latitude;
@@ -196,6 +276,18 @@ export function PlaceMap({
             },
           });
         });
+        // CP16: the map follows the app's light / dark appearance (MapKit JS colour schemes).
+        const applyScheme = () => {
+          try {
+            const dark = document.documentElement.classList.contains('dark');
+            map.colorScheme = dark ? (mk.Map?.ColorSchemes?.Dark ?? 'dark') : (mk.Map?.ColorSchemes?.Light ?? 'light');
+          } catch {
+            /* older MapKit: stays light */
+          }
+        };
+        applyScheme();
+        schemeObserver = new MutationObserver(applyScheme);
+        schemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
         mapRef.current = map;
         setStatus('ready');
       })
@@ -206,6 +298,7 @@ export function PlaceMap({
     const annotations = annotationsRef.current;
     return () => {
       cancelled = true;
+      schemeObserver?.disconnect();
       annotations.clear();
       try {
         mapRef.current?.destroy?.();
@@ -249,11 +342,34 @@ export function PlaceMap({
     };
     if (flyToRef) flyToRef.current = flyTo;
     if (flyToMeRef) flyToMeRef.current = flyToMe;
+    if (controllerRef) {
+      controllerRef.current = {
+        setRegion: (r, animated = true) => {
+          const region = new mk.CoordinateRegion(new mk.Coordinate(r.lat, r.lng), new mk.CoordinateSpan(r.latDelta, r.lngDelta));
+          if (animated) mapRef.current?.setRegionAnimated(region, true);
+          else if (mapRef.current) mapRef.current.region = region;
+        },
+        getRegion: () => {
+          const region = mapRef.current?.region;
+          if (!region) return null;
+          return { lat: region.center.latitude, lng: region.center.longitude, latDelta: region.span.latitudeDelta, lngDelta: region.span.longitudeDelta };
+        },
+        clearSelection: () => {
+          try {
+            if (mapRef.current) mapRef.current.selectedAnnotation = null;
+          } catch {
+            /* nothing selected */
+          }
+        },
+      };
+    }
+    onReadyRef.current?.();
     return () => {
       if (flyToRef) flyToRef.current = null;
       if (flyToMeRef) flyToMeRef.current = null;
+      if (controllerRef) controllerRef.current = null;
     };
-  }, [status, flyToRef, flyToMeRef, requestLocation]);
+  }, [status, flyToRef, flyToMeRef, controllerRef, requestLocation]);
 
   // Pan to the resolved centre while there are no pins to frame.
   useEffect(() => {
@@ -273,7 +389,9 @@ export function PlaceMap({
     const mk = mkRef.current;
     if (status !== 'ready' || !map || !mk) return;
 
-    map.removeAnnotations(map.annotations);
+    // Only our pins: the "you are here" dot and a selected Apple map feature are not ours to remove.
+    const previous = Array.from(annotationsRef.current.values());
+    if (previous.length) map.removeAnnotations(previous);
     annotationsRef.current.clear();
 
     const located = points.filter(hasCoords);
@@ -309,7 +427,7 @@ export function PlaceMap({
 
     // Frame all pins the first time there are any, and whenever the set
     // changes while nothing is focused.
-    if (annotations.length > 0 && (!hasFitted.current || !focusedId)) {
+    if (fit === 'auto' && annotations.length > 0 && (!hasFitted.current || !focusedId)) {
       hasFitted.current = true;
       if (annotations.length === 1) {
         map.setRegionAnimated(
@@ -325,9 +443,64 @@ export function PlaceMap({
     }
   }, [status, signature, showCallouts]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // CP25: the "you are here" dot. It isn't a pin: it can't be tapped and isn't counted with results.
+  const userLat = userLocation?.latitude;
+  const userLng = userLocation?.longitude;
+  useEffect(() => {
+    const map = mapRef.current;
+    const mk = mkRef.current;
+    if (status !== 'ready' || !map || !mk) return;
+    const current = userAnnotationRef.current;
+    if (typeof userLat !== 'number' || typeof userLng !== 'number') {
+      if (current) {
+        map.removeAnnotations([current]);
+        userAnnotationRef.current = null;
+      }
+      return;
+    }
+    const coordinate = new mk.Coordinate(userLat, userLng);
+    if (current) {
+      current.coordinate = coordinate;
+      return;
+    }
+    const dot = new mk.Annotation(coordinate, userDotElement, {
+      title: 'Your location',
+      enabled: false,
+      calloutEnabled: false,
+      displayPriority: 1000,
+      data: { userLocation: true },
+    });
+    userAnnotationRef.current = dot;
+    map.addAnnotations([dot]);
+  }, [status, userLat, userLng]);
+
+  const resetNorth = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    try {
+      if (typeof map.setRotationAnimated === 'function') map.setRotationAnimated(0, true);
+      else map.rotation = 0;
+    } catch {
+      map.rotation = 0;
+    }
+    setRotation(0);
+  };
+
   return (
     <div className="relative w-full h-full">
       <div ref={containerRef} className={className} />
+      {status === 'ready' && rotatable && isTurned(rotation) && (
+        <button
+          type="button"
+          aria-label="Reset map to north"
+          title="Reset map to north"
+          onClick={resetNorth}
+          className="absolute right-3 top-3 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-card/95 text-foreground shadow-lg active-press"
+        >
+          {/* The arrow points to north on the turned map. */}
+          <Navigation2 className="h-5 w-5 fill-destructive text-destructive" style={{ transform: `rotate(${-rotation}deg)` }} aria-hidden />
+        </button>
+      )}
       {status === 'ready' && children}
       {status === 'loading' && (
         <div className="absolute inset-0 flex items-center justify-center bg-muted/40">

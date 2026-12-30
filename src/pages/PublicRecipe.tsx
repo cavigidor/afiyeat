@@ -1,5 +1,7 @@
 import { useParams, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { PERMISSION_GATE } from '@/lib/queryClient';
+import { FadeImg } from '@/components/shared/FadeImg';
+import { useQuery } from '@/lib/screenQuery';
 import { Navbar } from '@/components/layout/Navbar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -10,8 +12,10 @@ import { supabase } from '@/integrations/supabase/client';
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { ShareButton } from '@/components/sharing/ShareButton';
 import { JoinAfiyeatCta, OwnerByline, SharedNotAvailable } from '@/components/sharing/SharedContentBits';
+import { LoadFailure } from '@/components/loading/LoadStates';
 import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
 import { SITE_URL } from '@/lib/site';
+import { RECIPES_PATH } from '@/lib/navigation';
 import { fetchRecipePreview, isUuid, ownerName, type RecipePreview } from '@/lib/sharedPreview';
 
 function toStringArray(value: unknown): string[] {
@@ -27,13 +31,14 @@ async function fetchRecipe(id: string, signedIn: boolean): Promise<RecipePreview
   if (!isUuid(id)) return null;
 
   if (signedIn) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('recipes')
       .select(
         'id, title, description, prep_time_minutes, cook_time_minutes, servings, difficulty, cook_temp, cook_temp_unit, ingredients, instructions, tags, image_url, user_id',
       )
       .eq('id', id)
       .maybeSingle();
+    if (error) throw error; // CP20: a failure, not "not available"
     if (data) {
       const { data: owner } = await supabase
         .from('profiles')
@@ -75,11 +80,11 @@ export default function PublicRecipe() {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
 
-  const { data: recipe, isLoading } = useQuery({
-    queryKey: ['shared-recipe', id, !!user],
+  const { data: recipe, isLoading, isError, refetch } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
+    queryKey: ['shared-recipe', id, user?.id],
     queryFn: () => fetchRecipe(id!, !!user),
     enabled: !!id && !authLoading,
-    staleTime: 60 * 1000,
   });
 
   const { signedUrl: image } = useSignedImageUrl(recipe?.image_url);
@@ -99,6 +104,10 @@ export default function PublicRecipe() {
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-5/6" />
           </div>
+        ) : isError ? (
+          // CP20: shared content depends on its owner's settings: a failed read (also a refresh) can't
+          // re-verify access, so the failure replaces it - and isn't called "not available".
+          <LoadFailure what="this recipe" onRetry={() => void refetch()} />
         ) : !recipe ? (
           <SharedNotAvailable what="recipe" />
         ) : (
@@ -106,10 +115,10 @@ export default function PublicRecipe() {
             <Card className="overflow-hidden">
               <div className="relative aspect-video bg-muted">
                 {image ? (
-                  <img src={image} alt={recipe.title} className="w-full h-full object-cover" decoding="async" />
+                  <FadeImg src={image} alt={recipe.title} className="w-full h-full object-cover" decoding="async" />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/10 via-secondary/20 to-accent/10">
-                    <ChefHat className="h-20 w-20 text-primary/60" strokeWidth={1.5} />
+                  <div className="w-full h-full flex items-center justify-center bg-secondary">
+                    <ChefHat className="h-14 w-14 text-muted-foreground/70" strokeWidth={1.5} />
                   </div>
                 )}
                 {recipe.difficulty && (
@@ -120,7 +129,7 @@ export default function PublicRecipe() {
               <CardContent className="p-5 space-y-5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h1 className="text-2xl font-bold leading-tight">{recipe.title}</h1>
+                    <h1 className="type-title">{recipe.title}</h1>
                     {recipe.description && (
                       <p className="text-sm text-muted-foreground mt-1">{recipe.description}</p>
                     )}
@@ -144,7 +153,7 @@ export default function PublicRecipe() {
                         displayName={ownerName(recipe.owner)}
                         contentType="recipe"
                         contentId={recipe.id}
-                        onBlocked={() => navigate('/foodie', { replace: true })}
+                        onBlocked={() => navigate(RECIPES_PATH, { replace: true })}
                       />
                     )}
                   </div>

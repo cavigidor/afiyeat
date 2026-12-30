@@ -1,20 +1,25 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { ScreenVisibleContext } from '@/lib/screenQuery';
+import { useScreenTransition } from '@/lib/motion/useScreenTransition';
 import { useLocation } from 'react-router-dom';
-import Foodie from '@/pages/Foodie';
 import MyLists from '@/pages/MyLists';
 import Friends from '@/pages/Friends';
 import Explore from '@/pages/Explore';
+import Activity from '@/pages/Activity';
 
-// The four bottom-tab destinations (see BottomTabBar.tsx/Navbar.tsx). These
-// are exactly the routes App.tsx renders as `element={null}` - this
-// component is what actually renders their content, as siblings kept
-// mounted in the DOM rather than as normal <Route> elements that get torn
-// down and rebuilt on every switch.
+// The bottom-tab destinations (see lib/navigation.ts), plus Friends, which
+// is no longer a tab but is reached from Activity ("Find people") and from
+// shared-list links, and keeps its search/selected-friend state between
+// visits. These are exactly the routes App.tsx renders as `element={null}`
+// - this component is what actually renders their content, as siblings
+// kept mounted in the DOM rather than as normal <Route> elements that get
+// torn down and rebuilt on every switch. You (/profile) is a normal route:
+// it holds an edit form that should start fresh each visit.
 const TAB_PAGES: Record<string, ComponentType> = {
-  '/foodie': Foodie,
-  '/my-lists': MyLists,
-  '/friends': Friends,
   '/explore': Explore,
+  '/my-lists': MyLists,
+  '/activity': Activity,
+  '/friends': Friends,
 };
 const TAB_PATHS = Object.keys(TAB_PAGES);
 
@@ -26,7 +31,7 @@ const TAB_PATHS = Object.keys(TAB_PAGES);
  * filters, in-flight/cached queries, etc. exactly as the user left them.
  *
  * A tab is only added to the DOM the first time the user actually visits
- * it (not all four eagerly on app load) - so first paint and initial data
+ * it (not all of them eagerly on app load) - so first paint and initial data
  * fetching stay limited to whichever tab the user actually opens.
  */
 export function PersistentTabs() {
@@ -36,7 +41,6 @@ export function PersistentTabs() {
     () => new Set(activePath ? [activePath] : []),
   );
   const scrollPositions = useRef<Record<string, number>>({});
-  const prevActiveRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (activePath && !visited.has(activePath)) {
@@ -49,12 +53,17 @@ export function PersistentTabs() {
   // of a freshly-shown tab can still be settling (images, async data), so
   // restoring on the next animation frame - rather than synchronously -
   // gives layout a beat to catch up before we scroll into it.
+  // CP20.1: record the visible tab's position as it scrolls. Reading it at the moment of switching was
+  // too late - hiding the tab has already shortened the page, so the browser had clamped it (often to 0).
+  useLayoutEffect(() => {
+    if (!activePath) return;
+    const path = activePath;
+    const onScroll = () => { scrollPositions.current[path] = window.scrollY; };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [activePath]);
+
   useEffect(() => {
-    const prev = prevActiveRef.current;
-    if (prev && prev !== activePath) {
-      scrollPositions.current[prev] = window.scrollY;
-    }
-    prevActiveRef.current = activePath;
 
     if (!activePath) return;
 
@@ -72,15 +81,25 @@ export function PersistentTabs() {
     return () => cancelAnimationFrame(raf);
   }, [activePath]);
 
-  if (visited.size === 0) return null;
+  // CP23: the tab being shown enters the way the navigation went (a brief fade between tabs; from the
+  // left when coming back from a deeper screen). No remount and no extra requests: same panel, same state.
+  const activePanel = useScreenTransition('tab', activePath);
+
+  // The tab being opened is shown in this very render (not one render later, when `visited` catches up),
+  // so it appears - and can enter - at once.
+  const shown = activePath && !visited.has(activePath) ? new Set([...visited, activePath]) : visited;
+  if (shown.size === 0) return null;
 
   return (
     <>
-      {Array.from(visited).map((path) => {
+      {Array.from(shown).map((path) => {
         const Page = TAB_PAGES[path];
         return (
-          <div key={path} style={{ display: path === activePath ? 'block' : 'none' }}>
-            <Page />
+          <div key={path} ref={path === activePath ? activePanel : undefined} style={{ display: path === activePath ? 'block' : 'none' }}>
+            {/* CP20.1: a hidden tab keeps its state, but its queries stop listening until it's shown again. */}
+            <ScreenVisibleContext.Provider value={path === activePath}>
+              <Page />
+            </ScreenVisibleContext.Provider>
           </div>
         );
       })}

@@ -1,3 +1,4 @@
+import { FadeImg } from '@/components/shared/FadeImg';
 import {
   Dialog,
   DialogContent,
@@ -16,7 +17,6 @@ import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { ShareButton } from '@/components/sharing/ShareButton';
 import { SITE_URL } from '@/lib/site';
-import { Spinner } from '@/components/ui/spinner';
 
 interface RecipeDetailDialogProps {
   recipe: Recipe | null;
@@ -45,11 +45,11 @@ export function RecipeDetailDialog({
   const getDifficultyColor = (difficulty: string | null) => {
     switch (difficulty) {
       case 'easy':
-        return 'bg-green-500/10 text-green-600 dark:text-green-400';
+        return 'bg-[hsl(var(--success-surface))] text-[hsl(var(--success))]';
       case 'medium':
-        return 'bg-yellow-500/10 text-yellow-600 dark:text-yellow-400';
+        return 'bg-[hsl(var(--warning-surface))] text-[hsl(var(--warning))]';
       case 'hard':
-        return 'bg-red-500/10 text-red-600 dark:text-red-400';
+        return 'bg-[hsl(var(--danger-surface))] text-destructive';
       default:
         return 'bg-muted text-muted-foreground';
     }
@@ -123,11 +123,9 @@ export function RecipeDetailDialog({
               {/* Image */}
               <div className="relative aspect-video bg-muted rounded-lg overflow-hidden">
                 {imageLoading ? (
-                  <div className="w-full h-full flex items-center justify-center">
-                    <Spinner className="h-12 w-12 animate-spin text-muted-foreground/30" />
-                  </div>
+                  <div className="w-full h-full" aria-hidden data-testid="photo-placeholder" />
                 ) : imageUrl ? (
-                  <img
+                  <FadeImg
                     src={imageUrl}
                     alt={recipe.title}
                     className="w-full h-full object-cover"

@@ -9,9 +9,18 @@ import { BUILD_COMMIT, BUILD_TIME } from "@/lib/buildInfo";
 console.info(`[Afiyeat] build ${BUILD_COMMIT} (${BUILD_TIME})`);
 
 import "./index.css";
+import { startAppearance } from "@/lib/appearance";
+import { installClosingSurfaceGuard } from "@/lib/motion/closingSurfaces";
 
-createRoot(document.getElementById("root")!).render(
-  <HelmetProvider>
-    <App />
-  </HelmetProvider>
-);
+const render = () =>
+  createRoot(document.getElementById("root")!).render(
+    <HelmetProvider>
+      <App />
+    </HelmetProvider>
+  );
+
+// CP23B: sheets, dialogs and menus that are animating away can't be reached.
+installClosingSurfaceGuard();
+// CP16: light/dark from the system appearance, and iOS text size, before the first render.
+startAppearance();
+render();

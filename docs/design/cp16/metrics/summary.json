@@ -1,0 +1,43 @@
+{
+ "rc": {
+  "shots": 94,
+  "errors": [],
+  "overflow": 0,
+  "clipped": 0,
+  "small": 665,
+  "zero": 11,
+  "cls": 0.0163,
+  "legacy": 86,
+  "fonts": {
+   "Poppins": 94
+  }
+ },
+ "host": {
+  "shots": 88,
+  "errors": [],
+  "overflow": 0,
+  "clipped": 0,
+  "small": 147,
+  "zero": 55,
+  "cls": 0.1176,
+  "legacy": 0,
+  "fonts": {
+   "Host Grotesk Variable": 82,
+   "Poppins": 6
+  }
+ },
+ "final": {
+  "shots": 276,
+  "errors": [],
+  "overflow": 0,
+  "clipped": 0,
+  "small": 40,
+  "zero": 274,
+  "cls": 0.0205,
+  "legacy": 0,
+  "fonts": {
+   "Host Grotesk Variable": 262,
+   "Poppins": 14
+  }
+ }
+}

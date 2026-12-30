@@ -1,0 +1,292 @@
+[
+  {
+    "scenario": "universal-add-restaurant",
+    "viewport": "390x844",
+    "dialogHeight": 812,
+    "overflow": 89,
+    "saveLabel": "Add to My Restaurants",
+    "saveVisible": true,
+    "smallTargets": 10,
+    "smallExamples": [
+      "button:🍽️My Restaurants:308x40",
+      "input:Search restaurants:308x40",
+      "input:Place name:308x40",
+      "input:123 Main St, City:308x40",
+      "button:To Go:150x32",
+      "button:Been There:150x32"
+    ]
+  },
+  {
+    "scenario": "universal-add-custom",
+    "viewport": "390x844",
+    "dialogHeight": 779,
+    "overflow": 0,
+    "saveLabel": "Add to Coffee Shops",
+    "saveVisible": true,
+    "smallTargets": 12,
+    "smallExamples": [
+      "button:☕Coffee Shops:308x40",
+      "button:☕Coffee Shops:127x32",
+      "button:🍽️My Restaurants:141x32",
+      "input:Search for a place:308x40",
+      "input:Place name:308x40",
+      "input:123 Main St, City:308x40"
+    ]
+  },
+  {
+    "scenario": "restaurant-add",
+    "viewport": "390x844",
+    "dialogHeight": 812,
+    "overflow": 189,
+    "saveLabel": "Add Place",
+    "saveVisible": false,
+    "smallTargets": 7,
+    "smallExamples": [
+      "input:Search for a resta:308x40",
+      "input:Restaurant name:308x40",
+      "input:123 Main St, City:308x40",
+      "button:To Go:308x40",
+      "select:To GoBeen There:1x1",
+      "button:Add Place:308x40"
+    ]
+  },
+  {
+    "scenario": "restaurant-edit",
+    "viewport": "390x844",
+    "dialogHeight": 812,
+    "overflow": 329,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 9,
+    "smallExamples": [
+      "input:Restaurant name:308x40",
+      "input:123 Main St, City:308x40",
+      "button:Been There:308x40",
+      "select:To GoBeen There:1x1",
+      "input::308x32",
+      "input:e.g. Thai, Italian:308x40"
+    ]
+  },
+  {
+    "scenario": "custom-edit",
+    "viewport": "390x844",
+    "dialogHeight": 812,
+    "overflow": 95,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 9,
+    "smallExamples": [
+      "input:Search for a place:308x40",
+      "input:Item name:308x40",
+      "button:Get directions:126x36",
+      "input:123 Main St, City:308x40",
+      "button:Been There:308x40",
+      "span::20x20"
+    ]
+  },
+  {
+    "scenario": "custom-edit-books",
+    "viewport": "390x844",
+    "dialogHeight": 631,
+    "overflow": 0,
+    "saveLabel": "Save Changes",
+    "saveVisible": true,
+    "smallTargets": 9,
+    "smallExamples": [
+      "input:Item name:308x40",
+      "button:Read:308x40",
+      "button:1 star:32x32",
+      "button:2 stars:32x32",
+      "button:3 stars:32x32",
+      "button:4 stars:32x32"
+    ]
+  },
+  {
+    "scenario": "shared-add",
+    "viewport": "390x844",
+    "dialogHeight": 757,
+    "overflow": 0,
+    "saveLabel": "Add Place",
+    "saveVisible": true,
+    "smallTargets": 8,
+    "smallExamples": [
+      "button:Search:150x32",
+      "button:My Lists:150x32",
+      "input:Search for a resta:308x40",
+      "input:Place name:308x40",
+      "input:123 Main St, City:308x40",
+      "button:To Go:308x40"
+    ]
+  },
+  {
+    "scenario": "shared-edit",
+    "viewport": "390x844",
+    "dialogHeight": 604,
+    "overflow": 0,
+    "saveLabel": "Save Changes",
+    "saveVisible": true,
+    "smallTargets": 5,
+    "smallExamples": [
+      "input::308x40",
+      "input::308x40",
+      "button:To Go:308x40",
+      "button:Save Changes:308x40",
+      "button:Close:16x16"
+    ]
+  },
+  {
+    "scenario": "quick-add-place",
+    "viewport": "390x844",
+    "dialogHeight": 189,
+    "overflow": 0,
+    "saveLabel": null,
+    "saveVisible": false,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "universal-add-restaurant",
+    "viewport": "320x568",
+    "dialogHeight": 536,
+    "overflow": 385,
+    "saveLabel": "Add to My Restaurants",
+    "saveVisible": true,
+    "smallTargets": 9,
+    "smallExamples": [
+      "button:🍽️My Restaurants:238x40",
+      "input:Search restaurants:238x40",
+      "input:Place name:238x40",
+      "input:123 Main St, City:238x40",
+      "button:To Go:115x32",
+      "button:Been There:115x32"
+    ]
+  },
+  {
+    "scenario": "universal-add-custom",
+    "viewport": "320x568",
+    "dialogHeight": 536,
+    "overflow": 263,
+    "saveLabel": "Add to Coffee Shops",
+    "saveVisible": true,
+    "smallTargets": 11,
+    "smallExamples": [
+      "button:☕Coffee Shops:238x40",
+      "button:☕Coffee Shops:127x32",
+      "button:🍽️My Restaurants:141x32",
+      "input:Search for a place:238x40",
+      "input:Place name:238x40",
+      "input:123 Main St, City:238x40"
+    ]
+  },
+  {
+    "scenario": "restaurant-add",
+    "viewport": "320x568",
+    "dialogHeight": 536,
+    "overflow": 464,
+    "saveLabel": "Add Place",
+    "saveVisible": false,
+    "smallTargets": 7,
+    "smallExamples": [
+      "input:Search for a resta:238x40",
+      "input:Restaurant name:238x40",
+      "input:123 Main St, City:238x40",
+      "button:To Go:238x40",
+      "select:To GoBeen There:1x1",
+      "button:Add Place:238x40"
+    ]
+  },
+  {
+    "scenario": "restaurant-edit",
+    "viewport": "320x568",
+    "dialogHeight": 536,
+    "overflow": 616,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 9,
+    "smallExamples": [
+      "input:Restaurant name:238x40",
+      "input:123 Main St, City:238x40",
+      "button:Been There:238x40",
+      "select:To GoBeen There:1x1",
+      "input::238x32",
+      "input:e.g. Thai, Italian:238x40"
+    ]
+  },
+  {
+    "scenario": "custom-edit",
+    "viewport": "320x568",
+    "dialogHeight": 536,
+    "overflow": 354,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 9,
+    "smallExamples": [
+      "input:Search for a place:238x40",
+      "input:Item name:238x40",
+      "button:Get directions:126x36",
+      "input:123 Main St, City:238x40",
+      "button:Been There:238x40",
+      "span::20x20"
+    ]
+  },
+  {
+    "scenario": "custom-edit-books",
+    "viewport": "320x568",
+    "dialogHeight": 536,
+    "overflow": 78,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 9,
+    "smallExamples": [
+      "input:Item name:238x40",
+      "button:Read:238x40",
+      "button:1 star:32x32",
+      "button:2 stars:32x32",
+      "button:3 stars:32x32",
+      "button:4 stars:32x32"
+    ]
+  },
+  {
+    "scenario": "shared-add",
+    "viewport": "320x568",
+    "dialogHeight": 536,
+    "overflow": 221,
+    "saveLabel": "Add Place",
+    "saveVisible": false,
+    "smallTargets": 8,
+    "smallExamples": [
+      "button:Search:115x32",
+      "button:My Lists:115x32",
+      "input:Search for a resta:238x40",
+      "input:Place name:238x40",
+      "input:123 Main St, City:238x40",
+      "button:To Go:238x40"
+    ]
+  },
+  {
+    "scenario": "shared-edit",
+    "viewport": "320x568",
+    "dialogHeight": 536,
+    "overflow": 68,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 5,
+    "smallExamples": [
+      "input::238x40",
+      "input::238x40",
+      "button:To Go:238x40",
+      "button:Save Changes:238x40",
+      "button:Close:16x16"
+    ]
+  },
+  {
+    "scenario": "quick-add-place",
+    "viewport": "320x568",
+    "dialogHeight": 209,
+    "overflow": 0,
+    "saveLabel": null,
+    "saveVisible": false,
+    "smallTargets": 0,
+    "smallExamples": []
+  }
+]

@@ -1,16 +1,19 @@
 import { useState, useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
+import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as z from 'zod';
+import { profileSchema, type ProfileValues } from '@/lib/formValidation';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { ANIMAL_AVATARS, type AnimalAvatarPreset } from '@/lib/animalAvatars';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
+import { SettingsGroup, SettingsRow } from '@/components/ui/settings-group';
+import { GuestProfileSetting } from '@/components/guest/GuestVisibilitySettings';
 import { Switch } from '@/components/ui/switch';
 import {
   Form,
@@ -39,22 +42,20 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { Pencil, Save, LogOut, Lock, Check, X, UserPlus, Trash2, Stamp, LifeBuoy, ChevronRight } from 'lucide-react';
+import { Pencil, Save, LogOut, Lock, Check, X, UserPlus, Trash2, Stamp, LifeBuoy, Sparkles } from 'lucide-react';
 import { buildLabel } from '@/lib/buildInfo';
+import { NotificationSettingsCard } from '@/components/shared/NotificationSettingsCard';
+import { SignInMethodsCard } from '@/components/auth/SignInMethodsCard';
+import { useAccountDeletion } from '@/components/auth/useAccountDeletion';
+import { LoadFailure, ProfileSkeleton, StaleNotice, StatValue, RowsSkeleton } from '@/components/loading/LoadStates';
 import { BlockedAccountsCard } from '@/components/moderation/BlockedAccountsCard';
 import { PassportBadge } from '@/components/passport/PassportBadge';
+import { ProfileAchievements } from '@/components/achievements/ProfileAchievements';
+import { ProfilePassport } from '@/components/achievements/ProfilePassport';
 import { toast } from 'sonner';
 import { blockedByContentFilter } from '@/lib/contentFilter';
 import { Spinner } from '@/components/ui/spinner';
-
-const profileSchema = z.object({
-  username: z.string().min(3, 'Username must be at least 3 characters').max(20),
-  display_name: z.string().max(50).optional(),
-  bio: z.string().max(160).optional(),
-  is_private: z.boolean(),
-});
-
-type ProfileValues = z.infer<typeof profileSchema>;
+import { usePendingRequests } from '@/lib/followRequests';
 
 interface ProfileData {
   id: string;
@@ -75,12 +76,6 @@ interface FollowUser {
   avatar_color: string;
 }
 
-interface PendingRequest {
-  id: string;
-  follower_id: string;
-  profile: FollowUser;
-}
-
 async function fetchProfileFor(userId: string): Promise<ProfileData> {
   const { data, error } = await supabase.from('profiles').select('*').eq('user_id', userId).single();
   if (error) throw error;
@@ -95,37 +90,15 @@ async function fetchStatsFor(userId: string) {
     supabase.from('follows').select('id', { count: 'exact', head: true }).eq('following_id', userId).eq('status', 'pending'),
   ]);
 
+  // CP20: a failed count is a failure, never a 0.
+  const failed = [restaurantsRes, followingRes, followersRes, pendingRes].find((r) => r.error);
+  if (failed?.error) throw failed.error;
   return {
     restaurants: restaurantsRes.count || 0,
     following: followingRes.count || 0,
     followers: followersRes.count || 0,
     pending: pendingRes.count || 0,
   };
-}
-
-async function fetchPendingRequestsFor(userId: string): Promise<PendingRequest[]> {
-  const { data, error } = await supabase
-    .from('follows')
-    .select('id, follower_id')
-    .eq('following_id', userId)
-    .eq('status', 'pending');
-
-  if (error) throw error;
-  if (!data || data.length === 0) return [];
-
-  const followerIds = data.map((f) => f.follower_id);
-  const { data: profiles } = await supabase
-    .from('profiles')
-    .select('id, user_id, username, display_name, avatar_emoji, avatar_color')
-    .in('user_id', followerIds);
-
-  return data
-    .map((follow) => ({
-      id: follow.id,
-      follower_id: follow.follower_id,
-      profile: profiles?.find((p) => p.user_id === follow.follower_id) as FollowUser,
-    }))
-    .filter((r) => r.profile);
 }
 
 async function fetchFollowersFor(userId: string): Promise<FollowUser[]> {
@@ -180,7 +153,7 @@ export default function Profile() {
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
 
-  const { data: profile, isLoading: profileLoading } = useQuery({
+  const { data: profile, isLoading: profileLoading, isError: profileFailed, refetch: refetchProfile } = useQuery({
     queryKey: ['profile', user?.id],
     queryFn: () => fetchProfileFor(user!.id),
     enabled: !!user,
@@ -215,17 +188,15 @@ export default function Profile() {
     }
   }, [user, authLoading, navigate]);
 
-  const { data: stats = { restaurants: 0, following: 0, followers: 0, pending: 0 } } = useQuery({
+  const statsQuery = useQuery({
     queryKey: ['profile-stats', user?.id],
     queryFn: () => fetchStatsFor(user!.id),
     enabled: !!user,
   });
+  const stats = statsQuery.data ?? { restaurants: 0, following: 0, followers: 0, pending: 0 };
+  const statsKnown = !!statsQuery.data;
 
-  const { data: pendingRequests = [] } = useQuery({
-    queryKey: ['pending-requests', user?.id],
-    queryFn: () => fetchPendingRequestsFor(user!.id),
-    enabled: !!user && stats.pending > 0,
-  });
+  const { data: pendingRequests = [] } = usePendingRequests(user?.id, stats.pending > 0);
 
   const { data: followers = [], isLoading: followersLoading } = useQuery({
     queryKey: ['followers', user?.id],
@@ -373,27 +344,30 @@ export default function Profile() {
     }
   };
 
+  // Accounts with Sign in with Apple are asked to confirm with Apple so
+  // Afiyeat's Apple authorization is revoked too (see useAccountDeletion).
+  const accountDeletion = useAccountDeletion(async () => {
+    toast.success('Your account has been deleted.');
+    await signOut();
+    navigate('/');
+  });
+
   const handleDeleteAccount = async () => {
     setDeletingAccount(true);
-    try {
-      const { data, error } = await supabase.functions.invoke('delete-account');
-      if (error || (data && data.error)) {
-        throw error || new Error(data.error);
-      }
-      toast.success('Your account has been deleted.');
-      await signOut();
-      navigate('/');
-    } catch (err) {
-      console.error('Account deletion failed:', err);
-      toast.error('Failed to delete account. Please try again.');
-      setDeletingAccount(false);
-    }
+    const deleted = await accountDeletion.run('delete');
+    if (!deleted) setDeletingAccount(false);
   };
 
-  if (authLoading || profileLoading) {
+  // CP20: the page's frame with its shape while loading. If the profile can't be loaded, an error -
+  // never an empty, editable form that could overwrite the real one.
+  if (authLoading || profileLoading || (profileFailed && !profile)) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-2xl">
+          <h1 className="type-page-title mb-4 sm:mb-6">Profile</h1>
+          {profileFailed && !profile ? <LoadFailure what="your profile" onRetry={() => void refetchProfile()} /> : <ProfileSkeleton />}
+        </main>
       </div>
     );
   }
@@ -403,224 +377,228 @@ export default function Profile() {
       <Navbar />
 
       <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-2xl">
-        <h1 className="text-2xl sm:text-3xl font-bold mb-4 sm:mb-6">Profile</h1>
+        <h1 className="type-page-title mb-4 sm:mb-6">Profile</h1>
 
+        <div className="space-y-6">
         {/* Pending Requests Banner */}
         {pendingRequests.length > 0 && (
-          <Card className="mb-6 border-primary">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <UserPlus className="h-5 w-5 text-primary" />
-                  <span className="font-medium">
-                    {pendingRequests.length} pending follow request{pendingRequests.length > 1 ? 's' : ''}
-                  </span>
-                </div>
-                <Button size="sm" onClick={() => setRequestsDialogOpen(true)}>
-                  Review
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-accent px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2 text-accent-foreground">
+              <UserPlus className="h-5 w-5 shrink-0" aria-hidden />
+              <span className="type-item-name">
+                {pendingRequests.length} pending follow request{pendingRequests.length > 1 ? 's' : ''}
+              </span>
+            </div>
+            <Button size="sm" onClick={() => setRequestsDialogOpen(true)}>
+              Review
+            </Button>
+          </div>
         )}
 
-        <Card className="mb-6">
-          <CardContent className="pt-6">
-            <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 mb-6">
-              <div className="flex flex-col items-center gap-2 shrink-0">
-                <div className="relative">
-                  <AnimalAvatar
-                    emoji={profile?.avatar_emoji}
-                    color={profile?.avatar_color}
-                    className="h-20 w-20 sm:h-24 sm:w-24"
-                    emojiClassName="text-4xl sm:text-5xl"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setAvatarPickerOpen(true)}
-                    className="absolute bottom-0 right-0 bg-primary text-primary-foreground rounded-full p-2 cursor-pointer hover:bg-primary/90 transition-colors"
-                    aria-label="Change avatar"
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                </div>
-                {/* Your own milestone, as others see it on your profile. */}
-                {user && <PassportBadge userId={user.id} />}
-              </div>
-              <div className="flex gap-6 sm:gap-8">
-                <div className="text-center">
-                  <div className="text-xl sm:text-2xl font-bold">{stats.restaurants}</div>
-                  <div className="text-xs sm:text-sm text-muted-foreground">Restaurants</div>
-                </div>
-                <button
-                  className="text-center hover:opacity-80 transition-opacity"
-                  onClick={() => setFollowingDialogOpen(true)}
-                >
-                  <div className="text-xl sm:text-2xl font-bold">{stats.following}</div>
-                  <div className="text-xs sm:text-sm text-muted-foreground">Following</div>
-                </button>
-                <button
-                  className="text-center hover:opacity-80 transition-opacity"
-                  onClick={() => setFollowersDialogOpen(true)}
-                >
-                  <div className="text-xl sm:text-2xl font-bold">{stats.followers}</div>
-                  <div className="text-xs sm:text-sm text-muted-foreground">Followers</div>
-                </button>
-              </div>
+        {statsQuery.isError && (
+          <StaleNotice onRetry={() => void statsQuery.refetch()} message={statsKnown ? undefined : 'Couldn’t load your counts.'} />
+        )}
+        {/* CP16: who you are, open on the page - avatar, milestone and counts. */}
+        <section aria-label="Your profile" className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
+          <div className="flex flex-col items-center gap-2 shrink-0">
+            <div className="relative">
+              <AnimalAvatar
+                emoji={profile?.avatar_emoji}
+                color={profile?.avatar_color}
+                className="h-20 w-20 sm:h-24 sm:w-24"
+                emojiClassName="text-4xl sm:text-5xl"
+              />
+              <button
+                type="button"
+                onClick={() => setAvatarPickerOpen(true)}
+                className="group absolute -bottom-2 -right-2 inline-flex h-11 w-11 items-center justify-center rounded-full active-press"
+                aria-label="Change avatar"
+              >
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground transition-colors group-hover:bg-primary/90">
+                  <Pencil className="h-3.5 w-3.5" />
+                </span>
+              </button>
             </div>
+            {/* Your own milestone, as others see it on your profile. */}
+            {user && <PassportBadge userId={user.id} />}
+          </div>
+          <div className="flex gap-2 sm:gap-4">
+            <div className="flex min-h-11 min-w-[4.5rem] flex-col items-center justify-center text-center">
+              <div className="text-xl font-semibold tabular-nums"><StatValue known={statsKnown} value={stats.restaurants} /></div>
+              <div className="type-meta">Restaurants</div>
+            </div>
+            <button
+              type="button"
+              className="flex min-h-11 min-w-[4.5rem] flex-col items-center justify-center rounded-lg text-center transition-colors hover:bg-muted/60 active-press"
+              onClick={() => setFollowingDialogOpen(true)}
+            >
+              <div className="text-xl font-semibold tabular-nums"><StatValue known={statsKnown} value={stats.following} /></div>
+              <div className="type-meta">Following</div>
+            </button>
+            <button
+              type="button"
+              className="flex min-h-11 min-w-[4.5rem] flex-col items-center justify-center rounded-lg text-center transition-colors hover:bg-muted/60 active-press"
+              onClick={() => setFollowersDialogOpen(true)}
+            >
+              <div className="text-xl font-semibold tabular-nums"><StatValue known={statsKnown} value={stats.followers} /></div>
+              <div className="type-meta">Followers</div>
+            </button>
+          </div>
+        </section>
 
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                <FormField
-                  control={form.control}
-                  name="username"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Username</FormLabel>
-                      <FormControl>
-                        <Input placeholder="foodlover123" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="display_name"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Display Name</FormLabel>
-                      <FormControl>
-                        <Input placeholder="Your Name" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="bio"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Bio</FormLabel>
-                      <FormControl>
-                        <Textarea
-                          placeholder="Tell us about your food adventures..."
-                          className="resize-none"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="is_private"
-                  render={({ field }) => (
-                    <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
-                      <div className="space-y-0.5">
-                        <FormLabel className="text-base flex items-center gap-2">
-                          <Lock className="h-4 w-4" />
-                          Private Profile
-                        </FormLabel>
-                        <FormDescription>
-                          When enabled, people must request to follow you
-                        </FormDescription>
-                      </div>
-                      <FormControl>
-                        <Switch
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
-                <div className="flex gap-3">
-                  <Button type="submit" disabled={saving}>
-                    {saving ? (
-                      <Spinner className="h-4 w-4 mr-2 animate-spin" />
-                    ) : (
-                      <Save className="h-4 w-4 mr-2" />
-                    )}
-                    Save Changes
-                  </Button>
-                  <Button 
-                    type="button" 
-                    variant="outline" 
-                    onClick={async () => {
-                      await signOut();
-                      navigate('/');
-                    }}
-                  >
-                    <LogOut className="h-4 w-4 mr-2" />
-                    Log Out
-                  </Button>
-                </div>
-              </form>
-            </Form>
-          </CardContent>
-        </Card>
+        <section aria-label="Profile details" className="space-y-1.5">
+          <h2 className="type-label px-1">Profile details</h2>
+          <Card>
+            <CardContent className="pt-4 sm:pt-5">
+                <Form {...form}>
+                  <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                    <FormField
+                      control={form.control}
+                      name="username"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Username</FormLabel>
+                          <FormControl>
+                            <Input placeholder="foodlover123" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="display_name"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Display Name</FormLabel>
+                          <FormControl>
+                            <Input placeholder="Your Name" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="bio"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Bio</FormLabel>
+                          <FormControl>
+                            <Textarea
+                              placeholder="Tell us about your food adventures..."
+                              className="resize-none"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="is_private"
+                      render={({ field }) => (
+                        <FormItem className="flex flex-row items-center justify-between gap-3 rounded-lg bg-muted/60 px-4 py-3">
+                          <div className="space-y-0.5">
+                            <FormLabel className="type-item-name flex items-center gap-2">
+                              <Lock className="h-4 w-4" />
+                              Private Profile
+                            </FormLabel>
+                            <FormDescription>
+                              When enabled, people must request to follow you
+                            </FormDescription>
+                          </div>
+                          <FormControl>
+                            <Switch
+                              checked={field.value}
+                              onCheckedChange={field.onChange}
+                            />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                    {/* CP17: saved at once, separately from this form. */}
+                    <GuestProfileSetting isPrivate={!!profile?.is_private} />
+                    <div className="flex gap-3">
+                      <Button type="submit" disabled={saving} className="w-full sm:w-auto">
+                        {saving ? (
+                          <Spinner className="h-4 w-4 mr-2 animate-spin" />
+                        ) : (
+                          <Save className="h-4 w-4 mr-2" />
+                        )}
+                        Save Changes
+                      </Button>
+                    </div>
+                  </form>
+                </Form>
+            </CardContent>
+          </Card>
+        </section>
 
-        {/* Passport entry point. Sits above the block/danger sections so
-            the invite flow is discoverable without hunting for it. */}
-        <Card interactive className="mb-6" onClick={() => navigate('/passport')}>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Stamp className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">Afiyeat Passport</p>
-              <p className="text-sm text-muted-foreground">
-                Invite friends and collect stamps as they join.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        {/* Yours: CP13 My Passport (your statistics) and CP6 Achievements - both private - and the
+            separate referral programme (the "Afiyeat Passport" of invite stamps). */}
+        <SettingsGroup title="You">
+          <ProfilePassport />
+          <ProfileAchievements />
+          <SettingsRow
+            icon={<Stamp />}
+            label="Invite friends"
+            detail="Afiyeat Passport: collect a stamp for each friend who joins."
+            onClick={() => navigate('/passport')}
+          />
+        </SettingsGroup>
+
+        <NotificationSettingsCard />
+
+        <SignInMethodsCard />
 
         <BlockedAccountsCard />
 
-        {/* Visible contact route - Apple asks apps with user content to
-            publish one, and it's where people look first. */}
-        <Card className="mb-6">
-          <CardContent className="p-0">
-            <Link to="/support" className="active-press flex items-center gap-3 p-4">
-              <LifeBuoy className="h-5 w-5 text-primary shrink-0" />
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">Help &amp; Support</p>
-                <p className="text-sm text-muted-foreground">Contact us, report a problem, privacy and terms</p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
-            </Link>
-          </CardContent>
-        </Card>
+        {/* CP7: private suggestions for the team; Help & Support is the visible contact route Apple asks
+            apps with user content to publish. */}
+        <SettingsGroup title="Afiyeat">
+          <SettingsRow icon={<Sparkles />} label="Shape Afiyeat" detail="Help us decide what to build next." onClick={() => navigate('/shape-afiyeat')} />
+          <SettingsRow icon={<LifeBuoy />} label="Help & Support" detail="Contact us, report a problem, privacy and terms" onClick={() => navigate('/support')} />
+        </SettingsGroup>
 
-        <Card className="mb-6 border-destructive/50">
-          <CardHeader>
-            <CardTitle className="text-lg text-destructive">Danger Zone</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground mb-3">
+        <SettingsGroup title="Account">
+          <SettingsRow
+            icon={<LogOut />}
+            label="Log Out"
+            chevron={false}
+            onClick={async () => {
+              await signOut();
+              navigate('/');
+            }}
+          />
+        </SettingsGroup>
+
+        <section aria-label="Danger Zone" className="space-y-1.5">
+          <h2 className="type-label px-1 text-destructive">Danger Zone</h2>
+          <div className="rounded-xl border border-destructive/30 bg-card p-4">
+            <p className="type-body text-muted-foreground mb-3">
               Permanently delete your account and all your data - restaurants, lists, recipes,
               photos, and shared lists. This can't be undone.
             </p>
             <Button
               type="button"
-              variant="destructive"
+              variant="outline"
+              className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => setDeleteAccountOpen(true)}
             >
               <Trash2 className="h-4 w-4 mr-2" />
               Delete Account
             </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
+        </div>
 
         {/* Which build this device is actually running (see lib/buildInfo).
             Deliberately visible rather than hidden behind a debug gesture:
             when a fix "isn't showing up", this line settles in one glance
             whether the app is running the build you just installed. */}
-        <p className="text-center text-xs text-muted-foreground/70 pb-2">
+        <p className="mt-6 text-center text-xs text-muted-foreground pb-2">
           Build {buildLabel()}
         </p>
       </main>
@@ -670,17 +648,17 @@ export default function Profile() {
         </AlertDialogContent>
       </AlertDialog>
 
+      {accountDeletion.dialog}
+
       {/* Followers Dialog */}
       <Dialog open={followersDialogOpen} onOpenChange={setFollowersDialogOpen}>
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader>
             <DialogTitle>Followers</DialogTitle>
           </DialogHeader>
-          <div className="max-h-[400px] overflow-y-auto">
+          <div className="max-h-[400px] overflow-y-auto overscroll-contain">
             {followersLoading ? (
-              <div className="flex justify-center py-8">
-                <Spinner className="h-6 w-6 animate-spin text-primary" />
-              </div>
+              <RowsSkeleton rows={4} />
             ) : followers.length === 0 ? (
               <p className="text-center py-8 text-muted-foreground">No followers yet</p>
             ) : (
@@ -715,11 +693,9 @@ export default function Profile() {
           <DialogHeader>
             <DialogTitle>Following</DialogTitle>
           </DialogHeader>
-          <div className="max-h-[400px] overflow-y-auto">
+          <div className="max-h-[400px] overflow-y-auto overscroll-contain">
             {followingLoading ? (
-              <div className="flex justify-center py-8">
-                <Spinner className="h-6 w-6 animate-spin text-primary" />
-              </div>
+              <RowsSkeleton rows={4} />
             ) : following.length === 0 ? (
               <p className="text-center py-8 text-muted-foreground">Not following anyone yet</p>
             ) : (
@@ -754,7 +730,7 @@ export default function Profile() {
           <DialogHeader>
             <DialogTitle>Follow Requests</DialogTitle>
           </DialogHeader>
-          <div className="max-h-[400px] overflow-y-auto">
+          <div className="max-h-[400px] overflow-y-auto overscroll-contain">
             {pendingRequests.length === 0 ? (
               <p className="text-center py-8 text-muted-foreground">No pending requests</p>
             ) : (
@@ -776,7 +752,7 @@ export default function Profile() {
                       <Button
                         size="icon"
                         variant="outline"
-                        className="h-8 w-8"
+                        
                         onClick={() => handleAcceptRequest(request.id)}
                       >
                         <Check className="h-4 w-4 text-green-600" />
@@ -784,7 +760,7 @@ export default function Profile() {
                       <Button
                         size="icon"
                         variant="outline"
-                        className="h-8 w-8"
+                        
                         onClick={() => handleRejectRequest(request.id)}
                       >
                         <X className="h-4 w-4 text-destructive" />

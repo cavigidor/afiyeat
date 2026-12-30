@@ -1,6 +1,9 @@
 import { useState } from 'react';
+import { PERMISSION_GATE } from '@/lib/queryClient';
+import { FadeImg } from '@/components/shared/FadeImg';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { Navbar } from '@/components/layout/Navbar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -10,10 +13,13 @@ import { MapPin, Star, DollarSign, Check, Clock, Plus, UtensilsCrossed } from 'l
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
+import { CompactPlaceMap } from '@/components/maps/CompactPlaceMap';
 import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { ShareButton } from '@/components/sharing/ShareButton';
 import { JoinAfiyeatCta, OwnerByline, SharedNotAvailable } from '@/components/sharing/SharedContentBits';
+import { LoadFailure } from '@/components/loading/LoadStates';
+import { GuestSignInInvite } from '@/components/guest/GuestChrome';
 import { useSignedImageUrl } from '@/hooks/useSignedImageUrl';
 import { isDuplicateRestaurant } from '@/lib/duplicateRestaurant';
 import { hapticSuccess } from '@/lib/haptics';
@@ -37,13 +43,14 @@ async function fetchRestaurant(id: string, signedIn: boolean): Promise<Restauran
   if (!isUuid(id)) return null;
 
   if (signedIn) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('restaurants')
       .select(
         'id, name, address, category, rating, price_level, status, latitude, longitude, place_id, apple_place_id, user_id, images:restaurant_images(image_url)',
       )
       .eq('id', id)
       .maybeSingle();
+    if (error) throw error; // CP20: a failure, not "not available"
 
     if (data) {
       const { data: owner } = await supabase
@@ -96,11 +103,12 @@ export default function PublicRestaurant() {
   const { user, loading: authLoading } = useAuth();
   const [saving, setSaving] = useState(false);
 
-  const { data: restaurant, isLoading } = useQuery({
-    queryKey: ['shared-restaurant', id, !!user],
+  const { data: restaurant, isLoading, isError, refetch } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
+    queryKey: ['shared-restaurant', id, user?.id],
     queryFn: () => fetchRestaurant(id!, !!user),
-    enabled: !!id && !authLoading,
-    staleTime: 60 * 1000,
+    // CP17.1: a shared place needs an account (the server returns nothing signed out); don't even ask.
+    enabled: !!id && !authLoading && !!user,
   });
 
   const { signedUrl: photo } = useSignedImageUrl(restaurant?.firstImageUrl);
@@ -159,12 +167,18 @@ export default function PublicRestaurant() {
     <div className="min-h-screen bg-background">
       <Navbar />
       <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-2xl space-y-4">
-        {isLoading || authLoading ? (
+        {!authLoading && !user ? (
+          <GuestSignInInvite what="place" />
+        ) : isLoading || authLoading ? (
           <div className="space-y-4">
             <Skeleton className="aspect-video w-full rounded-xl" />
             <Skeleton className="h-7 w-2/3" />
             <Skeleton className="h-4 w-1/2" />
           </div>
+        ) : isError ? (
+          // CP20: shared content depends on its owner's settings: a failed read (also a refresh) can't
+          // re-verify access, so the failure replaces it - and isn't called "not available".
+          <LoadFailure what="this place" onRetry={() => void refetch()} />
         ) : !restaurant ? (
           <SharedNotAvailable what="place" />
         ) : (
@@ -172,22 +186,22 @@ export default function PublicRestaurant() {
             <Card className="overflow-hidden">
               <div className="relative aspect-video bg-muted">
                 {photo ? (
-                  <img
+                  <FadeImg
                     src={photo}
                     alt={restaurant.name}
                     className="w-full h-full object-cover"
                     decoding="async"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/10 via-secondary/20 to-accent/10">
-                    <UtensilsCrossed className="h-20 w-20 text-primary/60" strokeWidth={1.5} />
+                  <div className="w-full h-full flex items-center justify-center bg-secondary">
+                    <UtensilsCrossed className="h-14 w-14 text-muted-foreground/70" strokeWidth={1.5} />
                   </div>
                 )}
               </div>
               <CardContent className="p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h1 className="text-2xl font-bold leading-tight">{restaurant.name}</h1>
+                    <h1 className="type-title">{restaurant.name}</h1>
                     {restaurant.category && (
                       <p className="text-sm text-muted-foreground mt-0.5">{restaurant.category}</p>
                     )}
@@ -232,7 +246,7 @@ export default function PublicRestaurant() {
                   </Badge>
                   {restaurant.rating != null && restaurant.rating > 0 && (
                     <span className="flex items-center gap-1 text-sm font-medium">
-                      <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
+                      <Star className="h-4 w-4 text-[hsl(var(--star))] fill-[hsl(var(--star))]" />
                       {restaurant.rating}/10
                     </span>
                   )}
@@ -265,6 +279,13 @@ export default function PublicRestaurant() {
                     />
                   </div>
                 )}
+                <CompactPlaceMap
+                  id={restaurant.id}
+                  name={restaurant.name}
+                  latitude={restaurant.latitude}
+                  longitude={restaurant.longitude}
+                  address={restaurant.address}
+                />
 
                 <div className="pt-3 border-t">
                   <OwnerByline owner={restaurant.owner} linkToProfile={!!user} />

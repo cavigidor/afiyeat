@@ -62,6 +62,9 @@ export function usePlaceAutocomplete({ enabled = true, kind = 'food', onSelect }
   // The text a selection writes into the field shouldn't trigger a fresh
   // search that reopens the dropdown the user just closed by choosing.
   const selectedQuery = useRef<string | null>(null);
+  // CP20: the last search failed (offline, server error) - a failure, not "no places found".
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (enabled) warmUpPlaceSearch();
@@ -80,6 +83,7 @@ export function usePlaceAutocomplete({ enabled = true, kind = 'food', onSelect }
 
   useEffect(() => {
     const seq = ++searchSeq.current;
+    setSearchFailed(false);
     if (!enabled || searchQuery.trim().length < 2) {
       setSearchResults([]);
       setSearching(false);
@@ -127,13 +131,17 @@ export function usePlaceAutocomplete({ enabled = true, kind = 'food', onSelect }
         setAnsweredQuery(searchQuery);
         setShowResults(true);
       } catch (err) {
-        if (seq === searchSeq.current) console.error('Search error:', err);
+        if (seq === searchSeq.current) {
+          console.error('Search error:', err);
+          setSearchResults([]);
+          setSearchFailed(true);
+        }
       } finally {
         if (seq === searchSeq.current) setSearching(false);
       }
     }, SEARCH_DELAY_MS);
     return () => clearTimeout(timeoutId);
-  }, [searchQuery, userLocation, enabled, kind]);
+  }, [searchQuery, userLocation, enabled, kind, attempt]);
 
   const selectPlace = (place: PlaceResult) => {
     // Invalidate any search still in flight, and don't start a new one for
@@ -181,6 +189,8 @@ export function usePlaceAutocomplete({ enabled = true, kind = 'food', onSelect }
     showResults,
     setShowResults,
     noResults,
+    searchFailed,
+    retrySearch: () => setAttempt((n) => n + 1),
     dropdownVisible,
     userLocation,
     selectPlace,

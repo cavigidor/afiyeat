@@ -40,7 +40,7 @@ export default function Support() {
       <Navbar />
       <main className="container py-8 sm:py-12 px-4 sm:px-6 max-w-2xl space-y-6">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold">Help &amp; Support</h1>
+          <h1 className="type-page-title">Help &amp; Support</h1>
           <p className="text-muted-foreground mt-1">
             Questions, problems, or something to report? We read every message.
           </p>

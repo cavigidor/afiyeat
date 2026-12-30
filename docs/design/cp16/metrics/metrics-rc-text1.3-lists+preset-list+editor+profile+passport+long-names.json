@@ -1,0 +1,287 @@
+{
+  "label": "rc",
+  "externalRequests": [],
+  "metrics": [
+    {
+      "scene": "lists",
+      "viewport": "phone",
+      "theme": "light",
+      "design": "rc",
+      "text": 1.3,
+      "clsAtLoad": 0,
+      "overflowX": 0,
+      "small": 8,
+      "smallExamples": [
+        "button \"Mine\" 113x42",
+        "button \"Shared1\" 113x42",
+        "button \"Discover\" 113x42",
+        "button \"My Restaurants options\" 42x42"
+      ],
+      "selected": [
+        {
+          "el": "a \"Lists\"",
+          "bg": "rgba(0, 0, 0, 0)",
+          "fg": "rgb(201, 57, 29)",
+          "outline": null
+        },
+        {
+          "el": "button \"Mine\"",
+          "bg": "rgb(247, 245, 243)",
+          "fg": "rgb(29, 35, 48)",
+          "outline": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0"
+        }
+      ],
+      "legacy": [
+        "a.active-press.flex.flex-col",
+        "span.relative",
+        "svg.lucide.lucide-list-checks.h-5",
+        "path.",
+        "path."
+      ],
+      "clipped": 0,
+      "clippedExamples": [],
+      "font": "Poppins",
+      "h1": {
+        "text": "Lists",
+        "size": "39px",
+        "weight": "700"
+      },
+      "fontsLoaded": [
+        "Poppins 400",
+        "Poppins 500",
+        "Poppins 600",
+        "Poppins 700"
+      ]
+    },
+    {
+      "scene": "preset-list",
+      "viewport": "phone",
+      "theme": "light",
+      "design": "rc",
+      "text": 1.3,
+      "clsAtLoad": 0,
+      "overflowX": 0,
+      "small": 1,
+      "smallExamples": [
+        "button \"Who can see this list: E\" 130x36"
+      ],
+      "selected": [
+        {
+          "el": "a \"Lists\"",
+          "bg": "rgba(0, 0, 0, 0)",
+          "fg": "rgb(201, 57, 29)",
+          "outline": null
+        },
+        {
+          "el": "button \"Want to Try, 3\"",
+          "bg": "rgb(247, 245, 243)",
+          "fg": "rgb(29, 35, 48)",
+          "outline": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0"
+        },
+        {
+          "el": "button \"All\"",
+          "bg": "rgb(29, 35, 48)",
+          "fg": "rgb(247, 245, 243)",
+          "outline": null
+        }
+      ],
+      "legacy": [
+        "a.active-press.flex.flex-col",
+        "span.relative",
+        "svg.lucide.lucide-list-checks.h-5",
+        "path.",
+        "path."
+      ],
+      "clipped": 0,
+      "clippedExamples": [],
+      "font": "Poppins",
+      "h1": {
+        "text": "Lists",
+        "size": "39px",
+        "weight": "700"
+      },
+      "fontsLoaded": [
+        "Poppins 400",
+        "Poppins 500",
+        "Poppins 600",
+        "Poppins 700"
+      ]
+    },
+    {
+      "scene": "editor",
+      "viewport": "phone",
+      "theme": "light",
+      "design": "rc",
+      "text": 1.3,
+      "clsAtLoad": 0,
+      "overflowX": 0,
+      "small": 0,
+      "smallExamples": [],
+      "selected": [
+        {
+          "el": "button \"Tried\"",
+          "bg": "rgb(247, 245, 243)",
+          "fg": "rgb(29, 35, 48)",
+          "outline": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0"
+        },
+        {
+          "el": "button \"Red\"",
+          "bg": "rgb(201, 57, 29)",
+          "fg": "rgb(251, 250, 249)",
+          "outline": null
+        }
+      ],
+      "legacy": [
+        "a.active-press.flex.flex-col",
+        "span.relative",
+        "svg.lucide.lucide-list-checks.h-5",
+        "path.",
+        "path."
+      ],
+      "clipped": 0,
+      "clippedExamples": [],
+      "font": "Poppins",
+      "h1": {
+        "text": "Lists",
+        "size": "39px",
+        "weight": "700"
+      },
+      "fontsLoaded": [
+        "Poppins 400",
+        "Poppins 500",
+        "Poppins 600",
+        "Poppins 700"
+      ]
+    },
+    {
+      "scene": "profile",
+      "viewport": "phone",
+      "theme": "light",
+      "design": "rc",
+      "text": 1.3,
+      "clsAtLoad": 0,
+      "overflowX": 0,
+      "small": 1,
+      "smallExamples": [
+        "button \"Change avatar\" 42x42"
+      ],
+      "selected": [
+        {
+          "el": "a \"Profile\"",
+          "bg": "rgba(0, 0, 0, 0)",
+          "fg": "rgb(201, 57, 29)",
+          "outline": null
+        }
+      ],
+      "legacy": [
+        "a.active-press.flex.flex-col",
+        "span.relative",
+        "svg.lucide.lucide-circle-user-round.h-5",
+        "path.",
+        "circle."
+      ],
+      "clipped": 0,
+      "clippedExamples": [],
+      "font": "Poppins",
+      "h1": {
+        "text": "Profile",
+        "size": "31.2px",
+        "weight": "700"
+      },
+      "fontsLoaded": [
+        "Poppins 400",
+        "Poppins 500",
+        "Poppins 600",
+        "Poppins 700"
+      ]
+    },
+    {
+      "scene": "passport",
+      "viewport": "phone",
+      "theme": "light",
+      "design": "rc",
+      "text": 1.3,
+      "clsAtLoad": 0,
+      "overflowX": 0,
+      "small": 1,
+      "smallExamples": [
+        "button \"Back\" 42x42"
+      ],
+      "selected": [],
+      "legacy": [
+        "span.block.h-full.rounded-full",
+        "span.block.h-full.rounded-full",
+        "span.block.h-full.rounded-full",
+        "span.block.h-full.rounded-full"
+      ],
+      "clipped": 0,
+      "clippedExamples": [],
+      "font": "Poppins",
+      "h1": {
+        "text": "My Passport",
+        "size": "31.2px",
+        "weight": "700"
+      },
+      "fontsLoaded": [
+        "Poppins 400",
+        "Poppins 500",
+        "Poppins 600",
+        "Poppins 700"
+      ]
+    },
+    {
+      "scene": "long-names",
+      "viewport": "phone",
+      "theme": "light",
+      "design": "rc",
+      "text": 1.3,
+      "clsAtLoad": 0,
+      "overflowX": 0,
+      "small": 1,
+      "smallExamples": [
+        "button \"Who can see this list: E\" 130x36"
+      ],
+      "selected": [
+        {
+          "el": "a \"Lists\"",
+          "bg": "rgba(0, 0, 0, 0)",
+          "fg": "rgb(201, 57, 29)",
+          "outline": null
+        },
+        {
+          "el": "button \"Want to Try, 3\"",
+          "bg": "rgb(247, 245, 243)",
+          "fg": "rgb(29, 35, 48)",
+          "outline": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0"
+        },
+        {
+          "el": "button \"All\"",
+          "bg": "rgb(29, 35, 48)",
+          "fg": "rgb(247, 245, 243)",
+          "outline": null
+        }
+      ],
+      "legacy": [
+        "a.active-press.flex.flex-col",
+        "span.relative",
+        "svg.lucide.lucide-list-checks.h-5",
+        "path.",
+        "path."
+      ],
+      "clipped": 0,
+      "clippedExamples": [],
+      "font": "Poppins",
+      "h1": {
+        "text": "Lists",
+        "size": "39px",
+        "weight": "700"
+      },
+      "fontsLoaded": [
+        "Poppins 400",
+        "Poppins 500",
+        "Poppins 600",
+        "Poppins 700"
+      ]
+    }
+  ]
+}

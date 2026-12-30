@@ -31,3 +31,8 @@ ios/App/DerivedData
 **/xcuserdata/
 *.xcuserstate
 lovable-sql/
+dist-demo
+preview-shots
+
+# CP16A design preview leftovers (Satoshi was never committed; keep any local copy out of git).
+.design-preview-fonts/

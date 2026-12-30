@@ -1,9 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { Navbar } from '@/components/layout/Navbar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MapPin } from 'lucide-react';
-import { JoinAfiyeatCta, OwnerByline, SharedNotAvailable } from './SharedContentBits';
+import { JoinAfiyeatCta, OwnerByline } from './SharedContentBits';
+import { GuestSignInInvite } from '@/components/guest/GuestChrome';
+import { LoadFailure } from '@/components/loading/LoadStates';
 import { fetchListPreview } from '@/lib/sharedPreview';
 
 /**
@@ -12,12 +15,15 @@ import { fetchListPreview } from '@/lib/sharedPreview';
  *
  * Used to be a redirect straight to the login screen, which meant the
  * person a list was shared with never saw a single place on it.
+ *
+ * CP17.1: the server only answers signed out for a list both of whose guest switches are on, with names
+ * and categories only (no addresses); anything else invites the visitor to sign in.
  */
 export function SharedListPreview({ listId }: { listId: string }) {
-  const { data: list, isLoading } = useQuery({
+  const { data: list, isLoading, isError, refetch } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: ['shared-list-preview', listId],
     queryFn: () => fetchListPreview(listId),
-    staleTime: 60 * 1000,
   });
 
   const hiddenCount = list ? Math.max(0, list.item_count - list.items.length) : 0;
@@ -33,8 +39,11 @@ export function SharedListPreview({ listId }: { listId: string }) {
               <Skeleton key={i} className="h-14 w-full rounded-xl" />
             ))}
           </div>
+        ) : isError ? (
+          // CP20: guest visibility can't be re-verified - the failure, never the earlier preview.
+          <LoadFailure what="this list" onRetry={() => void refetch()} />
         ) : !list ? (
-          <SharedNotAvailable what="list" />
+          <GuestSignInInvite what="list" />
         ) : (
           <>
             <div className="flex items-center gap-3">
@@ -45,7 +54,7 @@ export function SharedListPreview({ listId }: { listId: string }) {
                 {list.icon}
               </div>
               <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-bold truncate">{list.name}</h1>
+                <h1 className="type-title truncate">{list.name}</h1>
                 <p className="text-xs text-muted-foreground">
                   {list.item_count} place{list.item_count === 1 ? '' : 's'}
                 </p>

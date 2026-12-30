@@ -2,53 +2,6 @@ import { Capacitor } from '@capacitor/core';
 
 export const isNative = (): boolean => Capacitor.isNativePlatform();
 
-/**
- * Registers this device for push and hands the token to `onToken`.
- *
- * By default this never shows the system permission prompt: it only
- * registers if the user has already said yes. It used to prompt on every
- * sign-in, which meant a brand-new user's first moment in the app was an
- * iOS dialog asking to send notifications before they'd seen anything -
- * exactly what Apple asks apps not to do, and a reliable way to collect a
- * "Don't Allow" that can never be asked again. Pass `prompt: true` only in
- * response to something the user just did (see lib/pushPrompt.ts).
- */
-export async function initPushNotifications(
-  onToken?: (token: string) => void | Promise<void>,
-  opts: { prompt?: boolean } = {},
-): Promise<void> {
-  if (!isNative()) return;
-  try {
-    const { PushNotifications } = await import('@capacitor/push-notifications');
-    let perm = await PushNotifications.checkPermissions();
-    if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') {
-      if (!opts.prompt) return;
-      perm = await PushNotifications.requestPermissions();
-    }
-    if (perm.receive !== 'granted') return;
-    // This can legitimately run more than once per app session (e.g. the
-    // auth listener firing SIGNED_IN again on token refresh), and each call
-    // used to stack a fresh pair of listeners on top of any still attached
-    // from a previous call - so a single real token event would fire the
-    // (Supabase-upserting) callback once per past call, growing over the
-    // session. Clear out anything previously attached first.
-    await PushNotifications.removeAllListeners();
-    // Listeners must be attached before register() is called - otherwise the
-    // native 'registration' event (with the token) can fire and resolve
-    // before the JS side is listening for it, silently dropping the token
-    // and leaving device_tokens empty even though registration "succeeded".
-    PushNotifications.addListener('registration', (token) => {
-      void onToken?.(token.value);
-    });
-    PushNotifications.addListener('registrationError', (err) => {
-      console.error('Push registration error:', err);
-    });
-    await PushNotifications.register();
-  } catch (err) {
-    console.error('initPushNotifications failed:', err);
-  }
-}
-
 // There is intentionally no "request permissions at startup" helper here any
 // more. The app used to ask for location on every cold launch, before the
 // user had done anything that needed it. Every permission is now requested
@@ -57,7 +10,8 @@ export async function initPushNotifications(
 //     opening Explore (see useLocationPermission / getCurrentPosition)
 //   - camera/photos: choosing to add a photo (the Camera plugin prompts
 //     itself inside capturePhoto)
-//   - notifications: offered after following someone (lib/pushPrompt.ts)
+//   - notifications: Apple's dialog once on first launch (lib/pushPermission.ts),
+//     the one deliberate exception (PM decision 2026-11-18)
 // Screens that merely benefit from location, rather than being about it,
 // use getCurrentPositionIfGranted() below, which never prompts.
 
@@ -73,6 +27,8 @@ export async function initPushNotifications(
  * instead of uncovering an empty shell that then fills in.
  */
 export async function hideSplashScreen(): Promise<void> {
+  // Demo only (CP21A launch preview): the simulated native launch screen listens for this.
+  if (import.meta.env.VITE_DEMO === '1') window.dispatchEvent(new Event('afiyeat-demo-splash-hide'));
   if (!isNative()) return;
   try {
     const { SplashScreen } = await import('@capacitor/splash-screen');
@@ -94,7 +50,10 @@ export async function configureStatusBar(): Promise<void> {
   if (!isNative()) return;
   try {
     const { StatusBar, Style } = await import('@capacitor/status-bar');
-    await StatusBar.setStyle({ style: Style.Light });
+    // CP16: dark glyphs on the light background, light glyphs in dark mode (kept in step by
+    // src/lib/appearance.ts when the system appearance changes).
+    const dark = document.documentElement.classList.contains('dark');
+    await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
   } catch (err) {
     // Not fatal, and not available on every platform - the app is
     // perfectly usable with a default status bar.
@@ -105,6 +64,82 @@ export async function configureStatusBar(): Promise<void> {
 export interface Coords {
   latitude: number;
   longitude: number;
+}
+
+export type PushPermission = 'granted' | 'denied' | 'not-asked' | 'unsupported';
+
+/** This device's notification permission, without ever prompting. */
+export async function getPushPermission(): Promise<PushPermission> {
+  if (import.meta.env.VITE_DEMO === '1') {
+    // Demo preview only: lets screenshots show each iPhone permission state.
+    const demo = (() => { try { return localStorage.getItem('afiyeat-demo-push-permission'); } catch { return null; } })();
+    if (demo === 'granted' || demo === 'denied' || demo === 'not-asked') return demo;
+  }
+  if (!isNative()) return 'unsupported';
+  try {
+    const { PushNotifications } = await import('@capacitor/push-notifications');
+    const { receive } = await PushNotifications.checkPermissions();
+    if (receive === 'granted') return 'granted';
+    if (receive === 'denied') return 'denied';
+    return 'not-asked';
+  } catch {
+    return 'unsupported';
+  }
+}
+
+export type GalleryPick =
+  | { status: 'picked'; files: File[] }
+  | { status: 'cancelled' }
+  | { status: 'unavailable' };
+
+/**
+ * Opens the iPhone's own photo picker with a hard cap on how many photos
+ * can be selected (iOS greys out the rest and shows "Select up to N").
+ *
+ * With a plain <input type="file" multiple>, iOS lets people select any
+ * number of photos and converts every one of them before the app even sees
+ * them, so picking 12 photos meant a long wait just to be told "max 5".
+ * Here the picker itself stops at `limit`, and photos come back already
+ * resized to 1600px JPEGs, so they're quick to hand over.
+ *
+ * Uses Camera.pickImages: deprecated in @capacitor/camera 8 in favour of
+ * chooseFromGallery, but pickImages is the one that uses Apple's standard
+ * picker (PHPicker, no photo-library permission prompt) and resizes
+ * natively. Revisit when upgrading the plugin.
+ *
+ * 'unavailable' means the native picker couldn't be used (web, or the
+ * plugin failed); callers fall back to the file input.
+ */
+export async function pickGalleryPhotos(limit: number): Promise<GalleryPick> {
+  if (!isNative() || limit <= 0) return { status: 'unavailable' };
+  try {
+    const { Camera } = await import('@capacitor/camera');
+    const { photos } = await Camera.pickImages({
+      limit,
+      quality: 82,
+      width: 1600,
+      height: 1600,
+      correctOrientation: true,
+    });
+    const files: File[] = [];
+    // Older Android ignores `limit`; the caller's own count check still
+    // rejects an over-limit selection with the error message.
+    for (const [i, photo] of photos.entries()) {
+      const blob = await (await fetch(photo.webPath)).blob();
+      const ext = photo.format || 'jpeg';
+      files.push(
+        new File([blob], `photo_${Date.now()}_${i}.${ext === 'jpeg' ? 'jpg' : ext}`, {
+          type: blob.type || `image/${ext}`,
+        }),
+      );
+    }
+    return { status: 'picked', files };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/cancel/i.test(message)) return { status: 'cancelled' };
+    console.warn('pickGalleryPhotos failed, falling back to file input:', err);
+    return { status: 'unavailable' };
+  }
 }
 
 export async function capturePhoto(): Promise<File | null> {
@@ -175,4 +210,69 @@ export async function getCurrentPosition(): Promise<Coords> {
   }
   const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true });
   return { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+}
+
+/**
+ * Follows the device's location while a map shows it (CP25 Explore), but only when location is already
+ * allowed: it never asks. Returns a stop function, or null when location isn't allowed (or can't be
+ * watched). Low accuracy is enough for a "you are here" dot and is lighter on the battery.
+ *
+ * CP25 correction: `onLost` is called (once) if permission is withdrawn while watching - the website's
+ * permission status changes, or the device reports a permission error - so the caller can drop the dot.
+ * The watch stops itself then. Nothing is called after `stop()`.
+ */
+export async function watchPositionIfGranted(onCoords: (coords: Coords) => void, onLost?: () => void): Promise<(() => void) | null> {
+  let stopped = false;
+  let lost = false;
+  const loseOnce = (stop: () => void) => {
+    if (stopped || lost) return;
+    lost = true;
+    stop();
+    onLost?.();
+  };
+  const isPermissionError = (e: unknown) => {
+    const err = e as { code?: unknown; message?: unknown } | null;
+    return err?.code === 1 || err?.code === 'OS-PLUG-GLOC-0003' || /denied|permission|not authori[sz]ed/i.test(String(err?.message ?? ''));
+  };
+  try {
+    if (!isNative()) {
+      if (!navigator.permissions?.query || !navigator.geolocation?.watchPosition) return null;
+      const status = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+      if (status.state !== 'granted') return null;
+      let id: number | null = null;
+      const onChange = () => { if (status.state !== 'granted') loseOnce(stop); };
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        status.removeEventListener?.('change', onChange);
+        if (id !== null) navigator.geolocation.clearWatch(id);
+      };
+      status.addEventListener?.('change', onChange);
+      id = navigator.geolocation.watchPosition(
+        (pos) => { if (!stopped && !lost) onCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }); },
+        (err) => { if (isPermissionError(err)) loseOnce(stop); /* otherwise keep the last known dot */ },
+        { enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 },
+      );
+      if (stopped) navigator.geolocation.clearWatch(id); // lost before the id came back
+      return stop;
+    }
+    const { Geolocation } = await import('@capacitor/geolocation');
+    const perm = await Geolocation.checkPermissions();
+    if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') return null;
+    let id: string | null = null;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      if (id) void Geolocation.clearWatch({ id });
+    };
+    id = await Geolocation.watchPosition({ enableHighAccuracy: false, maximumAge: 30_000, timeout: 20_000 }, (pos, err) => {
+      if (stopped || lost) return;
+      if (err && isPermissionError(err)) { loseOnce(stop); return; }
+      if (pos) onCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+    });
+    if (stopped) void Geolocation.clearWatch({ id });
+    return stop;
+  } catch {
+    return null;
+  }
 }

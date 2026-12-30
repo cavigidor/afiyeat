@@ -18,12 +18,18 @@ export { FOLDER_COLORS, TYPE_ICON_SUGGESTIONS };
 // Same add/rename/delete/reorder shape as useFolderManagement, but scoped to
 // a single custom list (custom_list_types.list_id) rather than global to the
 // user - a movies list and a beers list want completely different type sets.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const untyped = () => supabase as unknown as { from: (t: string) => any };
+
 export function useListTypeManagement(
   listId: string,
   types: ManagedListType[],
   onTypesChange: () => void,
+  /** CP15.1: a two-person shared list's categories (shared_list_types). */
+  shared = false,
 ) {
   const { user } = useAuth();
+  const table = () => (shared ? untyped().from('shared_list_types') : supabase.from('custom_list_types'));
   const [isAdding, setIsAdding] = useState(false);
   const [newTypeName, setNewTypeName] = useState('');
   const [selectedColor, setSelectedColor] = useState(FOLDER_COLORS[0]);
@@ -47,7 +53,7 @@ export function useListTypeManagement(
       1 + sortedTypes.reduce((max, t) => Math.max(max, t.sort_order ?? -1), -1);
 
     try {
-      const { error } = await supabase.from('custom_list_types').insert({
+      const { error } = await table().insert({
         list_id: listId,
         user_id: user.id,
         name: newTypeName.trim(),
@@ -86,8 +92,7 @@ export function useListTypeManagement(
     if (!editingTypeId || !editName.trim()) return;
 
     try {
-      const { error } = await supabase
-        .from('custom_list_types')
+      const { error } = await table()
         .update({ name: editName.trim(), color: editColor, icon: editIcon.trim() || null })
         .eq('id', editingTypeId);
 
@@ -105,7 +110,7 @@ export function useListTypeManagement(
 
   const handleDeleteType = async (id: string) => {
     try {
-      const { error } = await supabase.from('custom_list_types').delete().eq('id', id);
+      const { error } = await table().delete().eq('id', id);
       if (error) throw error;
       toast.success('Type deleted');
       onTypesChange();
@@ -126,8 +131,8 @@ export function useListTypeManagement(
 
     try {
       const [{ error: e1 }, { error: e2 }] = await Promise.all([
-        supabase.from('custom_list_types').update({ sort_order: neighborOrder }).eq('id', current.id),
-        supabase.from('custom_list_types').update({ sort_order: currentOrder }).eq('id', neighbor.id),
+        table().update({ sort_order: neighborOrder }).eq('id', current.id),
+        table().update({ sort_order: currentOrder }).eq('id', neighbor.id),
       ]);
       if (e1 || e2) throw e1 || e2;
       onTypesChange();

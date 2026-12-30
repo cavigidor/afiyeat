@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { Button } from '@/components/ui/button';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import {
@@ -9,11 +9,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Users, LogOut, User, ListChecks, ChefHat, Compass, Stamp, ShieldAlert } from 'lucide-react';
+import { LogOut, User, Stamp, ShieldAlert } from 'lucide-react';
+import { HOME_PATH, PRIMARY_TABS } from '@/lib/navigation';
+import { useActiveTab } from '@/hooks/useActiveTab';
 import { fetchIsModerator } from '@/lib/moderation';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import logo from '@/assets/logo.png';
+import { useGuestSignIn } from '@/components/guest/GuestChrome';
 
 async function fetchOwnAvatar(userId: string) {
   const { data } = await supabase
@@ -25,12 +28,14 @@ async function fetchOwnAvatar(userId: string) {
 }
 
 // Primary nav on mobile is the fixed bottom tab bar (see BottomTabBar.tsx) -
-// these desktop-only links (hidden md:flex below) mirror the same four
-// destinations for consistency. Profile intentionally isn't one of them;
-// it stays behind the avatar menu on both breakpoints.
+// these desktop-only links (hidden md:flex below) render from the same
+// PRIMARY_TABS list. "You" isn't one of them on desktop; Profile stays
+// behind the avatar menu there.
 export function Navbar() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const guestSignIn = useGuestSignIn();
+  const activeTab = useActiveTab();
 
   // Shared cache key with Profile.tsx's avatar picker, which writes
   // through to this same query on save - so the menu avatar updates
@@ -58,44 +63,33 @@ export function Navbar() {
 
   const NavLinks = () => (
     <>
-      <Link
-        to="/foodie"
-        className="active-press flex items-center gap-2 text-foreground/80 hover:text-foreground transition-[color,transform] duration-150 ease-out active:opacity-60"
-      >
-        <ChefHat className="h-4 w-4" />
-        <span>Foodie</span>
-      </Link>
-      <Link
-        to="/my-lists"
-        className="active-press flex items-center gap-2 text-foreground/80 hover:text-foreground transition-[color,transform] duration-150 ease-out active:opacity-60"
-      >
-        <ListChecks className="h-4 w-4" />
-        <span>My Lists</span>
-      </Link>
-      <Link
-        to="/friends"
-        className="active-press flex items-center gap-2 text-foreground/80 hover:text-foreground transition-[color,transform] duration-150 ease-out active:opacity-60"
-      >
-        <Users className="h-4 w-4" />
-        <span>Friends</span>
-      </Link>
-      <Link
-        to="/explore"
-        className="active-press flex items-center gap-2 text-foreground/80 hover:text-foreground transition-[color,transform] duration-150 ease-out active:opacity-60"
-      >
-        <Compass className="h-4 w-4" />
-        <span>Explore</span>
-      </Link>
+      {PRIMARY_TABS.filter((tab) => tab.desktop).map((tab) => {
+        const Icon = tab.icon;
+        const active = tab.to === activeTab;
+        return (
+          <Link
+            key={tab.to}
+            to={tab.to}
+            aria-current={active ? 'page' : undefined}
+            className={`active-press flex min-h-11 items-center gap-2 transition-[color,transform] duration-150 ease-out active:opacity-60 ${
+              active ? 'text-primary font-semibold' : 'text-foreground/70 hover:text-foreground'
+            }`}
+          >
+            <Icon className="h-4 w-4" />
+            <span>{tab.label}</span>
+          </Link>
+        );
+      })}
     </>
   );
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60 pt-safe">
+    <header className="sticky top-0 z-50 w-full border-b border-border bg-background pt-safe">
       {/* Slimmer on phones: every screen already has its own title, so a
           64px header with a 48px logo was spending a lot of a small screen
           on branding above a bottom tab bar that takes another 56px. */}
       <div className="container flex h-14 sm:h-16 items-center justify-between gap-3">
-        <Link to="/" className="active-press flex items-center gap-2 min-w-0 transition-opacity duration-150 ease-out active:opacity-70">
+        <Link to={user ? HOME_PATH : '/'} className="active-press flex items-center gap-2 min-w-0 transition-opacity duration-150 ease-out active:opacity-70 min-h-11">
           <img
             src={logo}
             alt="Afiyeat"
@@ -103,7 +97,7 @@ export function Navbar() {
             height={48}
             className="h-9 w-9 sm:h-12 sm:w-12 object-contain shrink-0"
           />
-          <span className="font-semibold text-lg sm:text-xl">Afiyeat</span>
+          <span className="font-wordmark font-semibold text-lg sm:text-xl">Afiyeat</span>
         </Link>
 
         {user && (
@@ -116,7 +110,7 @@ export function Navbar() {
           {user ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="relative h-10 w-10 rounded-full">
+                <Button variant="ghost" aria-label="Account menu" className="relative rounded-full h-11 w-11">
                   <AnimalAvatar
                     emoji={ownAvatar?.avatar_emoji}
                     color={ownAvatar?.avatar_color}
@@ -155,10 +149,11 @@ export function Navbar() {
             // Returning users need Sign in in the header; new users get a
             // full-width "Join" in the page itself.
             <div className="flex items-center gap-2 shrink-0">
-              <Button variant="ghost" onClick={() => navigate('/auth')}>
+              {/* CP17: both come back to the page they were browsing. */}
+              <Button variant="ghost" onClick={() => guestSignIn('signin')}>
                 Sign in
               </Button>
-              <Button className="hidden sm:inline-flex" onClick={() => navigate('/auth?mode=signup')}>
+              <Button className="hidden sm:inline-flex" onClick={() => guestSignIn('signup')}>
                 Join free
               </Button>
             </div>

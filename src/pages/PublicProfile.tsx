@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from 'react';
+import { PERMISSION_GATE } from '@/lib/queryClient';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { Navbar } from '@/components/layout/Navbar';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { Button } from '@/components/ui/button';
@@ -13,7 +15,6 @@ import { RestaurantListToolbar } from '@/components/restaurants/RestaurantListTo
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { PassportBadge, usePassportFrame } from '@/components/passport/PassportBadge';
 import { hapticSuccess } from '@/lib/haptics';
-import { offerPushAfterFollow } from '@/lib/pushPrompt';
 import { useRestaurantListControls } from '@/hooks/useRestaurantListControls';
 import { useViewMode } from '@/hooks/useViewMode';
 import { useAuth } from '@/contexts/AuthContext';
@@ -23,7 +24,8 @@ import type { SavedRestaurant } from '@/lib/restaurantTypes';
 import { UserPlus, UserMinus, Lock, ArrowLeft, Check, Clock, ListChecks } from 'lucide-react';
 import { toast } from 'sonner';
 import { useState } from 'react';
-import { Spinner } from '@/components/ui/spinner';
+import { LoadFailure, ProfileSkeleton, RowsSkeleton } from '@/components/loading/LoadStates';
+import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
 
 interface PublicListSummary {
   id: string;
@@ -127,29 +129,33 @@ export default function PublicProfile() {
     }
   }, [user, authLoading, navigate]);
 
-  const { data: profile, isLoading: profileLoading } = useQuery({
-    queryKey: ['public-profile', userId],
+  const { data: profile, isLoading: profileLoading, isError: profileFailed, refetch: refetchProfile } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
+    queryKey: ['public-profile', userId, user?.id],
     queryFn: () => fetchPublicProfile(userId!),
     enabled: !!userId,
   });
 
   const { data: followStatus } = useQuery({
+    ...PERMISSION_GATE,
     queryKey: ['follow-status', user?.id, userId],
     queryFn: () => fetchFollowStatus(user!.id, userId!),
     enabled: !!user && !!userId && user.id !== userId,
   });
 
   const isOwnProfile = user?.id === userId;
-  const canViewRestaurants = isOwnProfile || !profile?.is_private || followStatus === 'accepted';
+  const canViewRestaurants = !!profile && (isOwnProfile || !profile.is_private || followStatus === 'accepted');
 
-  const { data: restaurants = [], isLoading: restaurantsLoading } = useQuery({
-    queryKey: ['public-restaurants', userId],
+  const { data: restaurants = [], isLoading: restaurantsLoading, isError: restaurantsFailed, refetch: refetchRestaurants } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
+    queryKey: ['public-restaurants', userId, user?.id],
     queryFn: () => fetchPublicRestaurants(userId!),
     enabled: !!userId && canViewRestaurants,
   });
 
   const { data: profileFolders = [] } = useQuery({
-    queryKey: ['public-folders', userId],
+    ...PERMISSION_GATE,
+    queryKey: ['public-folders', userId, user?.id],
     queryFn: () => fetchPublicFolders(userId!),
     enabled: !!userId && canViewRestaurants,
   });
@@ -168,8 +174,9 @@ export default function PublicProfile() {
   // here since the underlying rule is identical, not restaurant-specific.
   const canViewLists = canViewRestaurants;
 
-  const { data: publicLists = [], isLoading: listsLoading } = useQuery({
-    queryKey: ['public-lists', userId],
+  const { data: publicLists = [], isLoading: listsLoading, isError: listsFailed, refetch: refetchLists } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
+    queryKey: ['public-lists', userId, user?.id],
     queryFn: () => fetchPublicLists(userId!),
     enabled: !!userId && canViewLists && contentTab === 'lists',
   });
@@ -191,7 +198,6 @@ export default function PublicProfile() {
       toast.success(profile?.is_private ? 'Follow request sent' : 'Now following!');
       void hapticSuccess();
       invalidateFollow();
-      void offerPushAfterFollow({ pending: !!profile?.is_private });
     }
   };
 
@@ -216,10 +222,15 @@ export default function PublicProfile() {
   const [viewMode, setViewMode] = useViewMode('public-profile');
   const [detailRestaurant, setDetailRestaurant] = useState<DetailRestaurant | null>(null);
 
-  if (authLoading || profileLoading) {
+  // CP20: someone else's profile depends on their privacy and blocks, so any failed read (including a
+  // background refresh) shows the failure instead of what was loaded before - never "User not found".
+  if (authLoading || profileLoading || profileFailed) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-3xl">
+          {profileFailed ? <LoadFailure what="this profile" onRetry={() => void refetchProfile()} /> : <ProfileSkeleton />}
+        </main>
       </div>
     );
   }
@@ -229,7 +240,7 @@ export default function PublicProfile() {
       <div className="min-h-screen bg-background">
         <Navbar />
         <main className="container py-8 px-4 text-center">
-          <h1 className="text-xl font-semibold mb-2">User not found</h1>
+          <h1 className="type-section mb-2">User not found</h1>
           <Button variant="outline" onClick={() => navigate(-1)}>
             <ArrowLeft className="h-4 w-4 mr-2" /> Go back
           </Button>
@@ -245,7 +256,7 @@ export default function PublicProfile() {
       <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-3xl">
         <Link
           to="/explore"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-4"
+          className="inline-flex min-h-11 items-center gap-1.5 text-muted-foreground hover:text-foreground transition-colors mb-2"
         >
           <ArrowLeft className="h-4 w-4" /> Back to Explore
         </Link>
@@ -261,7 +272,7 @@ export default function PublicProfile() {
               emojiClassName="text-3xl"
             />
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold">
+              <h1 className="type-title">
                 {profile.display_name || profile.username}
               </h1>
               {profile.username && (
@@ -319,9 +330,9 @@ export default function PublicProfile() {
 
             {contentTab === 'restaurants' ? (
               restaurantsLoading ? (
-                <div className="flex items-center justify-center py-16">
-                  <Spinner className="h-8 w-8 animate-spin text-primary" />
-                </div>
+                viewMode === 'list' ? <RowsSkeleton rows={4} /> : <CardGridSkeleton count={4} />
+              ) : restaurantsFailed ? (
+                <LoadFailure what="their places" onRetry={() => void refetchRestaurants()} />
               ) : restaurants.length === 0 ? (
                 <div className="text-center py-16 bg-card rounded-xl">
                   <p className="text-muted-foreground">No restaurants added yet.</p>
@@ -362,7 +373,7 @@ export default function PublicProfile() {
                       </p>
                     </div>
                   ) : viewMode === 'list' ? (
-                    <div className="space-y-2">
+                    <div className="border-t border-border/70">
                       {filteredRestaurants.map((restaurant) => (
                         <RestaurantListRow
                           key={restaurant.id}
@@ -381,9 +392,9 @@ export default function PublicProfile() {
                 </div>
               )
             ) : listsLoading ? (
-              <div className="flex items-center justify-center py-16">
-                <Spinner className="h-8 w-8 animate-spin text-primary" />
-              </div>
+              <RowsSkeleton rows={4} />
+            ) : listsFailed ? (
+              <LoadFailure what="their lists" onRetry={() => void refetchLists()} />
             ) : publicLists.length === 0 ? (
               <div className="text-center py-16 bg-card rounded-xl">
                 <p className="text-muted-foreground">No lists yet.</p>
@@ -394,7 +405,7 @@ export default function PublicProfile() {
                   <Card
                     key={list.id}
                     interactive
-                    className="hover:shadow-md transition-shadow overflow-hidden"
+                    className="overflow-hidden"
                     onClick={() => navigate(`/u/${userId}/lists/${list.id}`)}
                   >
                     <div className="h-1.5" style={{ backgroundColor: list.color }} />

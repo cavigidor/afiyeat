@@ -1,3 +1,5 @@
+import { cardAddress } from '@/lib/appleMaps';
+import { FadeImg } from '@/components/shared/FadeImg';
 import { memo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -18,7 +20,6 @@ import type { CustomList } from './CreateListDialog';
 import type { CustomListItem } from './AddCustomListItemDialog';
 import type { ManagedListStatus } from '@/hooks/useListStatusManagement';
 import type { ManagedListType } from '@/hooks/useListTypeManagement';
-import { Spinner } from '@/components/ui/spinner';
 
 function formatPrice(item: CustomListItem, list: CustomList): string | null {
   if (!list.show_price) return null;
@@ -54,27 +55,25 @@ function CustomListItemCardImpl({ item, list, statuses, types = [], onEdit, onDe
   const showImageArea = list.show_photos;
 
   return (
-    <Card interactive className="group overflow-hidden hover:shadow-lg transition-shadow">
+    <Card interactive className="group overflow-hidden">
       {showImageArea && (
         <div className="relative aspect-video bg-muted overflow-hidden">
           {imageLoading ? (
-            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/10 to-accent/10">
-              <Spinner className="h-8 w-8 animate-spin text-muted-foreground/50" />
-            </div>
+            <div className="w-full h-full" aria-hidden data-testid="photo-placeholder" />
           ) : !showFallback ? (
-            <img
+            <FadeImg
               src={firstImage}
               alt={item.name}
               onError={() => setImgFailed(true)}
               loading="lazy"
               decoding="async"
-              className="w-full h-full object-cover transition-transform group-hover:scale-105"
+              className="w-full h-full object-cover transition-[opacity,transform] group-hover:scale-105"
             />
           ) : (
             <div
               className="w-full h-full flex items-center justify-center"
               style={{
-                background: `linear-gradient(135deg, ${itemTypes[0]?.color || list.color}22, ${itemTypes[0]?.color || list.color}11)`,
+                background: `${itemTypes[0]?.color || list.color}1F`,
               }}
             >
               <span className="text-5xl">{itemTypes[0]?.icon || list.icon}</span>
@@ -87,7 +86,7 @@ function CustomListItemCardImpl({ item, list, statuses, types = [], onEdit, onDe
                   variant="destructive"
                   size="icon"
                   aria-label="Delete item"
-                  className="h-8 w-8"
+                  
                   onClick={(e) => {
                     e.stopPropagation();
                     onDelete();
@@ -103,7 +102,7 @@ function CustomListItemCardImpl({ item, list, statuses, types = [], onEdit, onDe
                     variant="secondary"
                     size="icon"
                     aria-label="Item options"
-                    className="h-8 w-8 reveal-on-hover"
+                    className="reveal-on-hover"
                   >
                     <MoreHorizontal className="h-4 w-4" />
                   </Button>
@@ -148,10 +147,10 @@ function CustomListItemCardImpl({ item, list, statuses, types = [], onEdit, onDe
                 </Badge>
               ))}
             </div>
-            {list.show_location && item.address && (
+            {list.show_location && cardAddress(item) && (
               <p className="text-sm text-muted-foreground truncate flex items-center gap-1 mt-1">
                 <MapPin className="h-3 w-3 flex-shrink-0" />
-                {item.address}
+                {cardAddress(item)}
               </p>
             )}
           </div>
@@ -163,7 +162,7 @@ function CustomListItemCardImpl({ item, list, statuses, types = [], onEdit, onDe
               name={item.name}
               variant="ghost"
               iconOnly
-              className="h-8 w-8 shrink-0"
+              className="-my-2 shrink-0"
             />
           )}
           {!showImageArea ? (
@@ -172,7 +171,7 @@ function CustomListItemCardImpl({ item, list, statuses, types = [], onEdit, onDe
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 text-destructive shrink-0"
+                  className="text-destructive shrink-0"
                   aria-label="Delete item"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -185,7 +184,7 @@ function CustomListItemCardImpl({ item, list, statuses, types = [], onEdit, onDe
             ) : (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label="Item options" className="h-8 w-8 shrink-0">
+                  <Button variant="ghost" size="icon" aria-label="Item options" className="-my-2 -mr-2 shrink-0">
                     <MoreHorizontal className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -227,7 +226,7 @@ function CustomListItemCardImpl({ item, list, statuses, types = [], onEdit, onDe
           <div className="flex items-center gap-4 mt-3">
             {formatRating(item, list) && (
               <div className="flex items-center gap-1">
-                <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
+                <Star className="h-4 w-4 text-[hsl(var(--star))] fill-[hsl(var(--star))]" />
                 <span className="text-sm">{formatRating(item, list)}</span>
               </div>
             )}

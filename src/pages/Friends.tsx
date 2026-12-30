@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { RowsSkeleton } from '@/components/loading/LoadStates';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
 import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
@@ -7,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RestaurantCard } from '@/components/restaurants/RestaurantCard';
 import { RestaurantListRow } from '@/components/restaurants/RestaurantListRow';
 import { RestaurantDetailDialog, type DetailRestaurant } from '@/components/restaurants/RestaurantDetailDialog';
@@ -15,11 +17,10 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { withApplePlaceDetails } from '@/lib/appleMaps';
 import type { SavedRestaurant } from '@/lib/restaurantTypes';
-import { Search, UserPlus, UserMinus, Users, Sparkles, Check, Clock, X } from 'lucide-react';
+import { Search, UserPlus, UserMinus, Users, Sparkles, Check, Clock, X, ArrowLeft } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { hapticSuccess } from '@/lib/haptics';
-import { offerPushAfterFollow } from '@/lib/pushPrompt';
 import { useMapCenter } from '@/hooks/useMapCenter';
 import { PlaceMap, type MapPoint } from '@/components/maps/PlaceMap';
 import { useViewMode } from '@/hooks/useViewMode';
@@ -32,7 +33,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { SharedLists } from '@/components/shared/SharedLists';
+import { useGoBack } from '@/hooks/useGoBack';
+import { SHARED_LISTS_PATH, sharedListPath } from '@/lib/navigation';
 import { LocationDeniedDialog } from '@/components/shared/LocationDeniedDialog';
 import { NearMeButton } from '@/components/shared/NearMeButton';
 import { Spinner } from '@/components/ui/spinner';
@@ -126,11 +128,17 @@ export default function Friends() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  // Arriving here via "Share" on a custom list, or a shared-list preview on
-  // My Lists, passes navigation state to land straight on the right tab and
-  // list instead of the default Discover view.
+  const goBack = useGoBack('/activity');
+  // Friends is about people now; shared lists live under Lists
+  // (/my-lists/shared/:id). Anything still arriving the old way - state
+  // asking for the Shared Lists tab, optionally with a list - is forwarded
+  // there instead of being shown here.
   const navState = location.state as { tab?: 'discover' | 'shared'; listId?: string } | null;
-  const [topTab, setTopTab] = useState<'discover' | 'shared'>(navState?.tab ?? 'discover');
+  useEffect(() => {
+    if (location.pathname !== '/friends' || navState?.tab !== 'shared') return;
+    navigate(navState.listId ? sharedListPath(navState.listId) : SHARED_LISTS_PATH, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Profile[]>([]);
   const [selectedUser, setSelectedUser] = useState<Profile | null>(null);
@@ -237,7 +245,6 @@ export default function Friends() {
       toast.success('Now following!');
       void hapticSuccess();
       invalidateFollowing();
-      void offerPushAfterFollow({ pending: false });
     }
   };
 
@@ -270,9 +277,11 @@ export default function Friends() {
   };
 
   if (authLoading) {
+    // CP20: the page's frame and the shape of what's coming, not a page spinner.
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container max-w-2xl px-4 py-4 sm:px-6 sm:py-8"><RowsSkeleton rows={5} /></main>
       </div>
     );
   }
@@ -282,15 +291,14 @@ export default function Friends() {
       <Navbar />
 
       <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8">
-        <h1 className="text-2xl sm:text-3xl font-bold mb-4 sm:mb-6">Friends</h1>
+        {/* Not a tab - reached from Activity, Home and Lists - so it needs
+            its own way back. */}
+        <Button variant="ghost" size="sm" className="-ml-2 mb-1" onClick={goBack}>
+          <ArrowLeft className="h-4 w-4 mr-1.5" />
+          Back
+        </Button>
+        <h1 className="type-page-title mb-4 sm:mb-6">Friends</h1>
 
-        <Tabs value={topTab} onValueChange={(v) => setTopTab(v as 'discover' | 'shared')}>
-          <TabsList className="mb-4 sm:mb-6">
-            <TabsTrigger value="discover">Discover</TabsTrigger>
-            <TabsTrigger value="shared">Shared Lists</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="discover">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-8">
           {/* Search and Following List */}
           <div className="lg:col-span-1 space-y-6">
@@ -369,9 +377,7 @@ export default function Friends() {
               </CardHeader>
               <CardContent>
                 {suggestedLoading ? (
-                  <div className="flex justify-center py-4">
-                    <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
-                  </div>
+                  <RowsSkeleton rows={3} />
                 ) : suggested.length === 0 ? (
                   <p className="text-center text-muted-foreground py-4">
                     No suggestions available
@@ -478,7 +484,7 @@ export default function Friends() {
                       emojiClassName="text-lg sm:text-xl"
                     />
                     <div>
-                      <h2 className="text-lg sm:text-xl font-bold">
+                      <h2 className="text-lg sm:type-title">
                         {selectedUser.display_name || selectedUser.username}'s List
                       </h2>
                       <p className="text-sm text-muted-foreground">
@@ -585,7 +591,7 @@ export default function Friends() {
                               />
                             </div>
                             <Select value={friendSortBy} onValueChange={(v) => setFriendSortBy(v as RestaurantSortBy)}>
-                              <SelectTrigger className="w-full sm:w-[168px] h-9 shrink-0">
+                              <SelectTrigger className="h-11 w-full shrink-0 gap-1.5 rounded-full border-0 bg-muted px-3.5 font-medium sm:w-[168px]">
                                 <SelectValue placeholder="Sort" />
                               </SelectTrigger>
                               <SelectContent>
@@ -647,7 +653,7 @@ export default function Friends() {
                               </p>
                             </div>
                           ) : friendViewMode === 'list' ? (
-                            <div className="space-y-2">
+                            <div className="border-t border-border/70">
                               {filtered.map((restaurant) => (
                                 <RestaurantListRow
                                   key={restaurant.id}
@@ -691,12 +697,6 @@ export default function Friends() {
             )}
           </div>
         </div>
-          </TabsContent>
-
-          <TabsContent value="shared">
-            <SharedLists following={following} initialSelectedListId={navState?.listId} />
-          </TabsContent>
-        </Tabs>
       </main>
 
       <RestaurantDetailDialog

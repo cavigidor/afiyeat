@@ -80,11 +80,17 @@ export default {
   				to: {
   					height: '0'
   				}
+  			},
+  			// CP20A: an honest "working on it" bar when real progress isn't known.
+  			'indeterminate': {
+  				'0%': { transform: 'translateX(-100%)' },
+  				'100%': { transform: 'translateX(300%)' }
   			}
   		},
   		animation: {
   			'accordion-down': 'accordion-down 0.2s ease-out',
-  			'accordion-up': 'accordion-up 0.2s ease-out'
+  			'accordion-up': 'accordion-up 0.2s ease-out',
+  			'indeterminate': 'indeterminate 1.2s ease-in-out infinite'
   		},
   		boxShadow: {
   			'2xs': 'var(--shadow-2xs)',
@@ -96,19 +102,10 @@ export default {
   			'2xl': 'var(--shadow-2xl)'
   		},
   		fontFamily: {
-  			sans: [
-  				'Poppins',
-  				'ui-sans-serif',
-  				'system-ui',
-  				'-apple-system',
-  				'BlinkMacSystemFont',
-  				'Segoe UI',
-  				'Roboto',
-  				'Helvetica Neue',
-  				'Arial',
-  				'Noto Sans',
-  				'sans-serif'
-  			],
+  			// The stack lives in --font-sans (index.css: Poppins first, exactly as before).
+  			sans: ['var(--font-sans)'],
+  			// Sign-in / sign-up keep Poppins whatever the app's typeface (CP16 requirement).
+  			auth: ['var(--font-auth)'],
   			serif: [
   				'Merriweather',
   				'ui-serif',

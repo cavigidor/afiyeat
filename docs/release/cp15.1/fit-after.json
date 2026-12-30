@@ -1,0 +1,202 @@
+[
+  {
+    "scenario": "universal-add-restaurant",
+    "viewport": "390x844",
+    "dialogHeight": 844,
+    "overflow": 0,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "universal-add-custom",
+    "viewport": "390x844",
+    "dialogHeight": 844,
+    "overflow": 0,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "universal-add-shared",
+    "viewport": "390x844",
+    "dialogHeight": 844,
+    "overflow": 0,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "restaurant-add",
+    "viewport": "390x844",
+    "dialogHeight": 844,
+    "overflow": 0,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "restaurant-edit",
+    "viewport": "390x844",
+    "dialogHeight": 844,
+    "overflow": 0,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "custom-edit",
+    "viewport": "390x844",
+    "dialogHeight": 844,
+    "overflow": 0,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "custom-edit-books",
+    "viewport": "390x844",
+    "dialogHeight": 844,
+    "overflow": 0,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "shared-add",
+    "viewport": "390x844",
+    "dialogHeight": 249,
+    "overflow": 0,
+    "saveLabel": null,
+    "saveVisible": false,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "shared-edit",
+    "viewport": "390x844",
+    "dialogHeight": 844,
+    "overflow": 0,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "quick-add-place",
+    "viewport": "390x844",
+    "dialogHeight": 189,
+    "overflow": 0,
+    "saveLabel": null,
+    "saveVisible": false,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "universal-add-restaurant",
+    "viewport": "320x568",
+    "dialogHeight": 568,
+    "overflow": 147,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "universal-add-custom",
+    "viewport": "320x568",
+    "dialogHeight": 568,
+    "overflow": 151,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "universal-add-shared",
+    "viewport": "320x568",
+    "dialogHeight": 568,
+    "overflow": 233,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "restaurant-add",
+    "viewport": "320x568",
+    "dialogHeight": 568,
+    "overflow": 19,
+    "saveLabel": "Add",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "restaurant-edit",
+    "viewport": "320x568",
+    "dialogHeight": 568,
+    "overflow": 149,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "custom-edit",
+    "viewport": "320x568",
+    "dialogHeight": 568,
+    "overflow": 19,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "custom-edit-books",
+    "viewport": "320x568",
+    "dialogHeight": 568,
+    "overflow": 0,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "shared-add",
+    "viewport": "320x568",
+    "dialogHeight": 269,
+    "overflow": 0,
+    "saveLabel": null,
+    "saveVisible": false,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "shared-edit",
+    "viewport": "320x568",
+    "dialogHeight": 568,
+    "overflow": 101,
+    "saveLabel": "Save",
+    "saveVisible": true,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "quick-add-place",
+    "viewport": "320x568",
+    "dialogHeight": 209,
+    "overflow": 0,
+    "saveLabel": null,
+    "saveVisible": false,
+    "smallTargets": 0,
+    "smallExamples": []
+  }
+]

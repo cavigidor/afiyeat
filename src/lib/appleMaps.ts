@@ -68,12 +68,56 @@ export function warmUpPlaceSearch(): void {
 // Details (resolve)
 // ---------------------------------------------------------------------
 
-// In-memory copy for this session, so the same place isn't asked for twice
-// while the app is open. Place details aren't private, so it isn't tied to
-// the signed-in account; it simply empties on relaunch.
+// Short in-memory copy, so the same place isn't asked for twice while a
+// screen is open (the only client-side copy of Apple-derived details;
+// nothing is persisted). Details are resolved only for places the signed-in
+// person can see, so the copy belongs to one account:
+//   * every request is tagged with the account "generation" it was made in;
+//     a request that finishes after sign-out or an account switch is thrown
+//     away and can't fill the next account's copy or remove its requests;
+//   * sign-out and account changes empty it straight away (auth listener),
+//     not only on the next lookup;
+//   * entries are deleted when they expire, and the copy is capped.
 const memory = new Map<string, { place: ApplePlace; until: number }>();
-const MEMORY_TTL_MS = 30 * 60 * 1000;
+export const APPLE_PLACE_MEMORY_TTL_MS = 15 * 60 * 1000;
+const MEMORY_MAX_ENTRIES = 500;
+const RESOLVE_CHUNK = 200;
+let memoryOwner: string | null = null;
+let generation = 0;
 const inFlight = new Map<string, Promise<void>>();
+
+function setOwner(owner: string | null) {
+  if (owner === memoryOwner) return;
+  memory.clear();
+  inFlight.clear();
+  memoryOwner = owner;
+  generation += 1;
+}
+
+/** Empties the copy now (sign-out). */
+export function clearApplePlaceMemory(): void {
+  memory.clear();
+  inFlight.clear();
+  memoryOwner = null;
+  generation += 1;
+}
+
+function pruneMemory(now: number) {
+  for (const [id, entry] of memory) if (entry.until <= now) memory.delete(id);
+  // Oldest first (insertion order) once over the cap.
+  while (memory.size > MEMORY_MAX_ENTRIES) memory.delete(memory.keys().next().value as string);
+}
+
+try {
+  supabase.auth.onAuthStateChange?.((_event, session) => setOwner(session?.user?.id ?? null));
+} catch {
+  // Test doubles without an auth listener: the per-call check below still applies.
+}
+
+/** For tests: how many entries the copy holds. */
+export function applePlaceMemorySize(): number {
+  return memory.size;
+}
 
 /**
  * Details for a set of Apple place IDs. Unknown or unavailable IDs are
@@ -81,41 +125,23 @@ const inFlight = new Map<string, Promise<void>>();
  * label.
  */
 export async function resolveApplePlaces(ids: readonly (string | null | undefined)[]): Promise<Record<string, ApplePlace>> {
+  // Apple-derived details are only resolved for signed-in people. Signed
+  // out, callers show the item's own saved label.
+  const { data: sessionData } = await supabase.auth.getSession();
+  setOwner(sessionData.session?.user?.id ?? null);
+  if (!memoryOwner) return {};
+  const myGeneration = generation;
+
   const now = Date.now();
+  pruneMemory(now);
   const unique = Array.from(new Set(ids.filter((id): id is string => !!id)));
   const out: Record<string, ApplePlace> = {};
   const needed: string[] = [];
 
   for (const id of unique) {
     const hit = memory.get(id);
-    if (hit && hit.until > now) out[id] = hit.place;
+    if (hit) out[id] = hit.place;
     else needed.push(id);
-  }
-
-  // Fast path: details another visitor already fetched are in the shared
-  // short-lived cache, readable directly (expired rows are hidden by RLS).
-  if (needed.length > 0) {
-    const { data: cached } = await supabase
-      .from('place_cache')
-      .select('apple_place_id, name, address, latitude, longitude, category, country_code')
-      .in('apple_place_id', needed);
-    const until = Date.now() + MEMORY_TTL_MS;
-    for (const row of cached ?? []) {
-      const place: ApplePlace = {
-        id: row.apple_place_id,
-        name: row.name,
-        address: row.address,
-        latitude: row.latitude,
-        longitude: row.longitude,
-        category: row.category,
-        countryCode: row.country_code,
-      };
-      memory.set(place.id, { place, until });
-      out[place.id] = place;
-    }
-    for (let i = needed.length - 1; i >= 0; i--) {
-      if (out[needed[i]]) needed.splice(i, 1);
-    }
   }
 
   // Join requests already in flight for the same IDs instead of repeating them.
@@ -127,29 +153,31 @@ export async function resolveApplePlaces(ids: readonly (string | null | undefine
     else toRequest.push(id);
   }
 
-  for (let i = 0; i < toRequest.length; i += 200) {
-    const chunk = toRequest.slice(i, i + 200);
-    const request = invoke<{ places: Record<string, ApplePlace> }>(
+  for (let i = 0; i < toRequest.length; i += RESOLVE_CHUNK) {
+    const chunk = toRequest.slice(i, i + RESOLVE_CHUNK);
+    const request: Promise<void> = invoke<{ places: Record<string, ApplePlace> }>(
       { action: 'resolve', ids: chunk },
       "Couldn't load place details.",
     )
       .then((result) => {
-        const until = Date.now() + MEMORY_TTL_MS;
-        for (const [id, place] of Object.entries(result.places ?? {})) {
-          memory.set(id, { place, until });
-        }
+        if (myGeneration !== generation) return; // another account by now
+        const until = Date.now() + APPLE_PLACE_MEMORY_TTL_MS;
+        for (const [id, place] of Object.entries(result.places ?? {})) memory.set(id, { place, until });
+        pruneMemory(Date.now());
       })
       .catch((err) => {
         console.error('resolveApplePlaces failed:', err);
       })
       .finally(() => {
-        for (const id of chunk) inFlight.delete(id);
+        // Only remove our own entries: a newer request may hold these IDs now.
+        for (const id of chunk) if (inFlight.get(id) === request) inFlight.delete(id);
       });
     for (const id of chunk) inFlight.set(id, request);
     waits.push(request);
   }
 
   await Promise.all(waits);
+  if (myGeneration !== generation) return {}; // signed out or switched while waiting
   for (const id of needed) {
     const hit = memory.get(id);
     if (hit) out[id] = hit.place;
@@ -179,7 +207,7 @@ export interface AppleFilled {
 
 export async function withApplePlaceDetails<T extends PlaceFields>(
   rows: T[],
-): Promise<(T & { appleFilled?: AppleFilled })[]> {
+): Promise<(T & { appleFilled?: AppleFilled; countryCode?: string | null })[]> {
   const ids = rows.map((r) => r.apple_place_id).filter((id): id is string => !!id);
   if (ids.length === 0) return rows;
   const places = await resolveApplePlaces(ids);
@@ -195,8 +223,19 @@ export async function withApplePlaceDetails<T extends PlaceFields>(
       latitude: fillPin ? place.latitude : row.latitude,
       longitude: fillPin ? place.longitude : row.longitude,
       appleFilled: { address: fillAddress, pin: fillPin },
+      countryCode: place.countryCode,
     };
   });
+}
+
+/**
+ * The address to show on a list card (CP10, Apple Maps gate D): only what
+ * the person saved themselves. Apple-derived details are shown when a place
+ * is opened, next to a compact Apple map, not on every card in a list.
+ */
+export function cardAddress(row: { address?: string | null; appleFilled?: AppleFilled }): string | null {
+  if (row.appleFilled?.address) return null;
+  return row.address ?? null;
 }
 
 /**
@@ -308,7 +347,8 @@ declare global {
 }
 
 const MAPKIT_SRC = 'https://cdn.apple-mapkit.com/mk/6/mapkit.core.js';
-const MAPKIT_LIBRARIES = ['map', 'annotations'];
+// services: place and area search on Explore's map (CP3), straight from MapKit JS.
+const MAPKIT_LIBRARIES = ['map', 'annotations', 'services'];
 let mapkitPromise: Promise<MapKit> | null = null;
 
 async function fetchMapKitToken(): Promise<string> {

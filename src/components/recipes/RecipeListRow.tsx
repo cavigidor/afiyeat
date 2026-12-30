@@ -19,11 +19,11 @@ function RecipeListRowImpl({ recipe, isOwner, onDelete, onClick }: RecipeListRow
   const getDifficultyColor = (difficulty: string | null) => {
     switch (difficulty) {
       case 'easy':
-        return 'bg-green-500/10 text-green-600 dark:text-green-400';
+        return 'bg-[hsl(var(--success-surface))] text-[hsl(var(--success))]';
       case 'medium':
-        return 'bg-yellow-500/10 text-yellow-600 dark:text-yellow-400';
+        return 'bg-[hsl(var(--warning-surface))] text-[hsl(var(--warning))]';
       case 'hard':
-        return 'bg-red-500/10 text-red-600 dark:text-red-400';
+        return 'bg-[hsl(var(--danger-surface))] text-destructive';
       default:
         return 'bg-muted text-muted-foreground';
     }
@@ -32,7 +32,7 @@ function RecipeListRowImpl({ recipe, isOwner, onDelete, onClick }: RecipeListRow
   return (
     <Card
       interactive
-      className="flex items-center gap-3 p-3 hover:shadow-md hover:border-primary/40 transition-shadow"
+      className="flex items-center gap-3 p-3 transition-colors hover:bg-muted/40"
       onClick={onClick}
       role="button"
       tabIndex={0}
@@ -77,7 +77,7 @@ function RecipeListRowImpl({ recipe, isOwner, onDelete, onClick }: RecipeListRow
         <Button
           variant="ghost"
           size="icon"
-          className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
+          className="text-destructive hover:text-destructive shrink-0"
           aria-label="Delete recipe"
           onClick={(e) => {
             e.stopPropagation();

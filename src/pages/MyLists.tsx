@@ -1,6 +1,11 @@
+import { ImportListSheet } from '@/components/lists/ImportListSheet';
+import { PERMISSION_GATE } from '@/lib/queryClient';
+import { SurpriseSheet } from '@/components/surprise/SurpriseSheet';
+import { AfiyeatPicksSection } from '@/components/picks/OfficialCollections';
 import { useState, useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
 import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
 import { Button } from '@/components/ui/button';
@@ -23,13 +28,25 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { Plus, ListChecks, Settings, Trash2, UtensilsCrossed, ListPlus, Users, AlertTriangle } from 'lucide-react';
+import { Plus, Settings, Trash2, Users, AlertTriangle, MoreHorizontal, ChevronRight, Dices, LayoutGrid, List as ListIcon } from 'lucide-react';
+import { readHubView, writeHubView, type HubView } from '@/lib/hubView';
 import { toast } from 'sonner';
 import { CreateListDialog, type CustomList } from '@/components/lists/CreateListDialog';
+import { AddItemDialog } from '@/components/lists/AddItemDialog';
 import { CreateSharedListDialog } from '@/components/shared/CreateSharedListDialog';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
 import { useFollowing } from '@/hooks/useFollowing';
 import { Spinner } from '@/components/ui/spinner';
+import { loadPhase, LoadFailure, RowsSkeleton, StaleNotice } from '@/components/loading/LoadStates';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CommunityListsBrowser } from '@/components/discovery/CommunityListsBrowser';
+import { RECIPES_PATH, sharedListPath } from '@/lib/navigation';
+import { NewListSheet } from '@/components/lists/v2/NewListSheet';
+import { ListGlyph, MY_RESTAURANTS_GLYPH } from '@/components/lists/v2/ListGlyph';
+import { nounOf } from '@/lib/listPresets';
+import { useMyShareIdentity } from '@/hooks/useMyShareIdentity';
+import type { ListVisibility } from '@/lib/listVisibility';
+import { cn } from '@/lib/utils';
 
 async function fetchMyLists(userId: string): Promise<CustomList[]> {
   const { data, error } = await supabase
@@ -81,9 +98,8 @@ interface SharedListPreview {
   } | null;
 }
 
-// Lightweight version of SharedLists.tsx's own fetch - just enough to show
-// a preview card here (name + partner), full item lists still live on the
-// Friends > Shared Lists tab.
+// Just enough to show a card per shared list (name + partner). Each card
+// opens the list at /my-lists/shared/:id (SharedListDetail).
 async function fetchSharedLists(userId: string): Promise<SharedListPreview[]> {
   const { data, error } = await supabase
     .from('shared_lists')
@@ -110,11 +126,69 @@ async function fetchSharedLists(userId: string): Promise<SharedListPreview[]> {
   }));
 }
 
+type ListsTab = 'mine' | 'shared' | 'discover';
+const isListsTab = (v: string | null): v is ListsTab => v === 'mine' || v === 'shared' || v === 'discover';
+
+/**
+ * Lists: "things I want to remember, organise or share."
+ *   - Mine: My Restaurants (pinned) and every custom list you've made.
+ *   - Shared: two-person lists with a friend. Each opens at
+ *     /my-lists/shared/:id, still under Lists.
+ *   - Discover: lists other people are building, identified or anonymous -
+ *     the same browser as Explore -> Lists. /my-lists?tab=discover opens it.
+ */
 export default function MyLists() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [tab, setTab] = useState<ListsTab>('mine');
+  const [addItemOpen, setAddItemOpen] = useState(false);
+  const [newListOpen, setNewListOpen] = useState(false);
+  // CP12: Import a list (from the New list sheet, or /my-lists?import=1).
+  const [importOpen, setImportOpen] = useState(false);
+  const [importSource, setImportSource] = useState<'notes' | 'google'>('notes');
+  // CP16B: grid (default) or rows, remembered on this device.
+  const [hubView, setHubView] = useState<HubView>(readHubView);
+  const changeHubView = (v: HubView) => { setHubView(v); writeHubView(v); };
+  const [surpriseOpen, setSurpriseOpen] = useState(false);
+  // A preset to open the New list sheet on (Explore's "Add a wine" with no Wines list yet).
+  const [newListPreset, setNewListPreset] = useState<string | null>(null);
+  // Lists -> Discover can open on a search (old Explore -> Lists links, Search's "see all").
+  const [discoverQuery, setDiscoverQuery] = useState('');
+
+  // This tab stays mounted under other routes, so only follow ?tab= while
+  // the URL is actually /my-lists.
+  useEffect(() => {
+    if (location.pathname !== '/my-lists') return;
+    const params = new URLSearchParams(location.search);
+    const t = params.get('tab');
+    if (isListsTab(t)) setTab(t);
+    if (t === 'discover') setDiscoverQuery(params.get('q') ?? '');
+    // ?create=1 (and the old /my-lists/new link, which redirects here) opens
+    // the preset picker. There is no blank list any more (CP2). ?create=<preset key>
+    // opens straight on that preset.
+    if (params.has('import')) {
+      setTab('mine');
+      setImportSource(params.get('import') === 'google' ? 'google' : 'notes');
+      setImportOpen(true);
+      navigate('/my-lists', { replace: true });
+    }
+    if (params.has('create')) {
+      setTab('mine');
+      const key = params.get('create');
+      setNewListPreset(key && key !== '1' ? key : null);
+      setNewListOpen(true);
+      navigate('/my-lists', { replace: true });
+    }
+  }, [location.pathname, location.search, navigate]);
+
+  const changeTab = (t: ListsTab) => {
+    setTab(t);
+    navigate(t === 'mine' ? '/my-lists' : `/my-lists?tab=${t}`, { replace: true });
+  };
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
+  const identity = useMyShareIdentity();
   const [createSharedOpen, setCreateSharedOpen] = useState(false);
   const [editList, setEditList] = useState<CustomList | null>(null);
   const [deleteListId, setDeleteListId] = useState<string | null>(null);
@@ -129,29 +203,36 @@ export default function MyLists() {
     }
   }, [user, authLoading, navigate]);
 
-  const { data: lists = [], isLoading: loadingLists } = useQuery({
+  const { data: lists = [], isLoading: loadingLists, isError: listsFailed, refetch: refetchLists, isFetched: listsFetched, dataUpdatedAt: listsAt } = useQuery({
     queryKey: ['custom_lists', user?.id],
     queryFn: () => fetchMyLists(user!.id),
     enabled: !!user,
   });
 
-  const { data: itemCounts = {} } = useQuery({
+  // CP20.1: counts are shown only once they've actually loaded - a failed or pending count is left out,
+  // never shown as 0.
+  const { data: itemCounts } = useQuery({
     queryKey: ['custom_list_item_counts', user?.id],
     queryFn: () => fetchItemCounts(user!.id),
     enabled: !!user,
   });
 
-  const { data: restaurantCount = 0 } = useQuery({
+  const { data: restaurantCount } = useQuery({
     queryKey: ['restaurant_count', user?.id],
     queryFn: () => fetchRestaurantCount(user!.id),
     enabled: !!user,
   });
 
-  const { data: sharedLists = [] } = useQuery({
+  const sharedQuery = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
     queryKey: ['shared_lists_preview', user?.id],
     queryFn: () => fetchSharedLists(user!.id),
     enabled: !!user,
   });
+  // Shared lists depend on membership: after a failed read nothing earlier is shown (no count either).
+  const sharedLists = sharedQuery.isError ? [] : sharedQuery.data ?? [];
+  const sharedPhase = loadPhase(sharedQuery, authLoading).phase;
+
 
   const invalidateLists = () => {
     queryClient.invalidateQueries({ queryKey: ['custom_lists', user?.id] });
@@ -193,170 +274,156 @@ export default function MyLists() {
     }
   };
 
-  if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
 
-      <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
+      {/* pb-24 on phones keeps the last card clear of the Add item button. */}
+      <main className="container pt-4 sm:pt-8 pb-24 md:pb-8 px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold">My Lists</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Everything you're tracking - your restaurants, and any custom list you create.
-            </p>
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="sm" className="sm:size-default shrink-0">
-                <Plus className="h-4 w-4 sm:mr-2" />
-                <span className="hidden sm:inline">Create New List</span>
+          <h1 className="type-page-title">Lists</h1>
+          <div className="flex shrink-0 items-center gap-2">
+            {/* Desktop: Add item sits next to New list. Phones get the
+                floating button below instead, like My Restaurants. */}
+            <Button className="hidden md:inline-flex" variant="outline" onClick={() => setAddItemOpen(true)}>
+              <Plus className="h-4 w-4 mr-1.5" />
+              Add item
+            </Button>
+            {tab === 'mine' && (
+              <Button variant="ghost" size="icon" className="text-muted-foreground"
+                aria-label={hubView === 'grid' ? 'Show lists as rows' : 'Show lists as a grid'}
+                onClick={() => changeHubView(hubView === 'grid' ? 'list' : 'grid')}>
+                {hubView === 'grid' ? <ListIcon className="h-5 w-5" /> : <LayoutGrid className="h-5 w-5" />}
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => { setEditList(null); setCreateOpen(true); }}>
-                <ListPlus className="h-4 w-4 mr-2" />
-                Personal List
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setCreateSharedOpen(true)}>
-                <Users className="h-4 w-4 mr-2" />
-                Shared List with a Friend
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            )}
+            {/* One filled action per screen (Add item); New list is a quieter text action. */}
+            <Button variant="ghost" className="h-11 gap-1.5 px-3 text-primary active-press" onClick={() => setNewListOpen(true)}>
+              <Plus className="h-4 w-4" />New list
+                            </Button>
+          </div>
         </div>
 
-        {loadingLists ? (
-          <CardGridSkeleton />
-        ) : (
-          <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-            {/* Pinned - My Restaurants is the flagship list and always shows
-                first, ahead of any custom list. It isn't a custom_lists row
-                (predates that table) - manage restaurant types from within
-                that page, but it can be cleared out entirely from here. */}
-            <Card
-              interactive
-              className="hover:shadow-md transition-shadow overflow-hidden border-primary/30"
-              onClick={() => navigate('/my-list')}
-            >
-              <div className="h-1.5 bg-primary" />
-              <CardContent className="p-4 flex items-center gap-3">
-                <div className="w-11 h-11 rounded-lg flex items-center justify-center text-xl shrink-0 bg-primary/10 text-primary">
-                  <UtensilsCrossed className="h-5 w-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium truncate">My Restaurants</p>
-                  <p className="text-xs text-muted-foreground">
-                    {restaurantCount} place{restaurantCount === 1 ? '' : 's'}
-                  </p>
-                </div>
-                {restaurantCount > 0 && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 shrink-0 text-destructive hover:text-destructive"
-                    aria-label="Delete My Restaurants"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDeleteRestaurantsOpen(true);
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
+        <Tabs value={tab} onValueChange={(v) => changeTab(v as ListsTab)}>
+          <TabsList className="w-full sm:w-auto">
+            <TabsTrigger value="mine" className="flex-1 sm:flex-initial">Mine</TabsTrigger>
+            <TabsTrigger value="shared" className="flex-1 sm:flex-initial gap-1.5">
+              Shared
+              {sharedPhase === 'ready' && !sharedQuery.isError && sharedLists.length > 0 && (
+                <span className="text-xs text-muted-foreground">{sharedLists.length}</span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="discover" className="flex-1 sm:flex-initial">Discover</TabsTrigger>
+          </TabsList>
+        </Tabs>
 
-            {lists.length === 0 ? (
-              <Card className="sm:col-span-2 lg:col-span-3">
+        {/* Mine: the familiar grid of tiles, or one list per row (remembered on this device). Surprise Me
+            (CP14) comes first either way. */}
+        {/* CP20: the shape of the chosen layout while the account or the lists load; a failed load is an
+            error with a retry (never "no lists"); a failed refresh keeps what's shown and says so. */}
+        {tab === 'mine' && listsFailed && listsAt > 0 && <StaleNotice onRetry={() => void refetchLists()} />}
+        {tab === 'mine' && (authLoading || loadingLists ? (
+          hubView === 'list' ? <RowsSkeleton rows={6} /> : <CardGridSkeleton />
+        ) : listsFailed && !listsAt && listsFetched ? (
+          <LoadFailure what="your lists" onRetry={() => void refetchLists()} />
+        ) : (
+          <div className={hubView === 'list' ? '-mx-4 sm:mx-0' : 'space-y-3'} data-testid={`lists-hub-${hubView}`}>
+            <button type="button" onClick={() => setSurpriseOpen(true)}
+              className={cn('flex min-h-[64px] w-full items-center gap-3 text-left active-press',
+                hubView === 'list' ? 'border-b border-border/70 px-4 hover:bg-muted/60' : 'rounded-xl bg-secondary px-3 hover:bg-secondary/70')}>
+              <span className={cn('inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-primary', hubView === 'list' ? 'bg-accent' : 'bg-background')} aria-hidden>
+                <Dices className="h-5 w-5" strokeWidth={1.75} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="type-item-name block">Surprise me</span>
+                <span className="type-meta block">Pick something from your lists</span>
+              </span>
+              <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+            </button>
+            {(() => {
+              const Item = hubView === 'list' ? ListRow : ListTile;
+              const items = (
+                <>
+                  {/* Pinned: My Restaurants is the flagship list and always comes first. It isn't a
+                      custom_lists row (it predates that table); it can still be cleared from its menu. */}
+                  <Item icon={MY_RESTAURANTS_GLYPH} name="My Restaurants"
+                    meta={restaurantCount === undefined ? 'Pinned' : `${restaurantCount} place${restaurantCount === 1 ? '' : 's'} · Pinned`}
+                    onOpen={() => navigate('/my-list')}
+                    menu={(restaurantCount ?? 0) > 0 ? [{ label: 'Delete all places', destructive: true, onSelect: () => setDeleteRestaurantsOpen(true) }] : []} />
+                  {/* Pinned: Recipes (CP3 moved them here from Explore -> Food). */}
+                  <Item icon="📖" name="Recipes" meta="Saved and scanned · Pinned" onOpen={() => navigate(RECIPES_PATH)} menu={[]} />
+                  {lists.map((list) => {
+                    const count = itemCounts ? itemCounts[list.id] || 0 : null;
+                    const noun = nounOf(list);
+                    const audience = capitalize(audienceWord(list.visibility, identity.isPrivate));
+                    return (
+                      <Item key={list.id} icon={list.icon} color={list.color} name={list.name}
+                        meta={count === null ? audience : `${count} ${count === 1 ? noun.one : noun.many} · ${audience}`}
+                        onOpen={() => navigate(`/my-lists/${list.id}`)}
+                        menu={[
+                          { label: 'List settings', onSelect: () => { setEditList(list); setCreateOpen(true); } },
+                          { label: 'Delete list', destructive: true, onSelect: () => setDeleteListId(list.id) },
+                        ]} />
+                    );
+                  })}
+                </>
+              );
+              return hubView === 'list' ? items : (
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+                  {items}
+                  <button
+                    type="button"
+                    onClick={() => setNewListOpen(true)}
+                    className="flex min-h-[120px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-input/70 text-primary transition-colors hover:bg-accent active-press"
+                  >
+                    <Plus className="h-5 w-5" />
+                    <span className="type-item-name">New list</span>
+                  </button>
+                </div>
+              );
+            })()}
+          </div>
+        ))}
+
+        {tab === 'shared' && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground flex items-center gap-1.5">
+              <Users className="h-4 w-4 shrink-0" />
+              Lists you build together with a friend - you both add, tick off and comment.
+            </p>
+            {sharedPhase === 'loading' ? (
+              <RowsSkeleton rows={2} />
+            ) : sharedPhase === 'failed' || sharedQuery.isError ? (
+              <LoadFailure what="your shared lists" onRetry={() => void sharedQuery.refetch()} />
+            ) : sharedLists.length === 0 ? (
+              <Card>
                 <CardContent className="py-10 text-center">
-                  <ListChecks className="h-10 w-10 mx-auto text-muted-foreground/50 mb-3" />
-                  <h3 className="text-base font-medium mb-1">No custom lists yet</h3>
+                  <Users className="h-10 w-10 mx-auto text-muted-foreground/50 mb-3" />
+                  <h3 className="text-base font-medium mb-1">No shared lists yet</h3>
                   <p className="text-sm text-muted-foreground mb-4">
-                    Create a list for anything - movies to watch, beers to try, books to read.
+                    {following.length > 0
+                      ? 'Plan date nights, trips or a wine list with someone you follow.'
+                      : 'Follow a friend first, then start a list together.'}
                   </p>
-                  <Button size="sm" onClick={() => { setEditList(null); setCreateOpen(true); }}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Create New List
-                  </Button>
+                  {following.length > 0 ? (
+                    <Button size="sm" onClick={() => setCreateSharedOpen(true)}>
+                      <Plus className="h-4 w-4 mr-2" />
+                      Start a shared list
+                    </Button>
+                  ) : (
+                    <Button size="sm" onClick={() => navigate('/friends')}>
+                      Find people
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             ) : (
-            lists.map((list) => (
-              <Card
-                key={list.id}
-                interactive
-                className="hover:shadow-md transition-shadow overflow-hidden"
-                onClick={() => navigate(`/my-lists/${list.id}`)}
-              >
-                <div className="h-1.5" style={{ backgroundColor: list.color }} />
-                <CardContent className="p-4 flex items-center gap-3">
-                  <div
-                    className="w-11 h-11 rounded-lg flex items-center justify-center text-xl shrink-0"
-                    style={{ backgroundColor: `${list.color}22` }}
-                  >
-                    {list.icon}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium truncate">{list.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {itemCounts[list.id] || 0} item{itemCounts[list.id] === 1 ? '' : 's'}
-                    </p>
-                  </div>
-                  <div className="flex items-center shrink-0">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      aria-label="List settings"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditList(list);
-                        setCreateOpen(true);
-                      }}
-                    >
-                      <Settings className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-destructive hover:text-destructive"
-                      aria-label="Delete list"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteListId(list.id);
-                      }}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ))
-            )}
-          </div>
-        )}
-
-        {sharedLists.length > 0 && (
-          <div className="space-y-3 pt-2">
-            <h2 className="text-lg font-semibold flex items-center gap-2">
-              <Users className="h-5 w-5" />
-              Shared Lists
-            </h2>
             <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
               {sharedLists.map((sl) => (
                 <Card
                   key={sl.id}
                   interactive
-                  className="hover:shadow-md transition-shadow overflow-hidden"
-                  onClick={() => navigate('/friends', { state: { tab: 'shared', listId: sl.id } })}
+                  className="overflow-hidden"
+                  onClick={() => navigate(sharedListPath(sl.id))}
                 >
                   <CardContent className="p-4 flex items-center gap-3">
                     <AnimalAvatar
@@ -374,9 +441,47 @@ export default function MyLists() {
                 </Card>
               ))}
             </div>
+            )}
+          </div>
+        )}
+
+        {/* The same browser as Explore -> Lists: one source, one look. */}
+        {tab === 'discover' && (
+          <div className="space-y-5">
+            {/* Official Afiyeat collections first, set apart from what members share. */}
+            <AfiyeatPicksSection />
+            <CommunityListsBrowser initialQuery={discoverQuery} excludeOwn />
           </div>
         )}
       </main>
+
+      {/* Add to any list without opening it first. Same placement and look
+          as My Restaurants' Add place button. */}
+      <Button
+        onClick={() => setAddItemOpen(true)}
+        className="md:hidden fixed right-4 z-40 h-12 rounded-full px-5 shadow-lg active-press bottom-[calc(56px+env(safe-area-inset-bottom,0px)+16px)]"
+      >
+        <Plus className="h-5 w-5 mr-1.5" />
+        Add item
+      </Button>
+
+      <AddItemDialog
+        open={addItemOpen}
+        onOpenChange={setAddItemOpen}
+        preferredDestination={tab === 'shared' ? 'shared' : null}
+      />
+
+      <NewListSheet
+        open={newListOpen}
+        onOpenChange={(o) => { setNewListOpen(o); if (!o) setNewListPreset(null); }}
+        initialPresetKey={newListPreset}
+        existingNames={lists.map((l) => l.name)}
+        onSharedList={() => setCreateSharedOpen(true)}
+        onImport={(source = 'notes') => { setImportSource(source); setImportOpen(true); }}
+      />
+
+      <ImportListSheet open={importOpen} onOpenChange={setImportOpen} initialSource={importSource} />
+      <SurpriseSheet open={surpriseOpen} onOpenChange={setSurpriseOpen} />
 
       <CreateListDialog
         open={createOpen}
@@ -435,6 +540,90 @@ export default function MyLists() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+/** "followers" / "everyone" / "only me" / "anonymous", for a list tile's second line. */
+function audienceWord(visibility: ListVisibility | undefined, privateAccount: boolean): string {
+  if (visibility === 'private') return 'only me';
+  if (visibility === 'anonymous') return 'anonymous';
+  return privateAccount ? 'followers' : 'everyone';
+}
+
+interface TileMenuItem { label: string; onSelect: () => void; destructive?: boolean }
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** CP16: a list as an open row (no card), with a 44 pt options button. */
+function ListRow({ icon, color, name, meta, onOpen, menu }: {
+  icon: string; color?: string; name: string; meta: string; onOpen: () => void; menu: TileMenuItem[];
+}) {
+  return (
+    <div className="relative flex items-center border-b border-border/70">
+      <button type="button" onClick={onOpen} className="flex min-h-[64px] min-w-0 flex-1 items-center gap-3 py-2 pl-4 pr-1 text-left active-press hover:bg-muted/60">
+        <ListGlyph icon={icon} color={color} />
+        <span className="min-w-0 flex-1">
+          <span className="type-item-name block line-clamp-2 [overflow-wrap:anywhere]">{name}</span>
+          <span className="type-meta block truncate">{meta}</span>
+        </span>
+      </button>
+      {menu.length > 0 ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label={`${name} options`}
+              className="mr-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted active-press">
+              <MoreHorizontal className="h-5 w-5" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {menu.map((m) => (
+              <DropdownMenuItem key={m.label} onClick={m.onSelect} className={cn(m.destructive && 'text-destructive focus:text-destructive')}>
+                {m.destructive ? <Trash2 className="mr-2 h-4 w-4" /> : <Settings className="mr-2 h-4 w-4" />}
+                {m.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : <span className="mr-1 w-11 shrink-0" aria-hidden />}
+    </div>
+  );
+}
+
+function ListTile({ icon, color, name, meta, onOpen, menu }: {
+  icon: string; color?: string; name: string; meta: string; onOpen: () => void; menu: TileMenuItem[];
+}) {
+  // CP16B: the familiar tile, on a quiet surface instead of a bordered, shadowed card.
+  return (
+    <div className="group relative min-w-0 rounded-xl bg-secondary transition-colors hover:bg-secondary/70">
+      <button type="button" onClick={onOpen} className="flex h-full min-h-[120px] w-full flex-col items-start gap-3 rounded-xl p-3.5 text-left active-press">
+        <ListGlyph icon={icon} color={color} />
+        <span className="min-w-0 w-full">
+          <span className="type-item-name block line-clamp-2 [overflow-wrap:anywhere]">{name}</span>
+          <span className="type-meta mt-0.5 block truncate">{meta}</span>
+        </span>
+      </button>
+      {menu.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`${name} options`}
+              className="absolute right-0.5 top-0.5 inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background/60 active-press"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {menu.map((m) => (
+              <DropdownMenuItem key={m.label} onClick={m.onSelect} className={cn(m.destructive && 'text-destructive focus:text-destructive')}>
+                {m.destructive ? <Trash2 className="mr-2 h-4 w-4" /> : <Settings className="mr-2 h-4 w-4" />}
+                {m.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }

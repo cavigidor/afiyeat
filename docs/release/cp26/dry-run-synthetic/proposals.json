@@ -1,0 +1,201 @@
+{
+ "format": 2,
+ "classifier": "cp26.1-rules-2",
+ "snapshotAt": "2026-12-18T12:00:00.000Z",
+ "generatedAt": "2026-12-18T16:28:11.818Z",
+ "method": "rules-only",
+ "proposals": [
+  {
+   "kind": "restaurant",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "field": "c_cuisine",
+   "value": "Türkiye",
+   "reason": "From the restaurant’s name",
+   "nameMd5": "f3c423b9312bea61ad74d4e9d0e756be"
+  },
+  {
+   "kind": "restaurant",
+   "id": "00000000-0000-4000-8000-000000000002",
+   "field": "c_cuisine",
+   "value": "Middle East",
+   "reason": "From the restaurant’s name",
+   "nameMd5": "d61fc3ea03f42a6ea1490630d72a00e2"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000003",
+   "field": "c_cuisine",
+   "value": "Sichuan, China",
+   "reason": "From the restaurant’s name",
+   "nameMd5": "06b0a245687cd03eb646b6600d488742"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000008",
+   "field": "c_cuisine",
+   "value": "India",
+   "reason": "From the restaurant’s name",
+   "nameMd5": "f5855a82fe36ed7f76b829eab4255b3d"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000010",
+   "field": "c_cuisine",
+   "value": "Mexico",
+   "reason": "From the restaurant’s name",
+   "nameMd5": "a3f396f90f688ea66300931de3bb71de"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000012",
+   "field": "c_cuisine",
+   "value": "Vietnam",
+   "reason": "From the restaurant’s name",
+   "nameMd5": "f02cb0f7ae544c45d8922c1397515970"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000013",
+   "field": "c_origin",
+   "value": "Yirgacheffe, Ethiopia",
+   "reason": "From the coffee’s name",
+   "nameMd5": "0a7c2b15c08bfefa55d07a6803073869"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000014",
+   "field": "c_origin",
+   "value": "Colombia",
+   "reason": "From the coffee’s name",
+   "nameMd5": "75cc1417b5b02e95cd3b6612dd6642b2"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000015",
+   "field": "c_origin",
+   "value": "Nyeri, Kenya",
+   "reason": "From the coffee’s name",
+   "nameMd5": "19dceef10b09e3ad1be2220e57b6aa89"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000019",
+   "field": "c_origin",
+   "value": "Sumatra, Indonesia",
+   "reason": "From the coffee’s name",
+   "nameMd5": "6b6b187e1a52baa5fe91e83b56df18ae"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000022",
+   "field": "c_region",
+   "value": "Tuscany, Italy",
+   "reason": "From the wine’s name",
+   "nameMd5": "a965e515e6bcee1ce0333f86a11f1094"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000023",
+   "field": "c_region",
+   "value": "Bordeaux, France",
+   "reason": "From the wine’s name",
+   "nameMd5": "4cf9f04f9b52a4845b15c025533240a2"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000025",
+   "field": "c_region",
+   "value": "Bordeaux, France",
+   "reason": "From the producer",
+   "nameMd5": "7c968015a466383c8c7e96f16037dbd8"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000026",
+   "field": "c_region",
+   "value": "Piedmont, Italy",
+   "reason": "From the wine’s name",
+   "nameMd5": "d418faf0d085771873993ace928685f3"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000027",
+   "field": "c_region",
+   "value": "Rioja, Spain",
+   "reason": "From the wine’s name",
+   "nameMd5": "9c363df535fcc65af6b6e1e643acd7dc"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000029",
+   "field": "c_region",
+   "value": "Burgundy, France",
+   "reason": "From the wine’s name",
+   "nameMd5": "47391ecadf10b1b72ffd94d3985fb449"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000031",
+   "field": "c_region",
+   "value": "Napa Valley, United States",
+   "reason": "From the wine’s name",
+   "nameMd5": "ee1a685c2d97e2d254291d75de7b23b2"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000033",
+   "field": "c_country",
+   "value": "Campania, Italy",
+   "reason": "From the destination’s name",
+   "nameMd5": "eaefb69b4067198a0a5aea93f0effe7a"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000034",
+   "field": "c_country",
+   "value": "Tuscany, Italy",
+   "reason": "From the destination’s name",
+   "nameMd5": "b6111b6a101e80da31bd9fc31655164b"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000035",
+   "field": "c_country",
+   "value": "Kyōto Prefecture, Japan",
+   "reason": "From the destination’s name",
+   "nameMd5": "42c2c425119d59f392dd163b6e86ba40"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000038",
+   "field": "c_country",
+   "value": "Rome, Italy",
+   "reason": "From the destination’s name",
+   "nameMd5": "1f49f770adc6c84629f50ce3ca2a2109"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000040",
+   "field": "c_country",
+   "value": "Bali, Indonesia",
+   "reason": "From the destination’s name",
+   "nameMd5": "53b98f90a1c4b17176913e24570306bb"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000041",
+   "field": "c_country",
+   "value": "Scandinavia",
+   "reason": "From the destination’s name",
+   "nameMd5": "b95f8b72a53498a84d49bbaee497de96"
+  },
+  {
+   "kind": "list_item",
+   "id": "00000000-0000-4000-8000-000000000042",
+   "field": "c_country",
+   "value": "Paris, France",
+   "reason": "From the destination’s name",
+   "nameMd5": "e20d37a5d7fcc4c35be6fc18a8e71bfa"
+  }
+ ]
+}

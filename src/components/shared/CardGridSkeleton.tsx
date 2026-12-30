@@ -2,7 +2,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 /**
  * Placeholder for a single card in the same shape as RestaurantCard /
- * RecipeCard / CustomListItemCard / EventCard (aspect-video image area,
+ * RecipeCard / CustomListItemCard (aspect-video image area,
  * title line, one shorter meta line) - so the loading state doesn't jump
  * around once real cards swap in.
  */

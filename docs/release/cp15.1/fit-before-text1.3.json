@@ -1,0 +1,254 @@
+[
+  {
+    "scenario": "universal-add-restaurant",
+    "viewport": "390x844",
+    "dialogHeight": 802,
+    "overflow": 428,
+    "saveLabel": "Add to My Restaurants",
+    "saveVisible": true,
+    "smallTargets": 3,
+    "smallExamples": [
+      "button:To Go:137x42",
+      "button:Been There:137x42",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "universal-add-custom",
+    "viewport": "390x844",
+    "dialogHeight": 802,
+    "overflow": 235,
+    "saveLabel": "Add to Coffee Shops",
+    "saveVisible": true,
+    "smallTargets": 6,
+    "smallExamples": [
+      "button:☕Coffee Shops:165x42",
+      "button:🍽️My Restaurants:182x42",
+      "button:Want to Go:137x42",
+      "button:Been There:137x42",
+      "span::26x26",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "restaurant-add",
+    "viewport": "390x844",
+    "dialogHeight": 802,
+    "overflow": 501,
+    "saveLabel": "Add Place",
+    "saveVisible": false,
+    "smallTargets": 2,
+    "smallExamples": [
+      "select:To GoBeen There:1x1",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "restaurant-edit",
+    "viewport": "390x844",
+    "dialogHeight": 802,
+    "overflow": 662,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 4,
+    "smallExamples": [
+      "select:To GoBeen There:1x1",
+      "input::284x42",
+      "button:Remove photo:26x26",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "custom-edit",
+    "viewport": "390x844",
+    "dialogHeight": 802,
+    "overflow": 323,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 3,
+    "smallExamples": [
+      "span::26x26",
+      "button::26x26",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "custom-edit-books",
+    "viewport": "390x844",
+    "dialogHeight": 766,
+    "overflow": 0,
+    "saveLabel": "Save Changes",
+    "saveVisible": true,
+    "smallTargets": 6,
+    "smallExamples": [
+      "button:1 star:42x42",
+      "button:2 stars:42x42",
+      "button:3 stars:42x42",
+      "button:4 stars:42x42",
+      "button:5 stars:42x42",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "shared-add",
+    "viewport": "390x844",
+    "dialogHeight": 802,
+    "overflow": 157,
+    "saveLabel": "Add Place",
+    "saveVisible": false,
+    "smallTargets": 3,
+    "smallExamples": [
+      "button:Search:137x42",
+      "button:My Lists:137x42",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "shared-edit",
+    "viewport": "390x844",
+    "dialogHeight": 760,
+    "overflow": 0,
+    "saveLabel": "Save Changes",
+    "saveVisible": true,
+    "smallTargets": 1,
+    "smallExamples": [
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "quick-add-place",
+    "viewport": "390x844",
+    "dialogHeight": 271,
+    "overflow": 0,
+    "saveLabel": null,
+    "saveVisible": false,
+    "smallTargets": 0,
+    "smallExamples": []
+  },
+  {
+    "scenario": "universal-add-restaurant",
+    "viewport": "320x568",
+    "dialogHeight": 526,
+    "overflow": 772,
+    "saveLabel": "Add to My Restaurants",
+    "saveVisible": true,
+    "smallTargets": 3,
+    "smallExamples": [
+      "button:To Go:83x42",
+      "button:Been There:133x42",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "universal-add-custom",
+    "viewport": "320x568",
+    "dialogHeight": 526,
+    "overflow": 537,
+    "saveLabel": "Add to Coffee Shops",
+    "saveVisible": true,
+    "smallTargets": 6,
+    "smallExamples": [
+      "button:☕Coffee Shops:165x42",
+      "button:🍽️My Restaurants:182x42",
+      "button:Want to Go:102x42",
+      "button:Been There:102x42",
+      "span::26x26",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "restaurant-add",
+    "viewport": "320x568",
+    "dialogHeight": 526,
+    "overflow": 780,
+    "saveLabel": "Add Place",
+    "saveVisible": false,
+    "smallTargets": 2,
+    "smallExamples": [
+      "select:To GoBeen There:1x1",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "restaurant-edit",
+    "viewport": "320x568",
+    "dialogHeight": 526,
+    "overflow": 962,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 4,
+    "smallExamples": [
+      "select:To GoBeen There:1x1",
+      "input::214x42",
+      "button:Remove photo:26x26",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "custom-edit",
+    "viewport": "320x568",
+    "dialogHeight": 526,
+    "overflow": 602,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 3,
+    "smallExamples": [
+      "span::26x26",
+      "button::26x26",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "custom-edit-books",
+    "viewport": "320x568",
+    "dialogHeight": 526,
+    "overflow": 223,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 6,
+    "smallExamples": [
+      "button:1 star:42x42",
+      "button:2 stars:42x42",
+      "button:3 stars:42x42",
+      "button:4 stars:42x42",
+      "button:5 stars:42x42",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "shared-add",
+    "viewport": "320x568",
+    "dialogHeight": 526,
+    "overflow": 456,
+    "saveLabel": "Add Place",
+    "saveVisible": false,
+    "smallTargets": 3,
+    "smallExamples": [
+      "button:Search:102x42",
+      "button:My Lists:102x42",
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "shared-edit",
+    "viewport": "320x568",
+    "dialogHeight": 526,
+    "overflow": 266,
+    "saveLabel": "Save Changes",
+    "saveVisible": false,
+    "smallTargets": 1,
+    "smallExamples": [
+      "button:Close:21x21"
+    ]
+  },
+  {
+    "scenario": "quick-add-place",
+    "viewport": "320x568",
+    "dialogHeight": 297,
+    "overflow": 0,
+    "saveLabel": null,
+    "saveVisible": false,
+    "smallTargets": 0,
+    "smallExamples": []
+  }
+]

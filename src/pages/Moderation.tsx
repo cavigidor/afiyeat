@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { RowsSkeleton } from '@/components/loading/LoadStates';
 import { Link, Navigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { EyeOff, Eye, ShieldAlert, ShieldCheck, UserX, UserCheck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Navbar } from '@/components/layout/Navbar';
@@ -112,9 +114,11 @@ export default function Moderation() {
   });
 
   if (authLoading || (user && roleLoading)) {
+    // CP20: the page's frame and the shape of what's coming, not a page spinner.
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container max-w-2xl px-4 py-4 sm:px-6 sm:py-8"><RowsSkeleton rows={5} /></main>
       </div>
     );
   }
@@ -151,7 +155,7 @@ export default function Moderation() {
       <main className="container py-4 sm:py-8 px-4 sm:px-6 max-w-3xl space-y-4">
         <div className="flex items-center gap-2">
           <ShieldAlert className="h-6 w-6 text-primary" />
-          <h1 className="text-2xl font-bold">Moderation</h1>
+          <h1 className="type-page-title">Moderation</h1>
         </div>
         <p className="text-sm text-muted-foreground">
           Review new reports within 24 hours. Content reported by three different people is hidden automatically
@@ -166,9 +170,7 @@ export default function Moderation() {
         </Tabs>
 
         {isLoading ? (
-          <div className="flex justify-center py-12">
-            <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
-          </div>
+          <RowsSkeleton rows={4} thumb={false} />
         ) : reports.length === 0 ? (
           <Card>
             <CardContent className="p-8 text-center text-muted-foreground">

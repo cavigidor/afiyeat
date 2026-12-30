@@ -3,12 +3,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { MapPin, Star, DollarSign, Check, Clock, Edit, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useSignedImageUrls } from '@/hooks/useSignedImageUrl';
+import { StorageImage } from '@/components/shared/StorageImage';
 import { getFolderIcon } from '@/lib/folderIcons';
 import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
 import { ShareButton } from '@/components/sharing/ShareButton';
 import { SITE_URL } from '@/lib/site';
-import { Spinner } from '@/components/ui/spinner';
 
 export interface DetailRestaurant {
   id: string;
@@ -40,8 +39,9 @@ export function RestaurantDetailDialog({
   onMarkVisited,
 }: RestaurantDetailDialogProps) {
   const [imgIndex, setImgIndex] = useState(0);
-  const imageUrls = restaurant?.images?.map((i) => i.image_url) || [];
-  const { signedUrls, loading: imagesLoading } = useSignedImageUrls(imageUrls);
+  // Every stored photo keeps its slot: one that can't load shows a fallback
+  // with Retry rather than silently vanishing (or a broken-image icon).
+  const imageUrls = (restaurant?.images ?? []).map((i) => i.image_url).filter(Boolean);
   const FallbackIcon = getFolderIcon(restaurant?.folders?.[0]?.name);
 
   // Reset the carousel position each time a different place is opened.
@@ -49,48 +49,41 @@ export function RestaurantDetailDialog({
     setImgIndex(0);
   }, [restaurant?.id]);
 
+  // Keep the position valid if the photo list shrinks while open.
+  useEffect(() => {
+    if (imgIndex >= imageUrls.length && imageUrls.length > 0) setImgIndex(0);
+  }, [imgIndex, imageUrls.length]);
+
   if (!restaurant) return null;
 
-  const validUrls = signedUrls.filter((u): u is string => !!u);
-  const currentImage = validUrls[imgIndex];
+  const currentImage = imageUrls[Math.min(imgIndex, imageUrls.length - 1)];
 
   return (
     <Dialog open={!!restaurant} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 flex-wrap pr-6">
-            {restaurant.name}
-            <Badge variant={restaurant.status === 'went_to' ? 'default' : 'secondary'} className="gap-1">
-              {restaurant.status === 'went_to' ? (
-                <>
-                  <Check className="h-3 w-3" /> Been There
-                </>
-              ) : (
-                <>
-                  <Clock className="h-3 w-3" /> To Go
-                </>
-              )}
-            </Badge>
-          </DialogTitle>
+          <DialogTitle className="type-title pr-6 text-left [overflow-wrap:anywhere]">{restaurant.name}</DialogTitle>
+          {/* CP16: status as words on a meta line, not a pill. */}
+          <p className="type-meta flex items-center gap-1 text-left">
+            {restaurant.status === 'went_to'
+              ? <><Check className="h-3.5 w-3.5 text-primary" aria-hidden /> Been There</>
+              : <><Clock className="h-3.5 w-3.5" aria-hidden /> To Go</>}
+          </p>
         </DialogHeader>
 
         <div className="relative aspect-video bg-muted rounded-lg overflow-hidden">
-          {imagesLoading ? (
-            <div className="w-full h-full flex items-center justify-center">
-              <Spinner className="h-8 w-8 animate-spin text-muted-foreground/40" />
-            </div>
-          ) : currentImage ? (
+          {currentImage ? (
             <>
-              <img src={currentImage} alt={restaurant.name} className="w-full h-full object-cover" />
-              {validUrls.length > 1 && (
+              <StorageImage key={currentImage} value={currentImage} bucket="restaurant-images" alt={restaurant.name} />
+              {imageUrls.length > 1 && (
                 <>
                   <Button
                     type="button"
                     variant="secondary"
                     size="icon"
-                    className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8"
+                    className="absolute left-1 top-1/2 -translate-y-1/2"
                     aria-label="Previous photo"
-                    onClick={() => setImgIndex((i) => (i - 1 + validUrls.length) % validUrls.length)}
+                    onClick={() => setImgIndex((i) => (i - 1 + imageUrls.length) % imageUrls.length)}
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </Button>
@@ -98,14 +91,14 @@ export function RestaurantDetailDialog({
                     type="button"
                     variant="secondary"
                     size="icon"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8"
+                    className="absolute right-1 top-1/2 -translate-y-1/2"
                     aria-label="Next photo"
-                    onClick={() => setImgIndex((i) => (i + 1) % validUrls.length)}
+                    onClick={() => setImgIndex((i) => (i + 1) % imageUrls.length)}
                   >
                     <ChevronRight className="h-4 w-4" />
                   </Button>
                   <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex gap-1">
-                    {validUrls.map((_, i) => (
+                    {imageUrls.map((_, i) => (
                       <div
                         key={i}
                         className={`h-1.5 w-1.5 rounded-full ${i === imgIndex ? 'bg-white' : 'bg-white/40'}`}
@@ -116,8 +109,8 @@ export function RestaurantDetailDialog({
               )}
             </>
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/10 via-secondary/20 to-accent/10">
-              <FallbackIcon className="h-20 w-20 text-primary/70" strokeWidth={1.5} />
+            <div className="w-full h-full flex items-center justify-center bg-secondary">
+              <FallbackIcon className="h-14 w-14 text-muted-foreground/70" strokeWidth={1.5} />
             </div>
           )}
         </div>
@@ -145,7 +138,7 @@ export function RestaurantDetailDialog({
             ))}
             {restaurant.rating != null && restaurant.rating > 0 && (
               <div className="flex items-center gap-1">
-                <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
+                <Star className="h-4 w-4 fill-[hsl(var(--star))] text-[hsl(var(--star))]" />
                 <span className="text-sm font-medium">{restaurant.rating}/10</span>
               </div>
             )}
@@ -155,7 +148,7 @@ export function RestaurantDetailDialog({
                   <DollarSign
                     key={i}
                     className={`h-4 w-4 -ml-1 first:ml-0 ${
-                      i < restaurant.price_level! ? 'text-primary' : 'text-muted'
+                      i < restaurant.price_level! ? 'text-foreground' : 'text-border'
                     }`}
                   />
                 ))}

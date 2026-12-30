@@ -61,7 +61,7 @@ function CustomListItemRowImpl({
   return (
     <Card
       interactive
-      className="flex items-center gap-3 p-3 hover:shadow-md hover:border-primary/40 transition-shadow"
+      className="flex items-center gap-3 p-3 transition-colors hover:bg-muted/40"
       onClick={quickDelete ? undefined : onOpenDetail}
       role="button"
       tabIndex={0}
@@ -95,7 +95,7 @@ function CustomListItemRowImpl({
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         {formatRating(item, list) && (
           <div className="hidden sm:flex items-center gap-1 text-sm">
-            <Star className="h-3.5 w-3.5 text-yellow-500 fill-yellow-500" />
+            <Star className="h-3.5 w-3.5 text-[hsl(var(--star))] fill-[hsl(var(--star))]" />
             {formatRating(item, list)}
           </div>
         )}
@@ -130,7 +130,7 @@ function CustomListItemRowImpl({
             name={item.name}
             variant="ghost"
             iconOnly
-            className="h-8 w-8"
+            className="shrink-0"
           />
         )}
 
@@ -140,7 +140,7 @@ function CustomListItemRowImpl({
               variant="destructive"
               size="icon"
               aria-label="Delete item"
-              className="h-8 w-8"
+              className="shrink-0"
               onClick={(e) => {
                 e.stopPropagation();
                 onDelete();
@@ -157,7 +157,7 @@ function CustomListItemRowImpl({
                   variant="ghost"
                   size="icon"
                   aria-label="Item options"
-                  className="h-8 w-8"
+                  className="shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <MoreHorizontal className="h-4 w-4" />

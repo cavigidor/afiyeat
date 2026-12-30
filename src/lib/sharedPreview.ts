@@ -8,7 +8,8 @@ import { withApplePlaceDetails } from '@/lib/appleMaps';
  * Goes through get_shared_preview (see the 20260922120000 migration), which
  * returns a single item by id with a deliberately small set of fields. It
  * returns nothing for private profiles and non-public recipes, so a null
- * here means "not available to you", not an error.
+ * here means "not available to you", not an error. CP17.1: signed out, it
+ * returns places never, and lists only when the owner opened them to guests.
  */
 
 export interface SharedOwner {
@@ -61,7 +62,8 @@ export interface ListPreview {
   icon: string | null;
   color: string | null;
   item_count: number;
-  items: { name: string; address: string | null; apple_place_id?: string | null }[];
+  /** Signed out (CP17.1): name and categories only. Signed in: name, address and Apple place id. */
+  items: { name: string; address?: string | null; apple_place_id?: string | null; categories?: string[] }[];
   owner: SharedOwner;
 }
 
@@ -76,10 +78,8 @@ export function isUuid(value: string | null | undefined): value is string {
 async function fetchPreview<T>(type: string, id: string): Promise<T | null> {
   if (!isUuid(id)) return null;
   const { data, error } = await supabase.rpc('get_shared_preview', { p_type: type, p_id: id });
-  if (error) {
-    console.error('get_shared_preview failed:', error);
-    return null;
-  }
+  // CP20: a failed request is a failure (shown with Try again), not "this isn't available".
+  if (error) throw error;
   return (data as T | null) ?? null;
 }
 

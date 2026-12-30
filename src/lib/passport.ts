@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { SITE_URL } from '@/lib/site';
+import { HOME_PATH } from '@/lib/navigation';
 
 /**
  * Afiyeat Passport - referral codes, milestones and invite links.
@@ -286,7 +287,7 @@ export function clearReturnTo(): void {
  * navigate from more than one place in quick succession and both must
  * agree; ReferralCapture clears it once the user actually arrives.
  */
-export function postAuthDestination(fallback = '/foodie'): string {
+export function postAuthDestination(fallback = HOME_PATH): string {
   return peekReturnTo() ?? fallback;
 }
 
@@ -402,13 +403,22 @@ export async function fetchReferralHistory(): Promise<ReferralHistoryEntry[]> {
  * to be shown - so this works for anyone's profile.
  */
 export async function fetchQualifiedReferralCount(userId: string): Promise<number> {
-  const { count, error } = await supabase
+  // CP10: a count only (passport_referral_count), so no one else's stamp
+  // ids or times are read. Before that function is applied, fall back to
+  // counting the rows this account may read.
+  const { data, error } = await supabase.rpc('passport_referral_count' as never, { p_user_id: userId } as never);
+  if (!error) return typeof data === 'number' ? data : 0;
+  if (!/passport_referral_count|PGRST202|42883/.test(`${(error as { code?: string }).code ?? ''} ${error.message}`)) {
+    console.error('fetchQualifiedReferralCount failed:', error);
+    return 0;
+  }
+  const { count, error: countError } = await supabase
     .from('passport_stamps')
     .select('id', { count: 'exact', head: true })
     .eq('user_id', userId)
     .eq('kind', 'referral');
-  if (error) {
-    console.error('fetchQualifiedReferralCount failed:', error);
+  if (countError) {
+    console.error('fetchQualifiedReferralCount failed:', countError);
     return 0;
   }
   return count ?? 0;

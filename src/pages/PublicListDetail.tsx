@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { PERMISSION_GATE } from '@/lib/queryClient';
+import { useQuery } from '@/lib/screenQuery';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar';
 import { Button } from '@/components/ui/button';
@@ -17,6 +18,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { withApplePlaceDetails } from '@/lib/appleMaps';
 import { Search, ArrowLeft, Lock } from 'lucide-react';
+import { QuickSaveSheet } from '@/components/explore/QuickSaveSheet';
+import type { QuickSaveItem } from '@/lib/quickSave';
+import { SaveItemButton } from '@/components/lists/SaveItemButton';
 import { useViewMode } from '@/hooks/useViewMode';
 import { useMapCenter } from '@/hooks/useMapCenter';
 import { PlaceMap, type MapPoint } from '@/components/maps/PlaceMap';
@@ -31,7 +35,8 @@ import type { ManagedListStatus } from '@/hooks/useListStatusManagement';
 import { getPriceSortValue, getRatingSortValue } from '@/lib/customListValues';
 import { UserSafetyMenu } from '@/components/moderation/UserSafetyMenu';
 import { SharedListPreview } from '@/components/sharing/SharedListPreview';
-import { Spinner } from '@/components/ui/spinner';
+import { ListDetailSkeleton, LoadFailure, RowsSkeleton } from '@/components/loading/LoadStates';
+import { CardGridSkeleton } from '@/components/shared/CardGridSkeleton';
 
 type SortBy = 'name' | 'price_asc' | 'price_desc' | 'rating_desc';
 
@@ -136,44 +141,61 @@ export default function PublicListDetail() {
   // get SharedListPreview instead (see the early return below), and these
   // queries only run for signed-in viewers, where RLS governs access.
   const isOwnList = user?.id === userId;
+  // CP4: save one of someone else's items to your own lists.
+  const [saving, setSaving] = useState<QuickSaveItem | null>(null);
 
-  const { data: ownerProfile, isLoading: loadingProfile } = useQuery({
-    queryKey: ['public-list-owner', userId],
+  const { data: ownerProfile, isLoading: loadingProfile, isError: profileFailed, refetch: refetchProfile } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
+    queryKey: ['public-list-owner', user?.id, userId],
     queryFn: () => fetchOwnerProfile(userId!),
     enabled: !!userId && !!user,
   });
 
   const { data: followStatus } = useQuery({
+    ...PERMISSION_GATE,
     queryKey: ['follow-status', user?.id, userId],
     queryFn: () => fetchFollowStatus(user!.id, userId!),
     enabled: !!user && !!userId && !isOwnList,
   });
 
-  const canView = isOwnList || !ownerProfile?.is_private || followStatus === 'accepted';
+  const canView = !!ownerProfile && (isOwnList || !ownerProfile.is_private || followStatus === 'accepted');
 
-  const { data: list, isLoading: loadingList } = useQuery({
-    queryKey: ['public-list', listId, userId],
+  const { data: list, isLoading: loadingList, isError: listFailed, refetch: refetchList } = useQuery({
+    ...PERMISSION_GATE, // CP20.1: re-checked on every visit, never kept after
+    // Per viewer, and re-checked on every visit: what may be seen depends on who asks (row-level
+    // security), and the owner can make the list private at any time.
+    queryKey: ['public-list', user?.id, listId, userId],
     queryFn: () => fetchList(listId!, userId!),
     enabled: !!listId && !!userId && !!user && canView,
   });
 
-  const { data: items = [], isLoading: loadingItems } = useQuery({
-    queryKey: ['public-list-items', listId],
+  const { data: items = [], isLoading: loadingItems, isError: itemsFailed, refetch: refetchItems } = useQuery({
+    ...PERMISSION_GATE,
+    queryKey: ['public-list-items', user?.id, listId],
     queryFn: () => fetchItems(listId!),
     enabled: !!listId && !!list,
   });
 
   const { data: types = [] } = useQuery({
-    queryKey: ['public-list-types', listId],
+    ...PERMISSION_GATE,
+    queryKey: ['public-list-types', user?.id, listId],
     queryFn: () => fetchTypes(listId!),
     enabled: !!listId && !!list,
   });
 
   const { data: statuses = [] } = useQuery({
-    queryKey: ['public-list-statuses', listId],
+    ...PERMISSION_GATE,
+    queryKey: ['public-list-statuses', user?.id, listId],
     queryFn: () => fetchStatuses(listId!),
     enabled: !!listId && !!list,
   });
+
+  useEffect(() => {
+    if (!list || !canView || loadingItems || itemsFailed) {
+      setFocusedItemId(null);
+      setSaving(null);
+    }
+  }, [list, canView, loadingItems, itemsFailed]);
 
   const sortedStatuses = useMemo(
     () =>
@@ -227,10 +249,18 @@ export default function PublicListDetail() {
     return <SharedListPreview listId={listId} />;
   }
 
-  if (authLoading || loadingProfile || (canView && loadingList)) {
+  // CP20: the list's shape while it loads. Someone else's list depends on their privacy, follows and
+  // blocks, so any failed read (including a background refresh) replaces what was shown with the failure.
+  if (authLoading || loadingProfile || (canView && loadingList) || profileFailed || (canView && listFailed)) {
+    const failed = profileFailed || listFailed;
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spinner className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <main className="container px-4 pt-4 sm:px-6 lg:px-8">
+          {failed
+            ? <LoadFailure what="this list" onRetry={() => void (profileFailed ? refetchProfile() : refetchList())} />
+            : <ListDetailSkeleton />}
+        </main>
       </div>
     );
   }
@@ -305,9 +335,9 @@ export default function PublicListDetail() {
               {list.icon}
             </div>
             <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold truncate">{list.name}</h1>
+              <h1 className="type-title truncate">{list.name}</h1>
               <p className="text-xs text-muted-foreground">
-                {items.length} item{items.length === 1 ? '' : 's'} · by {ownerLabel}
+                {loadingItems || itemsFailed ? '' : `${items.length} item${items.length === 1 ? '' : 's'} · `}by {ownerLabel}
               </p>
             </div>
           </div>
@@ -361,7 +391,7 @@ export default function PublicListDetail() {
                 <div className="flex items-center gap-2">
                   {hasValueSort && (
                     <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortBy)}>
-                      <SelectTrigger className="w-[150px] h-9">
+                      <SelectTrigger className="h-11 w-auto min-w-[140px] gap-1.5 rounded-full border-0 bg-muted px-3.5 font-medium">
                         <SelectValue placeholder="Sort" />
                       </SelectTrigger>
                       <SelectContent>
@@ -384,9 +414,9 @@ export default function PublicListDetail() {
 
               <TabsContent value={activeStatusId ?? ''}>
                 {loadingItems ? (
-                  <div className="flex justify-center py-8">
-                    <Spinner className="h-6 w-6 animate-spin text-primary" />
-                  </div>
+                  viewMode === 'list' ? <RowsSkeleton /> : <CardGridSkeleton count={4} />
+                ) : itemsFailed ? (
+                  <LoadFailure what="the items" onRetry={() => void refetchItems()} />
                 ) : currentItems.length === 0 ? (
                   <div className="text-center py-12 text-muted-foreground">
                     <span className="text-3xl mb-2 block opacity-50">{list.icon}</span>
@@ -397,20 +427,25 @@ export default function PublicListDetail() {
                 ) : viewMode === 'list' ? (
                   <div className="space-y-2">
                     {currentItems.map((item) => (
-                      <CustomListItemRow
-                        key={item.id}
-                        item={item}
-                        list={list}
-                        statuses={sortedStatuses}
-                        types={types}
-                        onOpenDetail={() => {}}
-                      />
+                      <div key={item.id} className="flex items-center gap-1">
+                        <div className="min-w-0 flex-1">
+                          <CustomListItemRow item={item} list={list} statuses={sortedStatuses} types={types} onOpenDetail={() => {}} />
+                        </div>
+                        {!isOwnList && <SaveItemButton item={item} list={list} onSave={setSaving} />}
+                      </div>
                     ))}
                   </div>
                 ) : (
                   <div className="grid gap-3 sm:gap-4 grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
                     {currentItems.map((item) => (
-                      <CustomListItemCard key={item.id} item={item} list={list} statuses={sortedStatuses} types={types} />
+                      <div key={item.id} className="relative">
+                        <CustomListItemCard item={item} list={list} statuses={sortedStatuses} types={types} />
+                        {!isOwnList && (
+                          <div className="absolute right-2 top-2 rounded-full bg-card/90 shadow-sm">
+                            <SaveItemButton item={item} list={list} onSave={setSaving} />
+                          </div>
+                        )}
+                      </div>
                     ))}
                   </div>
                 )}
@@ -435,6 +470,7 @@ export default function PublicListDetail() {
           </Card>
         )}
       </main>
+      {!loadingItems && !itemsFailed && <QuickSaveSheet item={saving} onClose={() => setSaving(null)} />}
     </div>
   );
 }

@@ -17,6 +17,7 @@ const DialogOverlay = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
+    data-motion-surface="overlay"
     ref={ref}
     className={cn(
       "fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
@@ -54,6 +55,7 @@ const DialogContent = React.forwardRef<
     */}
     <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
       <DialogPrimitive.Content
+        data-motion-surface="dialog"
         ref={ref}
         className={cn(
           // overscroll-contain stops a scrolled-to-the-end dialog from
@@ -66,7 +68,7 @@ const DialogContent = React.forwardRef<
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="active-press absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-[opacity,transform] duration-150 ease-out data-[state=open]:bg-accent data-[state=open]:text-muted-foreground hover:opacity-100 active:opacity-50 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
+        <DialogPrimitive.Close className="active-press absolute right-1.5 top-1.5 inline-flex h-11 w-11 items-center justify-center rounded-full opacity-70 ring-offset-background transition-[opacity,transform] duration-150 ease-out hover:opacity-100 active:opacity-50 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>

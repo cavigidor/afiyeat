@@ -11,12 +11,12 @@ const Privacy = () => (
     seoTitle="Privacy Policy | Afiyeat"
     seoDescription="What Afiyeat collects, why, who it's shared with, and how to delete it."
     path="/privacy"
-    updated="October 7, 2026"
+    updated="December 30, 2026"
     intro={
       <>
         <p>
-          Afiyeat ("we", "us") is an app and website for saving the restaurants, recipes and places you
-          love and sharing them with friends. This policy explains what we collect, why, who helps us run
+          Afiyeat ("we", "us") is an app and website for discovering new favorites, keeping track of the
+          places, books, movies, shows, travel and other things you love, and sharing them with friends. This policy explains what we collect, why, who helps us run
           the service, and the choices you have. We don't sell your data, we don't show ads, and we don't
           track you across other apps or websites.
         </p>
@@ -53,8 +53,18 @@ const Privacy = () => (
             </p>
             <p>
               <strong>Device and app information.</strong> If you allow notifications, a push token for your
-              device. Your time zone, so reminders arrive at a sensible local time. Basic technical logs our
+              device. Your time zone, so notifications arrive at the right local time. Your notification choices
+              (Profile → Notifications): whether push notifications are on for your account and, only if you
+              opt in, which daily ideas you want (7 AM fun fact, 8 AM and 5 PM exploring ideas) and when you
+              agreed. Basic technical logs our
               hosting providers keep to run and secure the service.
+            </p>
+            <p>
+              <strong>Feedback you send.</strong> If you use Shape Afiyeat (Profile → Shape Afiyeat) to suggest
+              a feature, request a list type or report a bug, we store your message, which of those it is, when
+              you sent it, the app version and whether you used iPhone, Android or the web, linked to your
+              account. It is private: other users never see it. Only Afiyeat admins can read it, and our weekly
+              summaries don't include your name or account.
             </p>
             <p>
               <strong>Invitations.</strong> If you join through someone's invite link, we record who invited
@@ -73,7 +83,7 @@ const Privacy = () => (
               'To sign you in, including sending one-time sign-in and password-reset codes by email.',
               'To send notifications you have allowed.',
               'To keep the community safe: filtering obviously abusive text, handling reports and blocks, and preventing referral abuse.',
-              'To fix problems and improve the service.',
+              'To fix problems and improve the service, including deciding what to build next from the feedback you send.',
             ]}
           />
         ),
@@ -108,7 +118,6 @@ const Privacy = () => (
                 <><strong>Apple Maps</strong>: map display and place search. Your search text, and your approximate location when you've allowed it, are sent to Apple through our server to find nearby places.</>,
                 <><strong>Google (Gemini)</strong>, through Lovable's AI service: reads recipe photos you choose to scan.</>,
                 <><strong>Resend</strong>: sends sign-in and password-reset emails.</>,
-                <><strong>Ticketmaster</strong>: finds events near the area you're looking at in Explore.</>,
                 <><strong>Apple Push Notification service</strong>: delivers notifications you've allowed.</>,
               ]}
             />
@@ -137,7 +146,8 @@ const Privacy = () => (
             <p>
               We keep your data while your account is open. When you delete your account in the app (Profile →
               Delete account), we delete your account, profile, places, lists, recipes, photos, shared lists
-              you're part of, follows, blocks and reports, and your device tokens. Copies may remain in our
+              you're part of, follows, blocks and reports, feedback you sent through Shape Afiyeat, and your device
+              tokens. Copies may remain in our
               providers' backups for a limited time before they're overwritten.
             </p>
             <p>
@@ -160,6 +170,7 @@ const Privacy = () => (
               'Edit or delete anything you have posted at any time.',
               'Make your profile private, or remove followers.',
               'Turn off location, camera, photos or notifications in your device settings; the rest of the app keeps working.',
+              'Turn push notifications or daily ideas on or off at any time in Profile → Notifications. Daily ideas are off unless you turn them on.',
               'Delete your account and its data from Profile in the app.',
               <>Ask for a copy of your data, or for help with any of the above, by emailing <SupportEmailLink />.</>,
             ]}

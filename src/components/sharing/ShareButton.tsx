@@ -66,7 +66,7 @@ export function ShareButton({
     <Button
       variant={variant}
       size="icon"
-      className="h-9 w-9"
+      
       aria-label={`Share ${title}`}
       onClick={handleShare}
       disabled={busy}

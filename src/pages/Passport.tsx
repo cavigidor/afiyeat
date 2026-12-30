@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '@/lib/screenQuery';
 import { Navbar } from '@/components/layout/Navbar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { LoadFailure } from '@/components/loading/LoadStates';
 import { Copy, Share2, Check, Stamp } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
@@ -41,7 +42,7 @@ const REFERRAL_STATUS_LABEL: Record<ReferralStatus, string> = {
 export default function Passport() {
   const { user } = useAuth();
 
-  const { data: summary, isLoading } = useQuery({
+  const { data: summary, isLoading, isError: summaryFailed, refetch: refetchSummary } = useQuery({
     queryKey: ['passport-summary', user?.id],
     queryFn: fetchPassportSummary,
     enabled: !!user,
@@ -100,20 +101,23 @@ export default function Passport() {
 
       <main className="container py-4 sm:py-8 px-4 sm:px-6 lg:px-8 max-w-2xl space-y-4 sm:space-y-6">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold">Afiyeat Passport</h1>
+          <h1 className="type-page-title">Afiyeat Passport</h1>
           <p className="text-sm text-muted-foreground mt-1">
             Food is better with friends. Invite yours, and earn a stamp when they start building
             their own food journey.
           </p>
         </div>
 
-        {isLoading ? (
+        {isLoading || !user ? (
           <Skeleton className="h-40 w-full rounded-xl" />
+        ) : summaryFailed && !summary ? (
+          // CP20: a failed read is never "0 friends joined".
+          <LoadFailure what="your invites" onRetry={() => void refetchSummary()} />
         ) : (
           <Card>
             <CardContent className="p-5 space-y-5">
               <div className="flex items-baseline gap-2">
-                <span className="text-4xl font-bold">{qualified}</span>
+                <span className="text-4xl font-semibold">{qualified}</span>
                 <span className="text-muted-foreground">
                   {qualified === 1 ? 'friend joined' : 'friends joined'}
                 </span>

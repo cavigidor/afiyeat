@@ -1,7 +1,7 @@
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { MapPin, Star, DollarSign, Users, Plus } from 'lucide-react';
+import { MapPin, Star, DollarSign, Users, Plus, Bookmark } from 'lucide-react';
 
 export interface ExplorePlace {
   place_id: string;
@@ -13,7 +13,10 @@ export interface ExplorePlace {
   price_level: number | null;
   avg_rating: number | null;
   rating_count: number;
+  /** People who have been here (want-to-go saves are never counted here). */
   contributor_count: number;
+  /** People who only want to go (discovery places; absent elsewhere). */
+  saved_count?: number | null;
   /** Set when the place came from Apple Maps (details may need resolving). */
   apple_place_id?: string | null;
 }
@@ -46,11 +49,12 @@ export function ExplorePlaceCard({ place, onClick, onAdd }: ExplorePlaceCardProp
   const avgRating = toNumber(place.avg_rating);
   const ratingCount = toNumber(place.rating_count) ?? 0;
   const contributorCount = toNumber(place.contributor_count) ?? 0;
+  const savedCount = toNumber(place.saved_count) ?? 0;
 
   return (
     <Card
       interactive
-      className="hover:shadow-lg transition-shadow"
+      className="transition-colors hover:bg-muted/30"
       onClick={onClick}
       role="button"
       tabIndex={0}
@@ -76,7 +80,7 @@ export function ExplorePlaceCard({ place, onClick, onAdd }: ExplorePlaceCardProp
               variant="secondary"
               size="icon"
               aria-label="Add to a list"
-              className="h-8 w-8 shrink-0"
+              className="shrink-0"
               onClick={(e) => {
                 e.stopPropagation();
                 onAdd();
@@ -90,7 +94,7 @@ export function ExplorePlaceCard({ place, onClick, onAdd }: ExplorePlaceCardProp
         <div className="flex items-center gap-4 mt-3 flex-wrap">
           {avgRating != null && (
             <div className="flex items-center gap-1">
-              <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
+              <Star className="h-4 w-4 text-[hsl(var(--star))] fill-[hsl(var(--star))]" />
               <span className="text-sm font-medium">{avgRating.toFixed(1)}/10</span>
               <span className="text-xs text-muted-foreground">
                 ({ratingCount} rating{ratingCount === 1 ? '' : 's'})
@@ -109,10 +113,22 @@ export function ExplorePlaceCard({ place, onClick, onAdd }: ExplorePlaceCardProp
               ))}
             </div>
           )}
-          <div className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Users className="h-3 w-3" />
-            {contributorCount} added this
-          </div>
+          {contributorCount > 0 ? (
+            <div className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Users className="h-3 w-3" />
+              {contributorCount} been here
+            </div>
+          ) : (
+            <Badge variant="outline" className="text-xs font-normal">
+              Not visited yet
+            </Badge>
+          )}
+          {savedCount > 0 && (
+            <div className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Bookmark className="h-3 w-3" />
+              {savedCount} want{savedCount === 1 ? 's' : ''} to go
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>

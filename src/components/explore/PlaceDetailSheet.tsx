@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { RowsSkeleton } from '@/components/loading/LoadStates';
+import { useQuery } from '@/lib/screenQuery';
 import { Link } from 'react-router-dom';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { AnimalAvatar } from '@/components/shared/AnimalAvatar';
@@ -8,8 +9,9 @@ import { Button } from '@/components/ui/button';
 import { MapPin, Star, DollarSign, Plus } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { formatCategory, toNumber, type ExplorePlace } from './ExplorePlaceCard';
+import { CompactPlaceMap } from '@/components/maps/CompactPlaceMap';
 import { GetDirectionsButton } from '@/components/shared/GetDirectionsButton';
-import { Spinner } from '@/components/ui/spinner';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface PlaceComment {
   // Null for anonymous rows: the RPC withholds a private contributor's
@@ -42,6 +44,7 @@ interface PlaceDetailSheetProps {
 }
 
 export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: PlaceDetailSheetProps) {
+  const { user } = useAuth();
   // Radix keeps SheetContent mounted during its closing animation, and the
   // parent nulls `place` the instant a close is requested. Without holding
   // onto the last non-null place, SheetTitle would unmount mid-animation
@@ -54,7 +57,8 @@ export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: Pla
   }, [place]);
 
   const { data: comments = [], isLoading } = useQuery({
-    queryKey: ['place-comments', displayPlace?.place_id, mode],
+    // Per viewer: which notes and names are shown depends on who is asking.
+    queryKey: ['place-comments', user?.id, displayPlace?.place_id, mode],
     queryFn: () => fetchPlaceComments(displayPlace!.place_id, mode),
     enabled: !!place,
   });
@@ -62,10 +66,12 @@ export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: Pla
   const categoryLabel = displayPlace ? formatCategory(displayPlace.category) : null;
   const avgRating = displayPlace ? toNumber(displayPlace.avg_rating) : null;
   const ratingCount = displayPlace ? toNumber(displayPlace.rating_count) ?? 0 : 0;
+  const notVisited = displayPlace ? (toNumber(displayPlace.contributor_count) ?? 0) === 0 : false;
+  const savedCount = displayPlace ? toNumber(displayPlace.saved_count) ?? 0 : 0;
 
   return (
     <Sheet open={!!place} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-2xl">
+      <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-2xl">
         {displayPlace && (
           <>
             <SheetHeader className="text-left">
@@ -90,11 +96,24 @@ export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: Pla
                 />
               </div>
             )}
+            <CompactPlaceMap
+              id={displayPlace.place_id}
+              name={displayPlace.name}
+              latitude={toNumber(displayPlace.latitude)}
+              longitude={toNumber(displayPlace.longitude)}
+              address={displayPlace.address}
+            />
 
             <div className="flex items-center gap-4 mt-3">
+              {notVisited && (
+                <p className="text-sm text-muted-foreground">
+                  Not visited yet
+                  {savedCount > 0 && ` · ${savedCount} ${savedCount === 1 ? 'person wants' : 'people want'} to go`}
+                </p>
+              )}
               {avgRating != null && (
                 <div className="flex items-center gap-1">
-                  <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
+                  <Star className="h-4 w-4 text-[hsl(var(--star))] fill-[hsl(var(--star))]" />
                   <span className="text-sm font-medium">{avgRating.toFixed(1)}/10</span>
                   <span className="text-xs text-muted-foreground">
                     ({ratingCount} rating{ratingCount === 1 ? '' : 's'})
@@ -129,9 +148,7 @@ export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: Pla
               </h4>
 
               {isLoading ? (
-                <div className="flex justify-center py-6">
-                  <Spinner className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
+                <RowsSkeleton rows={2} thumb={false} />
               ) : comments.length === 0 ? (
                 <p className="text-sm text-muted-foreground py-4">
                   No comments visible for this place yet.
@@ -174,7 +191,7 @@ export function PlaceDetailSheet({ place, mode, onOpenChange, onAddToList }: Pla
                           )}
                           {c.rating != null && (
                             <span className="text-xs text-muted-foreground flex items-center gap-0.5">
-                              <Star className="h-3 w-3 text-yellow-500 fill-yellow-500" />
+                              <Star className="h-3 w-3 text-[hsl(var(--star))] fill-[hsl(var(--star))]" />
                               {c.rating}/10
                             </span>
                           )}

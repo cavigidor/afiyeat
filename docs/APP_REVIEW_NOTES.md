@@ -23,7 +23,11 @@ Sign up each one **in the app**, the normal way, with the email code.
 - Add 3–4 restaurants and one public recipe
 - Follow Account 1 back, and create a shared list between the two accounts with a couple of places
 
+- For Surprise Me and My Passport to show something: mark a few of Account 1's places Been There and leave a few To Go.
+
 Then sign in once as Account 1 on a clean install, to check everything shows.
+
+If Afiyeat Picks collections are published by submission time, add one sentence to the notes ("Explore and Lists > Discover show Afiyeat Picks, collections chosen by the Afiyeat team"); otherwise say nothing about them.
 
 Use a long, unique password for each. Enter them only in App Store Connect (below), never in this repo or in chat.
 
@@ -43,42 +47,49 @@ Use a long, unique password for each. Enter them only in App Store Connect (belo
 
 ### Notes (paste; 4000 characters max)
 
+Updated for version 1.1 (CP15 final release candidate, build 2026120902). Check each line against the build you submit: the
+SIGN-IN paragraph assumes Apple and Google sign-in are switched on in production; if they aren't, delete
+that paragraph (the buttons don't appear then).
+
 ```
 Thank you for reviewing Afiyeat.
 
 SIGN IN
-Use the demo account above with "Sign In" (email and password). Sign-up needs a 6-digit email code, so please use the existing demo account rather than creating a new one.
+Use the demo account above: "Sign In", then email and password. Sign in with Apple and Continue with Google are also offered on the Sign In and Sign Up screens (Sign in with Apple uses the system sheet). A new Apple or Google account first chooses a username and accepts the Terms; nothing else happens before that. Existing accounts can connect Apple or Google in Profile > Sign-in methods.
 
 WHAT THE APP DOES
-Afiyeat lets people save restaurants they want to try or have been to, see them on a map, keep other lists (coffee shops, books, movies), save recipes, and share with friends.
-- Foodie tab: recipes. "Scan Recipe" reads a recipe from a photo (see AI below).
-- My Lists tab: "My Restaurants" (To Go / Been There, map, ratings) and other lists.
-- Friends tab: people you follow and shared lists.
-- Explore tab: places others have been, and nearby events.
+Afiyeat lets people save restaurants and other places they want to try or have been to, see them on an Apple map, keep lists (coffee shops, books, movies, travel and more), save recipes, and share with friends.
+- Explore tab: an Apple map of places, with Afiyeat ratings from the community; a list view; quick save to any list.
+- Lists tab: My Restaurants (To Go / Been There, map, ratings, cuisine) and lists created from presets, shared lists and lists by other people.
+- Activity tab: follow requests, new followers and shared-list updates.
+- Profile tab: profile, notifications, sign-in methods, My Passport (personal statistics), achievements, invite-friends Passport, "Shape Afiyeat" feedback, support and account deletion.
+- Lists > Surprise me: picks something the user saved and still wants to do. Lists > New list > Import a list: paste or open an Apple Notes export; the text is read on the phone and nothing is saved until the user reviews and confirms.
 
 USER-GENERATED CONTENT SAFETY (Guideline 1.2)
-- Terms: sign-up requires agreeing to the Terms of Service, which state zero tolerance for objectionable content and abusive users.
-- Filtering: posts, notes, names and comments are checked for slurs and spam before saving.
-- Reporting: open another user's profile, list or recipe and tap the "..." menu, then Report. The demo account follows "afiyeat_review_friend", whose profile is available to try this on.
+- Terms: creating an account requires agreeing to the Terms of Service, which state zero tolerance for objectionable content and abusive users.
+- Filtering: names, notes, lists and comments are checked for slurs and spam before saving.
+- Reporting: open another user's profile, list or recipe, tap "...", then Report. The demo account follows "afiyeat_review_friend" for trying this.
 - Blocking: same "..." menu, then Block. Blocked users' content disappears both ways; manage in Profile > Blocked accounts.
-- Every report emails the developer immediately and appears in a moderation queue. Content reported by several people is hidden automatically until reviewed. We act on reports within 24 hours.
+- Every report notifies the developer and enters a moderation queue; content reported by several people is hidden until reviewed. We act on reports within 24 hours.
 - Contact: Profile > Help & Support, or https://afiyeat.com/support (support@afiyeat.com).
 
 ACCOUNT DELETION (Guideline 5.1.1(v))
-Profile > scroll to Danger Zone > Delete Account. This permanently deletes the account and its data.
+Profile > Danger Zone > Delete Account. This permanently deletes the account and its data. For accounts that use Sign in with Apple, the app asks Apple to confirm and revokes the Apple tokens before deleting; if that can't be done, deletion still completes and the app explains how to stop using Apple ID with Afiyeat in Settings.
+
+NOTIFICATIONS
+On first launch the app asks once for notification permission. Follows, shared lists and similar social updates are sent only to accounts that allowed notifications. Daily suggestions are off by default and only sent to people who turn them on in Profile > Notifications.
 
 PERMISSIONS
-Nothing is requested at launch. Location is requested only when the user taps "Near Me" or opens a map, and the app works fully if it is declined. Camera and photos are requested only when the user adds a photo or scans a recipe.
+Location is requested only when the user taps "Near me" or the location button on a map; the app works fully without it. Camera and photos are requested only when adding a photo or scanning a recipe.
 
 AI (Guideline 5.1.2(i))
-Recipe scanning sends the chosen photo to Google's Gemini model (via our AI provider) to read the recipe text. Before the first scan the app explains this and asks for permission, with an option to type the recipe in instead. Photos are not stored.
+Recipe scanning sends the chosen photo to Google's Gemini model (through our AI provider) to read the recipe text. Before the first scan the app explains this and asks permission, with an option to type the recipe instead. Photos sent for scanning are not stored.
 
 MAPS
-Maps and place search use Apple Maps (MapKit JS and the Apple Maps Server API).
+Maps, place search and place details use Apple Maps (MapKit JS and the Apple Maps Server API). Place details are looked up when needed and shown with an Apple map.
 
 NOT IN THIS VERSION
-- No in-app purchases, subscriptions or ads.
-- The app does not ask for notification permission in this version.
+- No in-app purchases, subscriptions or ads. No tracking.
 - Links to afiyeat.com for places, lists, profiles and invites open in the app when it is installed (Universal Links).
 
 Thank you!

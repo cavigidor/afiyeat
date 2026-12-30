@@ -23,7 +23,7 @@ export function PriceLevelPicker({ value, onChange, labels }: PriceLevelPickerPr
             onClick={() => onChange(level)}
             aria-label={labels ? labels[level - 1] : '$'.repeat(level)}
             aria-pressed={value === level}
-            className={`flex-1 h-11 rounded-lg border text-sm font-semibold tracking-wide transition-colors ${
+            className={`flex-1 h-11 rounded-lg border text-sm font-semibold transition-colors ${
               filled
                 ? 'bg-primary text-primary-foreground border-primary'
                 : 'bg-muted/40 text-muted-foreground border-border hover:bg-muted'
