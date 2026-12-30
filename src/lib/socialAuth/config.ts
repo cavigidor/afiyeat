@@ -63,8 +63,8 @@ export const PENDING_FLOW_TTL_MS = 15 * 60 * 1000;
  * backend's complete_account_setup() accepts only these exact values, so
  * when either document changes, update both places together.
  */
-export const TERMS_VERSION = '2026-10-07';
-export const PRIVACY_VERSION = '2026-10-07';
+export const TERMS_VERSION = '2026-12-08';
+export const PRIVACY_VERSION = '2026-12-30';
 
 /**
  * The website's Apple Services ID. Used only on afiyeat.com to ask the

@@ -11,12 +11,12 @@ const Privacy = () => (
     seoTitle="Privacy Policy | Afiyeat"
     seoDescription="What Afiyeat collects, why, who it's shared with, and how to delete it."
     path="/privacy"
-    updated="December 8, 2026"
+    updated="December 30, 2026"
     intro={
       <>
         <p>
-          Afiyeat ("we", "us") is an app and website for saving the restaurants, recipes and places you
-          love and sharing them with friends. This policy explains what we collect, why, who helps us run
+          Afiyeat ("we", "us") is an app and website for discovering new favorites, keeping track of the
+          places, books, movies, shows, travel and other things you love, and sharing them with friends. This policy explains what we collect, why, who helps us run
           the service, and the choices you have. We don't sell your data, we don't show ads, and we don't
           track you across other apps or websites.
         </p>

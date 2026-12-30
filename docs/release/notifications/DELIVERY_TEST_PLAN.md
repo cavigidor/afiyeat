@@ -34,6 +34,26 @@ These are listed in the order that matters:
 
 Device registration, permission, timezone and the account push switch are all fine.
 
+## Timeout and APNs environment: read-only investigation (29 Dec, evening)
+
+- **The 20 Dec timeouts:**
+  - 4 legacy `daily-prompt` calls to the previous `send-push` version.
+  - DNS and TLS took under 0.3 s. Then `send-push` didn't answer within 4.7–4.95 s, so pg_net 0.19.5 stopped waiting at its 5 s default.
+  - `notify_user` sets no timeout of its own.
+  - The cause is the function's own run time: a cold start, then signing the APNs token, then one or two APNs requests (the second only when the first environment refuses the token).
+  - Whether a push still goes out after pg_net gives up can't be read now. Lovable keeps Edge Function logs for 5 days, and these calls are older.
+- **Measuring it in the test:** right after step 3, open Lovable › More › Database › Manage › Edge functions › `send-push` › View logs, last 15 minutes. Together with the pg_net response and your phone, that shows the run time and whether delivery depends on the timeout.
+- **If a timeout is confirmed:** the fix is prepared but not applied.
+  - `NOTIFY_USER_TIMEOUT_PROPOSAL.sql` adds `timeout_milliseconds := 15000` and nothing else.
+  - It is guarded by the md5 of the live function body, confirmed read-only on 29 Dec to equal migration 20260714030410.
+  - The rollback is `NOTIFY_USER_TIMEOUT_ROLLBACK.sql`.
+  - Both were tested on Postgres 16: they apply, refuse a second run and roll back.
+- **APNs environment:** answered by the test, without opening the `APNS_ENV` secret.
+  - `other_env: 0` means the first environment `send-push` tries matches your installed build.
+  - `other_env: 1` means it doesn't. The one-time fallback still delivers, at the cost of an extra request.
+  - Xcode-installed builds use the sandbox; TestFlight and App Store builds use production.
+  - Changing `APNS_ENV` is only needed before TestFlight, if the test shows it isn't `production`. That's a separate approval.
+
 ## Steps
 
 **Before step 1:** your iPhone must run a 1.1 build that has Profile › Notifications, signed in to your own account. Keep it unlocked with Afiyeat in the background, not open.
